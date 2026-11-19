@@ -1,0 +1,115 @@
+# XcodeGen project: `xcodegen generate` turns this into Apps.xcodeproj. The GitHub workflow does
+# that on a Mac; nothing here needs Xcode on the PC.
+#
+# Three iPhone apps share the code in Core/:
+#   LufsMeter  com.loganscott.lufsmeter  Core/DSP + Audio + Store + UI
+#   NoiseLog   com.loganscott.noiselog   Core/DSP + Audio + Store + UI
+#   GigBook    com.loganscott.gigbook    Core/Store + UI (no microphone code, so no mic prompt)
+# CoreTests runs the DSP and app-logic tests on macOS (no simulator needed).
+name: Apps
+options:
+  bundleIdPrefix: com.loganscott
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+targetTemplates:
+  iPhoneApp:
+    type: application
+    platform: iOS
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+
+targets:
+  LufsMeter:
+    templates: [iPhoneApp]
+    sources: [LufsMeter, Core/DSP, Core/Audio, Core/Store, Core/UI]
+    info:
+      path: LufsMeter/Info.plist
+      properties:
+        CFBundleDisplayName: LUFS Meter
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: The live meter measures how loud the room is. Audio is analyzed on your iPhone and never recorded or sent anywhere.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.loganscott.lufsmeter
+
+  NoiseLog:
+    templates: [iPhoneApp]
+    sources: [NoiseLog, Core/DSP, Core/Audio, Core/Store, Core/UI]
+    info:
+      path: NoiseLog/Info.plist
+      properties:
+        CFBundleDisplayName: Noise Log
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        # Logging carries on with the screen locked (the mic stays on; iOS shows the orange dot).
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: Noise Log measures sound levels with the microphone. Only the levels are saved; no audio is recorded.
+        NSLocationWhenInUseUsageDescription: Your address is added to the session so your noise report shows where it was measured.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.loganscott.noiselog
+
+  GigBook:
+    templates: [iPhoneApp]
+    sources: [GigBook, Core/Store, Core/UI]
+    info:
+      path: GigBook/Info.plist
+      properties:
+        CFBundleDisplayName: Gig Book
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.loganscott.gigbook
+
+  CoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Core/DSP, NoiseLog/Logic, GigBook/Logic, CoreTests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.loganscott.coretests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+
+schemes:
+  LufsMeter:
+    build: { targets: { LufsMeter: all } }
+    archive: { config: Release }
+  NoiseLog:
+    build: { targets: { NoiseLog: all } }
+    archive: { config: Release }
+  GigBook:
+    build: { targets: { GigBook: all } }
+    archive: { config: Release }
+  CoreTests:
+    build: { targets: { CoreTests: [test] } }
+    test:
+      targets: [CoreTests]

@@ -1,0 +1,100 @@
+# Tests, builds and (optionally) uploads the apps to TestFlight, on a GitHub Mac. Signing is
+# automatic through an App Store Connect API key, so no certificates live in the repo.
+# Repo secrets (only needed to upload): APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8.
+#
+# Manual only (Actions → Build → Run workflow): macOS minutes on a private repo count 10×, so
+# it doesn't run on every push.
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app
+        type: choice
+        options: [all, LufsMeter, NoiseLog, GigBook]
+        default: all
+      upload:
+        description: Upload to TestFlight (needs the Apple secrets)
+        type: boolean
+        default: false
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          brew install xcodegen
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - run: xcodegen generate
+      - name: Unit tests (loudness, A-weighting, noise stats, gig math)
+        run: xcodebuild test -project Apps.xcodeproj -scheme CoreTests -destination 'platform=macOS'
+
+  build:
+    needs: test
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(inputs.app == 'all' && '["LufsMeter","NoiseLog","GigBook"]' || format('["{0}"]', inputs.app)) }}
+    env:
+      APP: ${{ matrix.app }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          brew install xcodegen
+          # Apple only accepts uploads built with Xcode 26 or later: pick the newest installed.
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+
+      - run: xcodegen generate
+
+      - name: Build (unsigned, to check it compiles)
+        if: ${{ !inputs.upload }}
+        run: |
+          xcodebuild build -project Apps.xcodeproj -scheme "$APP" -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+
+      - name: App Store Connect key
+        if: ${{ inputs.upload }}
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+
+      - name: Archive
+        if: ${{ inputs.upload }}
+        run: |
+          xcodebuild archive \
+            -project Apps.xcodeproj -scheme "$APP" -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "build/$APP.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Upload to TestFlight
+        if: ${{ inputs.upload }}
+        run: |
+          /usr/libexec/PlistBuddy -c "Add :teamID string $TEAM_ID" ExportOptions.plist
+          xcodebuild -exportArchive \
+            -archivePath "build/$APP.xcarchive" -exportOptionsPlist ExportOptions.plist -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
