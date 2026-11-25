@@ -1,0 +1,518 @@
+import FirebaseFirestore
+import SwiftUI
+
+/// The signed-in user's bookings, kept live.
+@MainActor
+final class BookingsModel: ObservableObject {
+    @Published private(set) var all: [Booking] = []
+    @Published private(set) var loaded = false
+    private var listener: ListenerRegistration?
+    private var key = ""
+
+    func start(uid: String, role: Role) {
+        guard key != uid + role.rawValue else { return }
+        key = uid + role.rawValue
+        listener?.remove()
+        listener = Market.listenBookings(uid: uid, role: role) { [weak self] list in
+            self?.all = list
+            self?.loaded = true
+        }
+    }
+
+    func stop() {
+        listener?.remove()
+        listener = nil
+        key = ""
+        all = []
+        loaded = false
+    }
+
+    func visible(me: String, blocked: Set<String>) -> [Booking] {
+        all.filter { !blocked.contains($0.otherParty(of: me)) }
+    }
+
+    func waitingCount(me: String, blocked: Set<String>) -> Int {
+        visible(me: me, blocked: blocked).filter { $0.waitingOn(me) }.count
+    }
+}
+
+// MARK: Venue search
+
+struct FindArtistsView: View {
+    @EnvironmentObject private var session: Session
+    @State private var results: [ArtistProfile] = []
+    @State private var genre: String?
+    @State private var kind: ArtistKind?
+    @State private var text = ""
+    @State private var maxPrice = 0.0
+    @State private var city = ""
+    @State private var loading = false
+    @State private var error: String?
+
+    var body: some View {
+        let shown = ArtistSearch.filter(results, text: text, city: city, maxPrice: maxPrice, kind: kind, blocked: session.blocked)
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Genre", selection: $genre) {
+                        Text("Any genre").tag(String?.none)
+                        ForEach(Genres.all, id: \.self) { Text($0).tag(String?.some($0)) }
+                    }
+                    Picker("Type", selection: $kind) {
+                        Text("Any type").tag(ArtistKind?.none)
+                        ForEach(ArtistKind.allCases, id: \.self) { Text($0.label).tag(ArtistKind?.some($0)) }
+                    }
+                    Picker("Budget", selection: $maxPrice) {
+                        Text("Any budget").tag(0.0)
+                        ForEach([100.0, 200, 300, 500, 750, 1000, 2000], id: \.self) { Text("Up to \(money($0))").tag($0) }
+                    }
+                }
+                if shown.isEmpty && !loading {
+                    ContentUnavailableView("No artists found", systemImage: "music.mic",
+                                           description: Text(error ?? "Try another genre or a wider budget. New artists join every week."))
+                }
+                ForEach(shown) { a in
+                    NavigationLink {
+                        ArtistProfileView(artist: a)
+                    } label: {
+                        ArtistRow(artist: a)
+                    }
+                }
+            }
+            .overlay { if loading && results.isEmpty { ProgressView() } }
+            .searchable(text: $text, prompt: "Name, genre or style")
+            .navigationTitle("Find artists")
+            .refreshable { await load() }
+            .task(id: genre) { await load() }
+            .task {
+                // Artists from the venue's own city come first.
+                if let uid = session.uid, let v = try? await Market.venue(uid) { city = v.city }
+            }
+        }
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        do {
+            results = try await Market.artists(genre: genre)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+struct ArtistRow: View {
+    let artist: ArtistProfile
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Avatar(url: artist.photoURL, name: artist.name, size: 52)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(artist.name).font(.headline)
+                Text([artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(artist.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if artist.minPrice > 0 {
+                VStack(alignment: .trailing) {
+                    Text("from").font(.caption2).foregroundStyle(.secondary)
+                    Text(money(artist.minPrice)).font(.subheadline.bold()).monospacedDigit()
+                }
+            }
+        }
+    }
+}
+
+// MARK: Requesting
+
+struct BookingRequestForm: View {
+    let artist: ArtistProfile
+    @EnvironmentObject private var session: Session
+    @Environment(\.dismiss) private var dismiss
+    @State private var serviceID: String
+    @State private var date = GigsView.nextShowTime()
+    @State private var loadIn: Date?
+    @State private var setMinutes: Int
+    @State private var offer: Double
+    @State private var message = ""
+    @State private var sending = false
+    @State private var error: String?
+
+    private var currency: String { Locale.current.currency?.identifier ?? "USD" }
+
+    init(artist: ArtistProfile, service: Service?) {
+        self.artist = artist
+        _serviceID = State(initialValue: service?.id ?? "")
+        _setMinutes = State(initialValue: service?.minutes ?? 60)
+        _offer = State(initialValue: service?.price ?? 0)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if !artist.services.isEmpty {
+                    Picker("Service", selection: $serviceID) {
+                        ForEach(artist.services) { Text("\($0.name) · \(priceText($0.price))").tag($0.id) }
+                    }
+                    .onChange(of: serviceID) { _, id in
+                        if let s = artist.services.first(where: { $0.id == id }) {
+                            setMinutes = s.minutes
+                            if s.price > 0 { offer = s.price }
+                        }
+                    }
+                }
+                DatePicker("Set starts", selection: $date, in: Date()...)
+                Toggle("Load-in time", isOn: Binding(get: { loadIn != nil }, set: { loadIn = $0 ? date.addingTimeInterval(-3600) : nil }))
+                if loadIn != nil {
+                    DatePicker("Load-in", selection: Binding(get: { loadIn ?? date }, set: { loadIn = $0 }))
+                }
+                Stepper(value: $setMinutes, in: 0...720, step: 15) {
+                    LabeledContent("Set length", value: setMinutes == 0 ? "Not set" : GigPlan.setLength(setMinutes))
+                }
+                LabeledContent("Your offer") {
+                    TextField("0", value: $offer, format: .currency(code: currency))
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                }
+            } header: {
+                Text("Book \(artist.name)")
+            }
+            Section {
+                TextEditor(text: $message).frame(minHeight: 100)
+            } header: {
+                Text("Message")
+            } footer: {
+                Text("The night, the crowd, what you need. \(artist.name) can accept, decline or send a counter offer.")
+            }
+        }
+        .navigationTitle("Booking request")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                if sending { ProgressView() } else { Button("Send") { Task { await send() } }.disabled(offer < 0) }
+            }
+        }
+        .alert("Couldn't send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func send() async {
+        guard let uid = session.uid else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            guard let v = try await Market.venue(uid), v.problems.isEmpty else {
+                error = "Set up your venue profile first (Profile tab), so \(artist.name) knows who's asking."
+                return
+            }
+            let service = artist.services.first { $0.id == serviceID }
+            let b = Booking(venueId: uid, artistId: artist.id, venueName: v.name, artistName: artist.name,
+                            venueAddress: v.address, venueLatitude: v.latitude, venueLongitude: v.longitude,
+                            venueContactName: v.contactName, venuePhone: v.phone, venueEmail: v.email,
+                            serviceName: service?.name ?? "", date: date, loadIn: loadIn, setMinutes: setMinutes,
+                            offer: offer, status: .pending, lastBy: uid)
+            try await Market.request(b, message: message)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: Inbox
+
+struct BookingsInbox: View {
+    @EnvironmentObject private var session: Session
+    @EnvironmentObject private var model: BookingsModel
+
+    var body: some View {
+        let me = session.uid ?? ""
+        let list = model.visible(me: me, blocked: session.blocked)
+        let waiting = list.filter { $0.waitingOn(me) }
+        let open = list.filter { $0.status.isOpen && !$0.waitingOn(me) }
+        let booked = list.filter { $0.status == .accepted && $0.date >= Calendar.current.startOfDay(for: Date()) }
+        let rest = list.filter { !$0.status.isOpen && !booked.contains($0) }
+        NavigationStack {
+            List {
+                if model.loaded && list.isEmpty {
+                    ContentUnavailableView("No booking requests yet", systemImage: "tray",
+                                           description: Text(session.role == .artist
+                                               ? "Keep your profile and prices up to date; venues find you in their search."
+                                               : "Find an artist and tap Request a booking."))
+                }
+                section("Waiting on you", waiting)
+                section("Waiting on them", open)
+                section("Booked", booked)
+                section("Past and closed", rest)
+            }
+            .navigationTitle("Requests")
+            .navigationDestination(for: String.self) { id in
+                if let b = model.all.first(where: { $0.id == id }) { BookingDetail(booking: b) }
+            }
+        }
+    }
+
+    @ViewBuilder private func section(_ title: String, _ items: [Booking]) -> some View {
+        if !items.isEmpty {
+            Section(title) {
+                ForEach(items) { b in
+                    NavigationLink(value: b.id) { BookingRow(booking: b, me: session.uid ?? "") }
+                }
+            }
+        }
+    }
+}
+
+struct BookingRow: View {
+    let booking: Booking
+    let me: String
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(booking.otherName(of: me)).font(.headline)
+                Text(booking.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                if !booking.serviceName.isEmpty { Text(booking.serviceName).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(money(booking.offer)).monospacedDigit()
+                Text(booking.status.label)
+                    .font(.caption2.bold())
+                    .foregroundStyle(booking.status == .accepted ? Color.green : booking.waitingOn(me) ? Color.orange : Color.secondary)
+            }
+        }
+    }
+}
+
+// MARK: One booking
+
+struct BookingDetail: View {
+    let booking: Booking
+    @EnvironmentObject private var session: Session
+    @State private var messages: [Message] = []
+    @State private var listener: ListenerRegistration?
+    @State private var draft = ""
+    @State private var countering = false
+    @State private var confirm: BookingAction?
+    @State private var working = false
+    @State private var error: String?
+    @State private var artist: ArtistProfile?
+    @State private var venue: VenueProfile?
+
+    private var me: String { session.uid ?? "" }
+
+    var body: some View {
+        let actions = BookingRules.actions(for: booking, me: me)
+        List {
+            Section {
+                LabeledContent("Status") {
+                    Text(booking.status.label).bold().foregroundStyle(booking.status == .accepted ? Color.green : Color.primary)
+                }
+                LabeledContent("Set starts", value: booking.date.formatted(date: .abbreviated, time: .shortened))
+                if let l = booking.loadIn { LabeledContent("Load-in", value: l.formatted(date: .omitted, time: .shortened)) }
+                if booking.setMinutes > 0 { LabeledContent("Set length", value: GigPlan.setLength(booking.setMinutes)) }
+                if !booking.serviceName.isEmpty { LabeledContent("Service", value: booking.serviceName) }
+                LabeledContent(booking.status == .countered ? "Counter offer" : "Offer", value: money(booking.offer))
+                if booking.status.isOpen {
+                    Text(booking.waitingOn(me) ? "Your answer is needed." : "Waiting for \(booking.otherName(of: me)) to answer.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text(booking.otherName(of: me))
+            }
+
+            if !actions.isEmpty {
+                Section {
+                    ForEach(actions, id: \.self) { a in
+                        Button(a.label, role: a == .decline || a == .cancel ? .destructive : nil) {
+                            if a == .counter { countering = true } else { confirm = a }
+                        }
+                        .disabled(working)
+                    }
+                } footer: {
+                    if session.role == .artist && actions.contains(.accept) {
+                        Text("Accepting adds the gig to your Gig Book with the venue, pay, contact and times filled in.")
+                    }
+                }
+            }
+
+            Section {
+                if session.role == .venue, let artist {
+                    NavigationLink("View \(artist.name)'s profile") { ArtistProfileView(artist: artist) }
+                }
+                if session.role == .artist, let venue {
+                    NavigationLink("View \(venue.name)") { VenueProfileView(venue: venue) }
+                }
+            }
+
+            Section("Messages") {
+                if messages.isEmpty { Text("No messages yet.").foregroundStyle(.secondary) }
+                ForEach(messages) { m in
+                    MessageBubble(message: m, mine: m.from == me)
+                        .listRowSeparator(.hidden)
+                }
+                HStack(alignment: .bottom) {
+                    TextField("Message", text: $draft, axis: .vertical)
+                        .lineLimit(1...5)
+                    Button {
+                        let text = draft
+                        draft = ""
+                        Task {
+                            do { try await Market.send(text, booking: booking.id, from: me) } catch { self.error = error.localizedDescription }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill").font(.title2)
+                    }
+                    .disabled(draft.trimmed.isEmpty)
+                }
+            }
+        }
+        .navigationTitle(booking.status.label)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ReportBlockMenu(target: booking.otherParty(of: me), kind: "booking:\(booking.id)", name: booking.otherName(of: me))
+        }
+        .onAppear {
+            listener = Market.listenMessages(booking: booking.id) { messages = $0 }
+        }
+        .onDisappear {
+            listener?.remove()
+            listener = nil
+        }
+        .task {
+            if session.role == .venue { artist = try? await Market.artist(booking.artistId) }
+            else { venue = try? await Market.venue(booking.venueId) }
+        }
+        .sheet(isPresented: $countering) {
+            NavigationStack { CounterForm(booking: booking) }
+        }
+        .confirmationDialog(confirm?.label ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+                            titleVisibility: .visible) {
+            if let a = confirm {
+                Button(a.label, role: a == .accept ? nil : .destructive) { Task { await run(a) } }
+            }
+        } message: {
+            if confirm == .accept {
+                Text("Book this gig for \(money(booking.offer)) on \(booking.date.formatted(date: .abbreviated, time: .shortened))?")
+            } else if confirm == .decline {
+                Text("Turn down this request?")
+            } else {
+                Text(booking.status == .accepted ? "Cancel a confirmed gig? Let them know why in a message." : "Withdraw your offer?")
+            }
+        }
+        .alert("Gig Book", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func run(_ a: BookingAction) async {
+        working = true
+        defer { working = false }
+        do { try await Market.answer(booking, a, by: me) } catch { self.error = error.localizedDescription }
+    }
+}
+
+struct MessageBubble: View {
+    let message: Message
+    let mine: Bool
+
+    var body: some View {
+        HStack {
+            if mine { Spacer(minLength: 40) }
+            VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
+                Text(message.text)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(mine ? Color.purple : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 16))
+                    .foregroundStyle(mine ? Color.white : Color.primary)
+                Text(message.at.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
+            }
+            if !mine { Spacer(minLength: 40) }
+        }
+    }
+}
+
+struct CounterForm: View {
+    let booking: Booking
+    @EnvironmentObject private var session: Session
+    @Environment(\.dismiss) private var dismiss
+    @State private var date: Date
+    @State private var loadIn: Date?
+    @State private var setMinutes: Int
+    @State private var offer: Double
+    @State private var note = ""
+    @State private var sending = false
+    @State private var error: String?
+
+    private var currency: String { Locale.current.currency?.identifier ?? "USD" }
+
+    init(booking: Booking) {
+        self.booking = booking
+        _date = State(initialValue: booking.date)
+        _loadIn = State(initialValue: booking.loadIn)
+        _setMinutes = State(initialValue: booking.setMinutes)
+        _offer = State(initialValue: booking.offer)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Offer") {
+                    TextField("0", value: $offer, format: .currency(code: currency))
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                }
+                DatePicker("Set starts", selection: $date, in: Date()...)
+                Toggle("Load-in time", isOn: Binding(get: { loadIn != nil }, set: { loadIn = $0 ? date.addingTimeInterval(-3600) : nil }))
+                if loadIn != nil {
+                    DatePicker("Load-in", selection: Binding(get: { loadIn ?? date }, set: { loadIn = $0 }))
+                }
+                Stepper(value: $setMinutes, in: 0...720, step: 15) {
+                    LabeledContent("Set length", value: setMinutes == 0 ? "Not set" : GigPlan.setLength(setMinutes))
+                }
+            } header: {
+                Text("Change what you need")
+            }
+            Section("Why (optional)") {
+                TextEditor(text: $note).frame(minHeight: 70)
+            }
+        }
+        .navigationTitle("Counter offer")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                if sending { ProgressView() } else { Button("Send") { Task { await send() } }.disabled(offer < 0) }
+            }
+        }
+        .alert("Couldn't send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func send() async {
+        guard let uid = session.uid else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            try await Market.counter(booking, date: date, loadIn: loadIn, setMinutes: setMinutes, offer: offer, by: uid)
+            let summary = "Counter offer: \(money(offer)), \(date.formatted(date: .abbreviated, time: .shortened))."
+            try await Market.send(note.trimmed.isEmpty ? summary : summary + "\n" + note, booking: booking.id, from: uid)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

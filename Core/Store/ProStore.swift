@@ -18,7 +18,7 @@ final class ProStore: ObservableObject {
         self.productID = productID
         isPro = UserDefaults.standard.bool(forKey: "pro." + productID)
         updates = Task { [weak self] in
-            for await result in Transaction.updates {
+            for await result in StoreKit.Transaction.updates {
                 await self?.handle(result)
             }
         }
@@ -34,7 +34,7 @@ final class ProStore: ObservableObject {
             product = try? await Product.products(for: [productID]).first
         }
         var owned = false
-        for await result in Transaction.currentEntitlements {
+        for await result in StoreKit.Transaction.currentEntitlements {
             if case .verified(let t) = result, t.productID == productID, t.revocationDate == nil { owned = true }
         }
         setPro(owned)
@@ -68,7 +68,7 @@ final class ProStore: ObservableObject {
         if !isPro && message == nil { message = "No earlier purchase was found for this Apple ID." }
     }
 
-    private func handle(_ result: VerificationResult<Transaction>) async {
+    private func handle(_ result: VerificationResult<StoreKit.Transaction>) async {
         guard case .verified(let t) = result else { return }
         if t.productID == productID { setPro(t.revocationDate == nil) }
         await t.finish()

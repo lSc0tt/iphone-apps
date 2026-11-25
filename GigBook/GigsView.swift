@@ -12,7 +12,7 @@ struct GigsView: View {
         let today = Calendar.current.startOfDay(for: Date())
         let upcoming = gigs.filter { $0.date >= today }.reversed()
         let past = gigs.filter { $0.date < today }
-        let owed = past.filter { !$0.paid }.reduce(0.0) { $0 + $1.pay }
+        let owed = past.filter { !$0.paid && $0.status.counts }.reduce(0.0) { $0 + $1.pay }
         NavigationStack {
             List {
                 if gigs.isEmpty {
@@ -31,7 +31,7 @@ struct GigsView: View {
                         if owed > 0 { Text("\(money(owed)) still owed to you.") }
                     }
                 }
-                if !store.isPro && !gigs.isEmpty {
+                if Pro.locked(store) && !gigs.isEmpty {
                     Section {
                         Button("\(gigs.count) of \(Pro.freeGigs) free gigs used. Unlock unlimited") { showPro = true }
                             .font(.footnote)
@@ -44,7 +44,7 @@ struct GigsView: View {
             }
             .toolbar {
                 Button {
-                    if !store.isPro && gigs.count >= Pro.freeGigs {
+                    if Pro.locked(store) && gigs.count >= Pro.freeGigs {
                         showPro = true
                     } else {
                         newGig = Gig(date: Self.nextShowTime())
@@ -64,23 +64,43 @@ struct GigsView: View {
         NavigationLink(value: g.persistentModelID) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(g.title).font(.headline)
+                    HStack(spacing: 6) {
+                        Text(g.title).font(.headline).strikethrough(g.status == .cancelled)
+                        if g.status != .confirmed {
+                            Text(g.status.label)
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(g.status == .hold ? Color.yellow.opacity(0.3) : Color.red.opacity(0.2), in: Capsule())
+                        }
+                    }
                     Text(g.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                    if let l = g.loadIn, g.date >= Date() {
+                        Text("Load-in \(l.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(money(g.pay)).monospacedDigit()
-                    if g.pay > 0 && g.date < Date() {
+                    if g.pay > 0 && g.date < Date() && g.status.counts {
                         Text(g.paid ? "Paid" : "Owed").font(.caption2.bold()).foregroundStyle(g.paid ? .green : .orange)
                     }
                 }
             }
+            .opacity(g.status == .cancelled ? 0.5 : 1)
         }
         .swipeActions(edge: .leading) {
-            Button(g.paid ? "Unpaid" : "Paid") { g.paid.toggle() }.tint(.green)
+            Button(g.paid ? "Unpaid" : "Paid") {
+                g.paid.toggle()
+                Reminders.update(g)
+            }
+            .tint(.green)
         }
         .swipeActions(edge: .trailing) {
-            Button("Delete", role: .destructive) { context.delete(g) }
+            Button("Delete", role: .destructive) {
+                Reminders.cancel(g)
+                context.delete(g)
+            }
         }
     }
 
@@ -104,13 +124,82 @@ struct GigEditor: View {
     @State private var roundTrip = true
     @State private var working = false
     @State private var milesError: String?
+    @State private var deleted = false
 
     private var currency: String { Locale.current.currency?.identifier ?? "USD" }
+
+    private var hasLoadIn: Binding<Bool> {
+        Binding(get: { gig.loadIn != nil },
+                set: { gig.loadIn = $0 ? gig.date.addingTimeInterval(-3600) : nil })
+    }
+
+    private var loadInTime: Binding<Date> {
+        Binding(get: { gig.loadIn ?? gig.date }, set: { gig.loadIn = $0 })
+    }
+
+    @ViewBuilder private var timesSection: some View {
+        Section {
+            Toggle("Load-in time", isOn: hasLoadIn)
+            if gig.loadIn != nil {
+                DatePicker("Load-in", selection: loadInTime)
+            }
+            Stepper(value: $gig.setMinutes, in: 0...600, step: 15) {
+                LabeledContent("Set length", value: gig.setMinutes == 0 ? "Not set" : GigPlan.setLength(gig.setMinutes))
+            }
+        } header: {
+            Text("Times")
+        } footer: {
+            if Reminders.enabled && gig.status == .confirmed {
+                Text("You get a reminder 2 hours before \(gig.loadIn == nil ? "the set" : "load-in").")
+            }
+        }
+    }
+
+    @ViewBuilder private var contactSection: some View {
+        Section("Booker or contact") {
+            TextField("Name", text: $gig.contactName)
+                .textContentType(.name)
+            TextField("Phone", text: $gig.contactPhone)
+                .keyboardType(.phonePad)
+                .textContentType(.telephoneNumber)
+            TextField("Email", text: $gig.contactEmail)
+                .keyboardType(.emailAddress)
+                .textContentType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            let tel = GigPlan.phoneURL(gig.contactPhone)
+            let sms = GigPlan.phoneURL(gig.contactPhone, scheme: "sms")
+            let mail = GigPlan.emailURL(gig.contactEmail)
+            if tel != nil || mail != nil {
+                HStack(spacing: 24) {
+                    if let tel { Link(destination: tel) { Label("Call", systemImage: "phone") } }
+                    if let sms { Link(destination: sms) { Label("Text", systemImage: "message") } }
+                    if let mail { Link(destination: mail) { Label("Email", systemImage: "envelope") } }
+                }
+                // Without this, a tap anywhere in the row opens every link in it.
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    @ViewBuilder private var shareSection: some View {
+        Section {
+            ShareLink(item: GigPlan.daySheet(gig.details)) {
+                Label("Share day sheet", systemImage: "square.and.arrow.up")
+            }
+        } footer: {
+            Text("Where, when, the contact, setlist and notes, for your bandmates. Pay isn't included.")
+        }
+    }
 
     var body: some View {
         Form {
             Section("When and where") {
-                DatePicker("Date", selection: $gig.date)
+                Picker("Status", selection: $gig.status) {
+                    ForEach(GigStatus.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                DatePicker("Set time", selection: $gig.date)
                 Button {
                     pickingVenue = true
                 } label: {
@@ -123,6 +212,8 @@ struct GigEditor: View {
                 }
                 TextField("Or type a venue name", text: $gig.venueName)
             }
+            timesSection
+            contactSection
             Section("Money") {
                 LabeledContent("Pay") {
                     TextField("0", value: $gig.pay, format: .currency(code: currency))
@@ -130,6 +221,7 @@ struct GigEditor: View {
                         .multilineTextAlignment(.trailing)
                 }
                 Toggle("Paid", isOn: $gig.paid)
+                TextField("Paid how? (cash, Venmo, check...)", text: $gig.paymentMethod)
                 LabeledContent("Expenses") {
                     TextField("0", value: $gig.expenses, format: .currency(code: currency))
                         .keyboardType(.decimalPad)
@@ -172,8 +264,11 @@ struct GigEditor: View {
                 TextEditor(text: $gig.notes).frame(minHeight: 60)
             }
             if !isNew {
+                shareSection
                 Section {
                     Button("Delete gig", role: .destructive) {
+                        deleted = true
+                        Reminders.cancel(gig)
                         context.delete(gig)
                         dismiss()
                     }
@@ -182,12 +277,21 @@ struct GigEditor: View {
         }
         .navigationTitle(isNew ? "New gig" : gig.title)
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: gig.date) { old, new in
+            // Moving the gig moves its load-in with it.
+            if let l = gig.loadIn { gig.loadIn = l.addingTimeInterval(new.timeIntervalSince(old)) }
+        }
+        .onDisappear {
+            // New gigs schedule on Save; a cancelled new gig was never inserted.
+            if !isNew && !deleted { Reminders.update(gig) }
+        }
         .toolbar {
             if isNew {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         context.insert(gig)
+                        Reminders.update(gig)
                         dismiss()
                     }
                 }

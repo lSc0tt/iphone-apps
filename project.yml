@@ -4,7 +4,7 @@
 # Three iPhone apps share the code in Core/:
 #   LufsMeter  com.loganscott.lufsmeter  Core/DSP + Audio + Store + UI
 #   NoiseLog   com.loganscott.noiselog   Core/DSP + Audio + Store + UI
-#   GigBook    com.loganscott.gigbook    Core/Store + UI (no microphone code, so no mic prompt)
+#   GigBook    com.loganscott.gigbook    Core/Store + UI + Firebase (no microphone code, so no mic prompt)
 # CoreTests runs the DSP and app-logic tests on macOS (no simulator needed).
 name: Apps
 options:
@@ -20,6 +20,12 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+packages:
+  # Gig Book's marketplace (accounts, profiles, bookings). Only the GigBook target links it.
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: 12.0.0
 
 targetTemplates:
   iPhoneApp:
@@ -72,7 +78,24 @@ targets:
 
   GigBook:
     templates: [iPhoneApp]
-    sources: [GigBook, Core/Store, Core/UI]
+    # GigBook/ has its own privacy manifest (the marketplace account collects data), so the
+    # shared "nothing collected" one is left out. Drop GoogleService-Info.plist into GigBook/.
+    sources:
+      - GigBook
+      - path: Core/Store
+        excludes: [PrivacyInfo.xcprivacy]
+      - Core/UI
+    dependencies:
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseFirestore
+      - package: Firebase
+        product: FirebaseStorage
+    entitlements:
+      path: GigBook/GigBook.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
     info:
       path: GigBook/Info.plist
       properties:

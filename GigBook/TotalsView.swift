@@ -9,6 +9,7 @@ struct TotalsView: View {
     @AppStorage(Home.latKey) private var homeLat = 0.0
     @AppStorage(Home.lonKey) private var homeLon = 0.0
     @AppStorage("rateOverride") private var rateOverride = 0.0
+    @AppStorage(Reminders.enabledKey) private var remindersOn = true
     @State private var year = Calendar.current.component(.year, from: Date())
     @State private var pickingHome = false
     @State private var showPro = false
@@ -49,7 +50,7 @@ struct TotalsView: View {
                     Button {
                         exportCSV()
                     } label: {
-                        Label(store.isPro ? "Export \(String(year)) as a spreadsheet" : "Export \(String(year)) as a spreadsheet (Pro)",
+                        Label(!Pro.locked(store) ? "Export \(String(year)) as a spreadsheet" : "Export \(String(year)) as a spreadsheet (Pro)",
                               systemImage: "tablecells")
                     }
                     .disabled(yearGigs.isEmpty)
@@ -63,15 +64,21 @@ struct TotalsView: View {
                     } label: {
                         LabeledContent("Home", value: homeName.isEmpty ? "Not set" : homeName)
                     }
+                    Toggle("Gig and payment reminders", isOn: $remindersOn)
+                        .onChange(of: remindersOn) { _, on in
+                            if on { gigs.forEach { Reminders.update($0) } } else { Reminders.cancelAll() }
+                        }
                     LabeledContent("Own mileage rate") {
                         TextField("IRS", value: $rateOverride, format: .number.precision(.fractionLength(0...3)))
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                     }
-                    if !store.isPro {
-                        Button("Unlock Pro") { showPro = true }
+                    if Pro.enabled {
+                        if !store.isPro {
+                            Button("Unlock Pro") { showPro = true }
+                        }
+                        Button("Restore purchase") { Task { await store.restore() } }
                     }
-                    Button("Restore purchase") { Task { await store.restore() } }
                 }
             }
             .navigationTitle("Money")
@@ -95,7 +102,7 @@ struct TotalsView: View {
     }
 
     private func exportCSV() {
-        guard store.isPro else {
+        guard !Pro.locked(store) else {
             showPro = true
             return
         }

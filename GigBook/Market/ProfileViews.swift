@@ -1,0 +1,548 @@
+import MapKit
+import PhotosUI
+import SwiftUI
+
+// MARK: Shared pieces
+
+/// A round profile photo, or an initial when there isn't one.
+struct Avatar: View {
+    let url: String
+    let name: String
+    var size: CGFloat = 56
+
+    var body: some View {
+        Group {
+            if let u = URL(string: url), !url.isEmpty {
+                AsyncImage(url: u) { img in
+                    img.resizable().scaledToFill()
+                } placeholder: {
+                    Color.purple.opacity(0.15)
+                }
+            } else {
+                ZStack {
+                    Color.purple.opacity(0.15)
+                    Text(String(name.trimmed.prefix(1)).uppercased())
+                        .font(.system(size: size * 0.42, weight: .bold))
+                        .foregroundStyle(.purple)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+    }
+}
+
+/// Picks a photo and uploads it, then sets `url`.
+struct PhotoRow: View {
+    @Binding var url: String
+    let name: String
+    let uid: String
+    @State private var item: PhotosPickerItem?
+    @State private var uploading = false
+    @State private var error: String?
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Avatar(url: url, name: name, size: 72)
+            if Market.photosEnabled {
+                PhotosPicker(selection: $item, matching: .images) {
+                    Text(url.isEmpty ? "Add a photo" : "Change photo")
+                }
+                if uploading { ProgressView() }
+            } else {
+                Text("Photos are coming soon.").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .onChange(of: item) { _, newItem in
+            guard let newItem else { return }
+            uploading = true
+            Task {
+                defer { uploading = false }
+                do {
+                    guard let data = try await newItem.loadTransferable(type: Data.self) else { return }
+                    url = try await Market.uploadPhoto(data, uid: uid)
+                } catch {
+                    self.error = error.localizedDescription
+                }
+            }
+        }
+        .alert("Couldn't upload the photo", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+}
+
+/// Up to eight genres.
+struct GenrePicker: View {
+    @Binding var genres: [String]
+
+    var body: some View {
+        NavigationLink {
+            List(Genres.all, id: \.self) { g in
+                Button {
+                    if let i = genres.firstIndex(of: g) { genres.remove(at: i) } else if genres.count < 8 { genres.append(g) }
+                } label: {
+                    HStack {
+                        Text(g).foregroundStyle(.primary)
+                        Spacer()
+                        if genres.contains(g) { Image(systemName: "checkmark").foregroundStyle(.purple) }
+                    }
+                }
+            }
+            .navigationTitle("Genres (up to 8)")
+        } label: {
+            LabeledContent("Genres", value: genres.isEmpty ? "None" : genres.joined(separator: ", "))
+        }
+    }
+}
+
+/// Genres as small capsules.
+struct GenreTags: View {
+    let genres: [String]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(genres, id: \.self) { g in
+                    Text(g)
+                        .font(.caption.bold())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.purple.opacity(0.12), in: Capsule())
+                }
+            }
+        }
+    }
+}
+
+func priceText(_ p: Double) -> String { p > 0 ? money(p) : "Ask" }
+
+/// A link button if the text makes a valid link.
+struct LinkRow: View {
+    let title: String
+    let icon: String
+    let url: URL?
+
+    var body: some View {
+        if let url {
+            Link(destination: url) { Label(title, systemImage: icon) }
+        }
+    }
+}
+
+/// Report and block, required by App Review wherever people see each other's content.
+struct ReportBlockMenu: View {
+    let target: String
+    let kind: String
+    let name: String
+    @EnvironmentObject private var session: Session
+    @State private var reporting = false
+    @State private var reason = ""
+    @State private var done: String?
+
+    var body: some View {
+        Menu {
+            Button("Report \(name)", systemImage: "flag") { reporting = true }
+            Button("Block \(name)", systemImage: "hand.raised", role: .destructive) {
+                Task {
+                    try? await session.block(target)
+                    done = "\(name) is blocked. You won't see each other's profiles or requests. Unblock in Profile → Blocked."
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .alert("Report \(name)", isPresented: $reporting) {
+            TextField("What's wrong?", text: $reason)
+            Button("Send report") {
+                Task {
+                    if let uid = session.uid { try? await Market.report(target, kind: kind, reason: reason, by: uid) }
+                    reason = ""
+                    done = "Thanks. The report is reviewed within 24 hours."
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Gig Book", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(done ?? "")
+        }
+    }
+}
+
+// MARK: Artist
+
+struct ArtistProfileEditor: View {
+    let uid: String
+    @State var profile: ArtistProfile
+    var onSaved: (ArtistProfile) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                PhotoRow(url: $profile.photoURL, name: profile.name, uid: uid)
+                TextField("Artist or band name", text: $profile.name)
+                Picker("I'm a", selection: $profile.kind) {
+                    ForEach(ArtistKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                TextField("City you're based in", text: $profile.city)
+                    .textContentType(.addressCity)
+                GenrePicker(genres: $profile.genres)
+            }
+            Section("About") {
+                TextEditor(text: $profile.bio).frame(minHeight: 100)
+            }
+            Section {
+                ForEach($profile.services) { $s in
+                    NavigationLink {
+                        ServiceEditor(service: $s)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(s.name.isEmpty ? "New service" : s.name)
+                                if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            Text(priceText(s.price)).monospacedDigit()
+                        }
+                    }
+                }
+                .onDelete { profile.services.remove(atOffsets: $0) }
+                Button("Add a service", systemImage: "plus") { profile.services.append(Service()) }
+            } header: {
+                Text("Services and prices")
+            } footer: {
+                Text("What a venue can book you for, with a starting price. Leave the price at 0 to show \"Ask\".")
+            }
+            Section("Links") {
+                TextField("Instagram @handle", text: $profile.instagram)
+                TextField("SoundCloud link", text: $profile.soundcloud)
+                TextField("Spotify link", text: $profile.spotify)
+                TextField("YouTube link", text: $profile.youtube)
+                TextField("Website", text: $profile.website)
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.URL)
+            Section {
+                Toggle("Show me in venue searches", isOn: $profile.published)
+            } footer: {
+                Text("Turn this off to take a break from new requests. Your profile stays saved.")
+            }
+        }
+        .navigationTitle("Your artist profile")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                if saving { ProgressView() } else { Button("Save") { Task { await save() } } }
+            }
+        }
+        .alert("Almost there", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func save() async {
+        if !profile.problems.isEmpty {
+            error = profile.problems.joined(separator: "\n")
+            return
+        }
+        saving = true
+        defer { saving = false }
+        do {
+            try await Market.save(profile, uid: uid)
+            onSaved(profile.prepared(uid: uid))
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+struct ServiceEditor: View {
+    @Binding var service: Service
+    private var currency: String { Locale.current.currency?.identifier ?? "USD" }
+
+    var body: some View {
+        Form {
+            TextField("Name, like \"DJ set\" or \"Full band, 3 sets\"", text: $service.name)
+            Stepper(value: $service.minutes, in: 0...720, step: 15) {
+                LabeledContent("Length", value: service.minutes == 0 ? "Not set" : GigPlan.setLength(service.minutes))
+            }
+            LabeledContent("Starting price") {
+                TextField("0", value: $service.price, format: .currency(code: currency))
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+            }
+            Section("Details") {
+                TextEditor(text: $service.details).frame(minHeight: 80)
+            }
+        }
+        .navigationTitle("Service")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// An artist's public profile. Venues see a Request booking button.
+struct ArtistProfileView: View {
+    let artist: ArtistProfile
+    @EnvironmentObject private var session: Session
+    @State private var requesting: Service?
+    @State private var requestingAny = false
+
+    private var isMine: Bool { session.uid == artist.id }
+    private var canBook: Bool { session.role == .venue && !isMine }
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 16) {
+                    Avatar(url: artist.photoURL, name: artist.name, size: 84)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(artist.name).font(.title2.bold())
+                        Text([artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .foregroundStyle(.secondary)
+                        if artist.minPrice > 0 {
+                            Text("From \(money(artist.minPrice))").font(.subheadline.bold())
+                        }
+                    }
+                }
+                if !artist.genres.isEmpty { GenreTags(genres: artist.genres) }
+                if !artist.bio.isEmpty { Text(artist.bio) }
+                if canBook {
+                    Button {
+                        requestingAny = true
+                    } label: {
+                        Label("Request a booking", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            if !artist.services.isEmpty {
+                Section("Services") {
+                    ForEach(artist.services) { s in
+                        Button {
+                            if canBook { requesting = s }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(s.name).font(.headline).foregroundStyle(.primary)
+                                    Spacer()
+                                    Text(priceText(s.price)).monospacedDigit().foregroundStyle(.primary)
+                                }
+                                if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(.secondary) }
+                                if !s.details.isEmpty { Text(s.details).font(.subheadline).foregroundStyle(.secondary) }
+                            }
+                        }
+                        .disabled(!canBook)
+                    }
+                }
+            }
+            Section("Listen and follow") {
+                LinkRow(title: "Instagram", icon: "camera", url: Links.instagram(artist.instagram))
+                LinkRow(title: "SoundCloud", icon: "waveform", url: Links.url(artist.soundcloud))
+                LinkRow(title: "Spotify", icon: "music.note", url: Links.url(artist.spotify))
+                LinkRow(title: "YouTube", icon: "play.rectangle", url: Links.url(artist.youtube))
+                LinkRow(title: "Website", icon: "globe", url: Links.url(artist.website))
+            }
+        }
+        .navigationTitle(artist.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !isMine { ReportBlockMenu(target: artist.id, kind: "artist", name: artist.name) }
+        }
+        .sheet(item: $requesting) { s in
+            NavigationStack { BookingRequestForm(artist: artist, service: s) }
+        }
+        .sheet(isPresented: $requestingAny) {
+            NavigationStack { BookingRequestForm(artist: artist, service: artist.services.first) }
+        }
+    }
+}
+
+// MARK: Venue
+
+struct VenueProfileEditor: View {
+    let uid: String
+    @State var profile: VenueProfile
+    var onSaved: (VenueProfile) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var saving = false
+    @State private var error: String?
+    @State private var pickingPlace = false
+
+    var body: some View {
+        Form {
+            Section {
+                PhotoRow(url: $profile.photoURL, name: profile.name, uid: uid)
+                TextField("Venue name", text: $profile.name)
+                Picker("Type", selection: $profile.kind) {
+                    ForEach(VenueKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                Button {
+                    pickingPlace = true
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(profile.address.isEmpty ? "Find the address on Apple Maps" : profile.address)
+                        if !profile.city.isEmpty { Text(profile.city).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
+                TextField("City", text: $profile.city)
+                LabeledContent("Capacity") {
+                    TextField("0", value: $profile.capacity, format: .number)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                }
+                GenrePicker(genres: $profile.genres)
+            }
+            Section("About the room") {
+                TextEditor(text: $profile.about).frame(minHeight: 80)
+            }
+            Section("Stage and gear") {
+                TextField("Stage (size, riser, DJ booth...)", text: $profile.stage, axis: .vertical)
+                TextField("Sound system (PA, mixer, monitors)", text: $profile.soundSystem, axis: .vertical)
+                TextField("Backline (drums, amps, decks, CDJs)", text: $profile.backline, axis: .vertical)
+            }
+            Section("Booking") {
+                TextField("Music nights (e.g. Thu-Sat, 9 pm-2 am)", text: $profile.hours)
+                TextField("Typical pay (e.g. $200-400 + bar tab)", text: $profile.typicalPay)
+            }
+            Section {
+                TextField("Booking contact name", text: $profile.contactName)
+                    .textContentType(.name)
+                TextField("Phone", text: $profile.phone)
+                    .keyboardType(.phonePad)
+                    .textContentType(.telephoneNumber)
+                TextField("Email", text: $profile.email)
+                    .keyboardType(.emailAddress)
+                    .textContentType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("Website", text: $profile.website)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("Instagram @handle", text: $profile.instagram)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("Contact")
+            } footer: {
+                Text("Shown to artists on Gig Book.")
+            }
+            Section {
+                Toggle("Show the venue to artists", isOn: $profile.published)
+            }
+        }
+        .navigationTitle("Your venue")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                if saving { ProgressView() } else { Button("Save") { Task { await save() } } }
+            }
+        }
+        .sheet(isPresented: $pickingPlace) {
+            PlacePicker(prompt: "Find your venue") { p in
+                if profile.name.isEmpty { profile.name = p.name }
+                profile.address = p.address
+                if !p.city.isEmpty { profile.city = p.city }
+                profile.latitude = p.latitude
+                profile.longitude = p.longitude
+            }
+        }
+        .alert("Almost there", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func save() async {
+        if !profile.problems.isEmpty {
+            error = profile.problems.joined(separator: "\n")
+            return
+        }
+        saving = true
+        defer { saving = false }
+        do {
+            try await Market.save(profile, uid: uid)
+            onSaved(profile.prepared(uid: uid))
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// A venue's public page, with its contact details and location.
+struct VenueProfileView: View {
+    let venue: VenueProfile
+    @EnvironmentObject private var session: Session
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 16) {
+                    Avatar(url: venue.photoURL, name: venue.name, size: 84)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(venue.name).font(.title2.bold())
+                        Text([venue.kind.label, venue.city].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .foregroundStyle(.secondary)
+                        if venue.capacity > 0 { Text("Capacity \(venue.capacity)").font(.subheadline) }
+                    }
+                }
+                if !venue.genres.isEmpty { GenreTags(genres: venue.genres) }
+                if !venue.about.isEmpty { Text(venue.about) }
+            }
+            if let lat = venue.latitude, let lon = venue.longitude {
+                Section {
+                    let c = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+                    Map(initialPosition: .region(MKCoordinateRegion(center: c, latitudinalMeters: 800, longitudinalMeters: 800))) {
+                        Marker(venue.name, coordinate: c)
+                    }
+                    .frame(height: 160)
+                    .listRowInsets(EdgeInsets())
+                    Text(venue.address).font(.subheadline)
+                }
+            } else if !venue.address.isEmpty {
+                Section { Text(venue.address) }
+            }
+            let details: [(String, String)] = [
+                ("Stage", venue.stage), ("Sound system", venue.soundSystem), ("Backline", venue.backline),
+                ("Music nights", venue.hours), ("Typical pay", venue.typicalPay),
+            ].filter { !$0.1.isEmpty }
+            if !details.isEmpty {
+                Section("Details") {
+                    ForEach(details.indices, id: \.self) { i in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(details[i].0).font(.caption).foregroundStyle(.secondary)
+                            Text(details[i].1)
+                        }
+                    }
+                }
+            }
+            Section("Contact") {
+                if !venue.contactName.isEmpty { LabeledContent("Booking", value: venue.contactName) }
+                LinkRow(title: venue.phone, icon: "phone", url: GigPlan.phoneURL(venue.phone))
+                LinkRow(title: venue.email, icon: "envelope", url: GigPlan.emailURL(venue.email))
+                LinkRow(title: "Website", icon: "globe", url: Links.url(venue.website))
+                LinkRow(title: "Instagram", icon: "camera", url: Links.instagram(venue.instagram))
+            }
+        }
+        .navigationTitle(venue.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if session.uid != venue.id { ReportBlockMenu(target: venue.id, kind: "venue", name: venue.name) }
+        }
+    }
+}

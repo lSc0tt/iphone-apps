@@ -1,0 +1,336 @@
+import AuthenticationServices
+import CryptoKit
+import FirebaseAuth
+import FirebaseCore
+import FirebaseFirestore
+import FirebaseStorage
+import Foundation
+import UIKit
+
+/// Firebase setup. The app needs GigBook/GoogleService-Info.plist (Firebase console → Project
+/// settings → Your apps → iOS). Without it the gig tracker still builds, but sign-in shows an error.
+enum Backend {
+    static let isConfigured = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil
+
+    static func configure() {
+        guard isConfigured, FirebaseApp.app() == nil else { return }
+        FirebaseApp.configure()
+    }
+
+    static var db: Firestore { Firestore.firestore() }
+}
+
+struct MarketError: LocalizedError {
+    var message: String
+    var errorDescription: String? { message }
+    static let notConfigured = MarketError(message: "Gig Book's online features aren't set up in this build yet.")
+}
+
+/// Who's signed in, and as what.
+@MainActor
+final class Session: ObservableObject {
+    enum State: Equatable {
+        case loading
+        case signedOut
+        case ready(uid: String, role: Role)
+    }
+
+    @Published private(set) var state: State = .loading
+    @Published private(set) var blocked: Set<String> = []
+    /// Shown once, e.g. when someone signs in to an existing account of the other type.
+    @Published var notice: String?
+    /// The choice on the first screen, used when the account is new.
+    @Published var chosenRole: Role? {
+        didSet { UserDefaults.standard.set(chosenRole?.rawValue, forKey: "chosenRole") }
+    }
+
+    private var handle: AuthStateDidChangeListenerHandle?
+
+    init() {
+        chosenRole = UserDefaults.standard.string(forKey: "chosenRole").flatMap(Role.init(rawValue:))
+        guard Backend.isConfigured else {
+            state = .signedOut
+            return
+        }
+        handle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+            let uid = user?.uid
+            Task { @MainActor in await self?.userChanged(uid) }
+        }
+    }
+
+    var uid: String? {
+        if case .ready(let uid, _) = state { return uid }
+        return nil
+    }
+
+    var role: Role? {
+        if case .ready(_, let role) = state { return role }
+        return nil
+    }
+
+    var isAppleAccount: Bool {
+        Auth.auth().currentUser?.providerData.contains { $0.providerID == "apple.com" } ?? false
+    }
+
+    private func userChanged(_ uid: String?) async {
+        guard let uid else {
+            state = .signedOut
+            blocked = []
+            return
+        }
+        state = .loading
+        let ref = Backend.db.collection("users").document(uid)
+        do {
+            let snap = try await ref.getDocument()
+            if let raw = snap.data()?["role"] as? String, let role = Role(rawValue: raw) {
+                if let chosen = chosenRole, chosen != role {
+                    notice = "This is a \(role.label.lowercased()) account, so Gig Book opened the \(role.label.lowercased()) side. Use a different Apple ID or email for a separate \(chosen.label.lowercased()) account."
+                }
+                blocked = Set(snap.data()?["blocked"] as? [String] ?? [])
+                chosenRole = role
+                state = .ready(uid: uid, role: role)
+            } else if let role = chosenRole {
+                try await ref.setData(["role": role.rawValue, "blocked": [String](), "createdAt": FieldValue.serverTimestamp()])
+                state = .ready(uid: uid, role: role)
+            } else {
+                // Signed in without picking a side (shouldn't happen): go back and pick one.
+                try? Auth.auth().signOut()
+            }
+        } catch {
+            notice = "Couldn't load your account: \(error.localizedDescription)"
+            try? Auth.auth().signOut()
+        }
+    }
+
+    // MARK: Signing in
+
+    func signIn(email: String, password: String, create: Bool) async throws {
+        guard Backend.isConfigured else { throw MarketError.notConfigured }
+        let e = email.trimmed
+        if create {
+            _ = try await Auth.auth().createUser(withEmail: e, password: password)
+        } else {
+            _ = try await Auth.auth().signIn(withEmail: e, password: password)
+        }
+    }
+
+    func resetPassword(email: String) async throws {
+        guard Backend.isConfigured else { throw MarketError.notConfigured }
+        try await Auth.auth().sendPasswordReset(withEmail: email.trimmed)
+    }
+
+    /// Finishes Sign in with Apple. `nonce` is the raw nonce whose hash went into the request.
+    func signIn(apple credential: ASAuthorizationAppleIDCredential, nonce: String) async throws {
+        guard Backend.isConfigured else { throw MarketError.notConfigured }
+        _ = try await Auth.auth().signIn(with: Self.firebaseCredential(apple: credential, nonce: nonce))
+    }
+
+    private static func firebaseCredential(apple c: ASAuthorizationAppleIDCredential, nonce: String) throws -> AuthCredential {
+        guard let data = c.identityToken, let token = String(data: data, encoding: .utf8) else {
+            throw MarketError(message: "Apple didn't return a sign-in token. Try again.")
+        }
+        return OAuthProvider.appleCredential(withIDToken: token, rawNonce: nonce, fullName: c.fullName)
+    }
+
+    func signOut() {
+        try? Auth.auth().signOut()
+    }
+
+    // MARK: Deleting the account (App Review requires this in the app)
+
+    /// Email accounts confirm with their password; Apple accounts with a fresh Sign in with Apple,
+    /// whose authorization code is used to revoke the app's Apple token, as Apple requires.
+    func deleteAccount(password: String? = nil, apple: (ASAuthorizationAppleIDCredential, String)? = nil) async throws {
+        guard let user = Auth.auth().currentUser, case .ready(let uid, let role) = state else { return }
+        if let apple {
+            let (credential, nonce) = apple
+            _ = try await user.reauthenticate(with: Self.firebaseCredential(apple: credential, nonce: nonce))
+            if let code = credential.authorizationCode.flatMap({ String(data: $0, encoding: .utf8) }) {
+                // Needs the Apple provider's Services ID and key in the Firebase console; until then
+                // this fails, and deleting the account should still go ahead.
+                try? await Auth.auth().revokeToken(withAuthorizationCode: code)
+            }
+        } else if let password, let email = user.email {
+            _ = try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
+        }
+        if Market.photosEnabled {
+            try? await Storage.storage().reference().child(Market.photoPath(uid)).delete()
+        }
+        try await Backend.db.collection(role == .artist ? "artists" : "venues").document(uid).delete()
+        try await Backend.db.collection("users").document(uid).delete()
+        try await user.delete()
+        chosenRole = nil
+    }
+
+    // MARK: Blocking
+
+    func block(_ other: String) async throws {
+        guard let uid else { return }
+        try await Backend.db.collection("users").document(uid).updateData(["blocked": FieldValue.arrayUnion([other])])
+        blocked.insert(other)
+    }
+
+    func unblock(_ other: String) async throws {
+        guard let uid else { return }
+        try await Backend.db.collection("users").document(uid).updateData(["blocked": FieldValue.arrayRemove([other])])
+        blocked.remove(other)
+    }
+}
+
+/// Sign in with Apple's nonce: a random string whose SHA-256 goes in the request.
+enum Nonce {
+    static func random(length: Int = 32) -> String {
+        let chars = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
+        var bytes = [UInt8](repeating: 0, count: length)
+        _ = SecRandomCopyBytes(kSecRandomDefault, length, &bytes)
+        return String(bytes.map { chars[Int($0) % chars.count] })
+    }
+
+    static func sha256(_ s: String) -> String {
+        SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// Reads and writes for profiles, bookings, messages and reports.
+enum Market {
+    private static var db: Firestore { Backend.db }
+
+    /// Photo uploads use Cloud Storage, which new Firebase projects only get on the Blaze plan.
+    /// Turn on after upgrading and deploying firebase/storage.rules.
+    static let photosEnabled = false
+
+    static func photoPath(_ uid: String) -> String { "profiles/\(uid)/photo.jpg" }
+
+    /// Encodes for Firestore, with `updatedAt` stamped by the server (the rules check it).
+    private static func encode<T: Encodable>(_ value: T) throws -> [String: Any] {
+        var data = try Firestore.Encoder().encode(value)
+        data["updatedAt"] = FieldValue.serverTimestamp()
+        return data
+    }
+
+    private static func decode<T: Decodable>(_ doc: DocumentSnapshot, as type: T.Type) -> T? {
+        // .estimate: a write that hasn't reached the server yet still has a date.
+        try? doc.data(as: T.self, with: .estimate)
+    }
+
+    // MARK: Profiles
+
+    static func artist(_ uid: String) async throws -> ArtistProfile? {
+        let snap = try await db.collection("artists").document(uid).getDocument()
+        return snap.exists ? decode(snap, as: ArtistProfile.self) : nil
+    }
+
+    static func venue(_ uid: String) async throws -> VenueProfile? {
+        let snap = try await db.collection("venues").document(uid).getDocument()
+        return snap.exists ? decode(snap, as: VenueProfile.self) : nil
+    }
+
+    static func save(_ a: ArtistProfile, uid: String) async throws {
+        try await db.collection("artists").document(uid).setData(encode(a.prepared(uid: uid)))
+    }
+
+    static func save(_ v: VenueProfile, uid: String) async throws {
+        try await db.collection("venues").document(uid).setData(encode(v.prepared(uid: uid)))
+    }
+
+    /// Shrinks the photo to 1024 px and uploads it; returns its download URL.
+    static func uploadPhoto(_ data: Data, uid: String) async throws -> String {
+        guard let image = UIImage(data: data) else { throw MarketError(message: "That file isn't a photo Gig Book can read.") }
+        let scale = min(1, 1024 / max(image.size.width, image.size.height))
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        guard let jpeg = small.jpegData(compressionQuality: 0.8) else { throw MarketError(message: "Couldn't prepare the photo.") }
+        let ref = Storage.storage().reference().child(photoPath(uid))
+        let meta = StorageMetadata()
+        meta.contentType = "image/jpeg"
+        _ = try await ref.putDataAsync(jpeg, metadata: meta)
+        return try await ref.downloadURL().absoluteString
+    }
+
+    /// Published artists, newest first, optionally of one genre. Further filtering is `ArtistSearch`.
+    static func artists(genre: String?) async throws -> [ArtistProfile] {
+        var q: Query = db.collection("artists").whereField("published", isEqualTo: true)
+        if let genre { q = q.whereField("genres", arrayContains: genre) }
+        let snap = try await q.order(by: "updatedAt", descending: true).limit(to: 200).getDocuments()
+        return snap.documents.compactMap { decode($0, as: ArtistProfile.self) }
+    }
+
+    // MARK: Bookings
+
+    /// Live list of this user's bookings, most recently changed first.
+    static func listenBookings(uid: String, role: Role, onChange: @escaping @MainActor ([Booking]) -> Void) -> ListenerRegistration {
+        db.collection("bookings")
+            .whereField(role == .artist ? "artistId" : "venueId", isEqualTo: uid)
+            .order(by: "updatedAt", descending: true)
+            .limit(to: 300)
+            .addSnapshotListener { snap, _ in
+                let list = snap?.documents.compactMap { decode($0, as: Booking.self) } ?? []
+                Task { @MainActor in onChange(list) }
+            }
+    }
+
+    static func request(_ booking: Booking, message: String) async throws {
+        let ref = db.collection("bookings").document()
+        var b = booking
+        b.id = ref.documentID
+        var data = try encode(b)
+        data["createdAt"] = FieldValue.serverTimestamp()
+        try await ref.setData(data)
+        if !message.trimmed.isEmpty { try await send(message, booking: b.id, from: b.venueId) }
+    }
+
+    /// Accept, decline or cancel.
+    static func answer(_ b: Booking, _ action: BookingAction, by uid: String) async throws {
+        try await db.collection("bookings").document(b.id).updateData([
+            "status": BookingRules.status(after: action).rawValue,
+            "lastBy": uid,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ])
+    }
+
+    static func counter(_ b: Booking, date: Date, loadIn: Date?, setMinutes: Int, offer: Double, by uid: String) async throws {
+        try await db.collection("bookings").document(b.id).updateData([
+            "status": BookingStatus.countered.rawValue,
+            "lastBy": uid,
+            "date": Timestamp(date: date),
+            "loadIn": loadIn.map { Timestamp(date: $0) as Any } ?? FieldValue.delete(),
+            "setMinutes": setMinutes,
+            "offer": offer,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ])
+    }
+
+    // MARK: Messages
+
+    static func listenMessages(booking: String, onChange: @escaping @MainActor ([Message]) -> Void) -> ListenerRegistration {
+        db.collection("bookings").document(booking).collection("messages")
+            .order(by: "at")
+            .limit(toLast: 500)
+            .addSnapshotListener { snap, _ in
+                let list = snap?.documents.compactMap { decode($0, as: Message.self) } ?? []
+                Task { @MainActor in onChange(list) }
+            }
+    }
+
+    static func send(_ text: String, booking: String, from uid: String) async throws {
+        let ref = db.collection("bookings").document(booking).collection("messages").document()
+        try await ref.setData([
+            "id": ref.documentID,
+            "from": uid,
+            "text": String(text.trimmed.prefix(Message.maxLength)),
+            "at": FieldValue.serverTimestamp(),
+        ])
+    }
+
+    // MARK: Reports (App Review requires a way to report people; read them in the Firebase console)
+
+    static func report(_ target: String, kind: String, reason: String, by uid: String) async throws {
+        try await db.collection("reports").addDocument(data: [
+            "reporter": uid,
+            "target": target,
+            "kind": kind,
+            "reason": String(reason.trimmed.prefix(1000)),
+            "at": FieldValue.serverTimestamp(),
+        ])
+    }
+}

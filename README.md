@@ -8,10 +8,38 @@ phone: no servers, no API keys, no costs that grow with users.
 |---|---|---|---|---|
 | **LUFS Meter** (`LufsMeter/`) | Checks a mix, master or podcast file against Spotify, YouTube, Apple Music, podcast and broadcast targets (integrated LUFS, true peak, loudness range). Also a live mic loudness meter. | Live meter + 3 file checks | Unlimited file checks · suggest **$4.99** | `com.loganscott.lufsmeter.pro` |
 | **Noise Log** (`NoiseLog/`) | Logs A-weighted sound levels all night with the screen locked, finds every time noise stayed over your limit, and lets you add notes. | Logging, charts, stats | PDF reports for landlords, HOAs or the city · suggest **$4.99** | `com.loganscott.noiselog.pro` |
-| **Gig Book** (`GigBook/`) | Gigs with venue (Apple Maps search), pay, paid/owed, expenses, setlist, and driving miles from home. Yearly totals with the IRS mileage deduction. | Up to 10 gigs | Unlimited gigs + CSV export for taxes · suggest **$9.99** | `com.loganscott.gigbook.pro` |
+| **Gig Book** (`GigBook/`) | A booking marketplace plus a gig tracker. On first launch you pick **artist** or **venue** (separate accounts, Sign in with Apple or email). Artists list their services and prices; venues list their room, gear and contact info, search artists and send booking requests; the two sides accept, counter or decline and message each other. Accepted bookings land in the artist's gig tracker: gigs with venue (Apple Maps search), hold/confirmed/cancelled, load-in and set times, booker contact (call/text/email), pay, paid/owed and how, expenses, setlist, and driving miles from home. Reminders before load-in and the day after an unpaid gig; a shareable day sheet for bandmates. Yearly totals with the IRS mileage deduction. | Everything, for now | Off (`Pro.enabled = false`). Was: unlimited gigs + CSV export · $9.99 | `com.loganscott.gigbook.pro` |
 
 Venue search and driving distance use **Apple Maps (MapKit)**, which is free and needs no API
 key. Google Places would cost money per search and need a Firebase proxy.
+
+Gig Book is the exception to "runs entirely on the phone": its marketplace (accounts, profiles,
+bookings, messages, photos) runs on **Firebase**. The gig tracker itself still stays on the phone.
+
+## Gig Book: Firebase setup (one time)
+
+1. **console.firebase.google.com → Add project**: a new project just for Gig Book (e.g. `gigbook`).
+   Upgrade it to **Blaze** (needed for photo storage) and **set a budget alert** (Billing → Budgets,
+   e.g. $5/month). At small scale the bill should be close to $0.
+2. **Build → Authentication → Sign-in method**: turn on **Email/Password** and **Apple**.
+3. **Build → Firestore Database → Create database** (production mode, a US region), and
+   **Build → Storage → Get started**.
+4. **Project settings → Your apps → iOS**: bundle ID `com.loganscott.gigbook`. Download
+   `GoogleService-Info.plist` and put it in `GigBook/`. It isn't a secret (it's how the app finds
+   the project; the security rules are what protect the data), so commit it so the GitHub build
+   includes it. Without it the app builds, but sign-in says the online features aren't set up.
+5. **Rules and indexes**: from `firebase/`, run `firebase use --add` (pick the new project), then
+   `firebase deploy --only firestore,storage`. The rules in `firebase/firestore.rules` are what
+   stop people editing each other's profiles or faking bookings; they mirror `BookingRules` in
+   `GigBook/Logic/Market.swift`, so change both together.
+6. **developer.apple.com → Identifiers → com.loganscott.gigbook**: tick **Sign in with Apple**.
+7. **App Check** (recommended before launch): Firebase console → App Check → register the iOS app
+   with App Attest, then enforce it for Firestore and Storage. (Code for it isn't in yet.)
+
+**Moderation.** Apple requires report and block for apps where people post profiles and message
+each other, and expects reports to be handled within 24 hours. Reports land in Firestore under
+`reports`. To remove someone, delete their `artists/` or `venues/` document and disable the user in
+Authentication.
 
 ## Building (no Mac needed)
 
@@ -54,8 +82,12 @@ delete and reinstall the app, then tap **Restore purchase**.
 ### Before submitting for review
 
 - **Screenshots**: 6.9" iPhone (1320×2868). Take them from TestFlight on your phone.
-- **Privacy**: "Data Not Collected" for all three apps. Nothing leaves the phone. Each app
-  includes `Core/Store/PrivacyInfo.xcprivacy`.
+- **Privacy**: "Data Not Collected" for LUFS Meter and Noise Log; nothing leaves the phone
+  (`Core/Store/PrivacyInfo.xcprivacy`). **Gig Book** collects, linked to the account and only for
+  app functionality: email, name, phone number, photos, other user content (profiles, messages)
+  and user ID. See `GigBook/PrivacyInfo.xcprivacy`, and answer the same in App Store Connect.
+- **Gig Book review notes**: give the reviewer a demo artist login and a demo venue login (email
+  and password), each with a filled-in profile, so they can try search, a request and messages.
 - **Privacy policy URL**: required. A one-paragraph page saying no data is collected is enough
   (a GitHub Pages page works).
 - **Noise Log review notes**: say it keeps the microphone on in the background on purpose, to

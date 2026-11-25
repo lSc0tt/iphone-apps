@@ -1,0 +1,367 @@
+import Foundation
+
+// The artist/venue marketplace: profiles, booking requests and the rules for them. Plain Foundation
+// so the tests can run it on macOS; the Firebase code is in GigBook/Market/.
+//
+// Firestore layout (see firebase/firestore.rules, which enforces the same rules as BookingRules):
+//   users/{uid}            { role, blocked[], createdAt }          private to the owner
+//   artists/{uid}          ArtistProfile                            public once published
+//   venues/{uid}           VenueProfile                             public once published
+//   bookings/{id}          Booking                                  the venue and the artist only
+//   bookings/{id}/messages Message
+//   reports/{id}           Report                                   write-only; reviewed in the console
+
+/// Each account is one or the other, chosen at sign-up and never changed.
+enum Role: String, Codable, CaseIterable {
+    case artist, venue
+
+    var label: String { self == .artist ? "Artist" : "Venue" }
+}
+
+enum Genres {
+    static let all = [
+        "Afro house", "Amapiano", "Blues", "Classical", "Country", "Disco", "Drum & bass", "EDM", "Folk",
+        "Funk", "Go-go", "Gospel", "Hip-hop", "House", "Indie", "Jazz", "Latin", "Metal", "Open format",
+        "Pop", "Punk", "R&B", "Reggae", "Rock", "Soul", "Techno", "Top 40",
+    ]
+}
+
+enum ArtistKind: String, Codable, CaseIterable {
+    case dj, band, solo, duo, mc, producer, other
+
+    var label: String {
+        switch self {
+        case .dj: return "DJ"
+        case .band: return "Band"
+        case .solo: return "Solo artist"
+        case .duo: return "Duo"
+        case .mc: return "MC / host"
+        case .producer: return "Producer"
+        case .other: return "Other"
+        }
+    }
+}
+
+enum VenueKind: String, Codable, CaseIterable {
+    case bar, club, restaurant, brewery, theater, eventSpace, hotel, privateEvents, other
+
+    var label: String {
+        switch self {
+        case .bar: return "Bar"
+        case .club: return "Club"
+        case .restaurant: return "Restaurant"
+        case .brewery: return "Brewery / winery"
+        case .theater: return "Theater / concert hall"
+        case .eventSpace: return "Event space"
+        case .hotel: return "Hotel"
+        case .privateEvents: return "Private events"
+        case .other: return "Other"
+        }
+    }
+}
+
+/// Something an artist offers, with a starting price: "DJ set, 2 h, $300".
+struct Service: Codable, Equatable, Hashable, Identifiable {
+    var id: String = UUID().uuidString
+    var name: String = ""
+    var minutes: Int = 60
+    /// Starting price in the artist's currency; 0 means "ask".
+    var price: Double = 0
+    var details: String = ""
+}
+
+struct ArtistProfile: Codable, Equatable, Identifiable {
+    /// The owner's user ID (also the document ID).
+    var id: String = ""
+    var name: String = ""
+    var kind: ArtistKind = .dj
+    var bio: String = ""
+    var city: String = ""
+    var genres: [String] = []
+    var services: [Service] = []
+    var photoURL: String = ""
+    var instagram: String = ""
+    var soundcloud: String = ""
+    var spotify: String = ""
+    var youtube: String = ""
+    var website: String = ""
+    /// Lowest non-zero service price, kept for search. Set by `prepared()`.
+    var minPrice: Double = 0
+    /// Shown in venue search only when true.
+    var published: Bool = true
+    var updatedAt: Date = Date()
+
+    /// What has to be fixed before saving.
+    var problems: [String] {
+        var p: [String] = []
+        if name.trimmed.isEmpty { p.append("Add your artist or band name.") }
+        if city.trimmed.isEmpty { p.append("Add the city you're based in.") }
+        if genres.isEmpty { p.append("Pick at least one genre.") }
+        if services.isEmpty { p.append("Add at least one service, like \"DJ set, 2 hours\".") }
+        if services.contains(where: { $0.name.trimmed.isEmpty }) { p.append("Every service needs a name.") }
+        if services.contains(where: { $0.price < 0 }) { p.append("Prices can't be negative.") }
+        return p
+    }
+
+    /// Trimmed and clipped to the sizes the database rules allow, with `minPrice` filled in.
+    func prepared(uid: String) -> ArtistProfile {
+        var a = self
+        a.id = uid
+        a.name = name.clipped(80)
+        a.bio = bio.clipped(2000)
+        a.city = city.clipped(80)
+        a.genres = Array(genres.prefix(8))
+        a.services = services.prefix(20).map { s in
+            var s = s
+            s.name = s.name.clipped(80)
+            s.details = s.details.clipped(500)
+            s.minutes = max(0, min(s.minutes, 24 * 60))
+            return s
+        }
+        let links: [WritableKeyPath<ArtistProfile, String>] = [\.instagram, \.soundcloud, \.spotify, \.youtube, \.website, \.photoURL]
+        for k in links {
+            a[keyPath: k] = a[keyPath: k].clipped(300)
+        }
+        a.minPrice = a.services.map(\.price).filter { $0 > 0 }.min() ?? 0
+        return a
+    }
+}
+
+struct VenueProfile: Codable, Equatable, Identifiable {
+    var id: String = ""
+    var name: String = ""
+    var kind: VenueKind = .bar
+    var about: String = ""
+    var address: String = ""
+    var city: String = ""
+    var latitude: Double?
+    var longitude: Double?
+    var capacity: Int = 0
+    var genres: [String] = []
+    var stage: String = ""
+    var soundSystem: String = ""
+    var backline: String = ""
+    var hours: String = ""
+    /// What the venue usually pays, in their own words ("$200-400 + bar tab").
+    var typicalPay: String = ""
+    var photoURL: String = ""
+    var contactName: String = ""
+    var phone: String = ""
+    var email: String = ""
+    var website: String = ""
+    var instagram: String = ""
+    var published: Bool = true
+    var updatedAt: Date = Date()
+
+    var problems: [String] {
+        var p: [String] = []
+        if name.trimmed.isEmpty { p.append("Add the venue's name.") }
+        if address.trimmed.isEmpty { p.append("Add the address (search Apple Maps).") }
+        if city.trimmed.isEmpty { p.append("Add the city.") }
+        if phone.trimmed.isEmpty && email.trimmed.isEmpty { p.append("Add a phone number or email so artists can reach you.") }
+        if capacity < 0 { p.append("Capacity can't be negative.") }
+        return p
+    }
+
+    func prepared(uid: String) -> VenueProfile {
+        var v = self
+        v.id = uid
+        let short: [WritableKeyPath<VenueProfile, String>] = [\.name, \.city, \.contactName, \.phone, \.hours, \.typicalPay]
+        for k in short {
+            v[keyPath: k] = v[keyPath: k].clipped(80)
+        }
+        let medium: [WritableKeyPath<VenueProfile, String>] = [\.address, \.email, \.website, \.instagram, \.photoURL]
+        for k in medium {
+            v[keyPath: k] = v[keyPath: k].clipped(300)
+        }
+        let long: [WritableKeyPath<VenueProfile, String>] = [\.stage, \.soundSystem, \.backline]
+        for k in long {
+            v[keyPath: k] = v[keyPath: k].clipped(1000)
+        }
+        v.about = about.clipped(2000)
+        v.genres = Array(genres.prefix(8))
+        v.capacity = max(0, min(capacity, 1_000_000))
+        return v
+    }
+}
+
+enum BookingStatus: String, Codable, CaseIterable {
+    case pending, countered, accepted, declined, cancelled
+
+    var label: String {
+        switch self {
+        case .pending: return "Requested"
+        case .countered: return "Counter offer"
+        case .accepted: return "Booked"
+        case .declined: return "Declined"
+        case .cancelled: return "Cancelled"
+        }
+    }
+
+    /// Still being worked out: someone has to answer.
+    var isOpen: Bool { self == .pending || self == .countered }
+}
+
+/// A venue asking an artist to play. The venue's details are copied in so the artist's Gig Book
+/// entry can be filled in when it's accepted, even if the venue edits its profile later.
+struct Booking: Codable, Equatable, Identifiable {
+    var id: String = ""
+    var venueId: String
+    var artistId: String
+    var venueName: String
+    var artistName: String
+    var venueAddress: String = ""
+    var venueLatitude: Double?
+    var venueLongitude: Double?
+    var venueContactName: String = ""
+    var venuePhone: String = ""
+    var venueEmail: String = ""
+    var serviceName: String = ""
+    /// When the set starts.
+    var date: Date
+    var loadIn: Date?
+    var setMinutes: Int = 0
+    var offer: Double = 0
+    var status: BookingStatus = .pending
+    /// Who made the latest offer or change; the other side is the one who answers.
+    var lastBy: String
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
+
+    func otherParty(of me: String) -> String { me == venueId ? artistId : venueId }
+    func otherName(of me: String) -> String { me == venueId ? artistName : venueName }
+
+    /// Needs my answer.
+    func waitingOn(_ me: String) -> Bool { status.isOpen && lastBy != me && (me == venueId || me == artistId) }
+}
+
+struct Message: Codable, Equatable, Identifiable {
+    var id: String = ""
+    var from: String
+    var text: String
+    var at: Date = Date()
+
+    static let maxLength = 2000
+}
+
+enum BookingAction: String, CaseIterable {
+    case accept, counter, decline, cancel
+
+    var label: String {
+        switch self {
+        case .accept: return "Accept"
+        case .counter: return "Counter offer"
+        case .decline: return "Decline"
+        case .cancel: return "Cancel booking"
+        }
+    }
+}
+
+/// Who can do what to a booking. firebase/firestore.rules checks the same thing on the server.
+enum BookingRules {
+    static func actions(for b: Booking, me: String, now: Date = Date()) -> [BookingAction] {
+        guard me == b.venueId || me == b.artistId else { return [] }
+        switch b.status {
+        case .pending, .countered:
+            // The side that made the last offer can only withdraw it; the other side answers.
+            return b.lastBy == me ? [.cancel] : [.accept, .counter, .decline]
+        case .accepted:
+            return b.date > now ? [.cancel] : []
+        case .declined, .cancelled:
+            return []
+        }
+    }
+
+    static func status(after action: BookingAction) -> BookingStatus {
+        switch action {
+        case .accept: return .accepted
+        case .counter: return .countered
+        case .decline: return .declined
+        case .cancel: return .cancelled
+        }
+    }
+}
+
+/// Venue-side search, done on the results of the Firestore query (published, optional genre).
+enum ArtistSearch {
+    static func filter(_ artists: [ArtistProfile], text: String = "", city: String = "", maxPrice: Double? = nil,
+                       kind: ArtistKind? = nil, blocked: Set<String> = []) -> [ArtistProfile] {
+        let words = text.searchKey.split(separator: " ").map(String.init)
+        let cityKey = city.searchKey
+        let hits = artists.filter { a in
+            guard a.published, !blocked.contains(a.id) else { return false }
+            if let kind, a.kind != kind { return false }
+            if let maxPrice, maxPrice > 0, a.minPrice > maxPrice { return false }
+            let hay = ([a.name, a.bio, a.city, a.kind.label] + a.genres + a.services.map(\.name)).joined(separator: " ").searchKey
+            return words.allSatisfy { hay.contains($0) }
+        }
+        // Artists in the venue's city first, then the most recently updated.
+        return hits.sorted { x, y in
+            let xl = !cityKey.isEmpty && x.city.searchKey.contains(cityKey)
+            let yl = !cityKey.isEmpty && y.city.searchKey.contains(cityKey)
+            if xl != yl { return xl }
+            return x.updatedAt > y.updatedAt
+        }
+    }
+}
+
+/// What goes into the artist's Gig Book when a booking is accepted.
+struct GigImport: Equatable {
+    var bookingId: String
+    var date: Date
+    var venue: String
+    var address: String
+    var latitude: Double?
+    var longitude: Double?
+    var pay: Double
+    var loadIn: Date?
+    var setMinutes: Int
+    var contactName: String
+    var contactPhone: String
+    var contactEmail: String
+    var notes: String
+
+    init(_ b: Booking) {
+        bookingId = b.id
+        date = b.date
+        venue = b.venueName
+        address = b.venueAddress
+        latitude = b.venueLatitude
+        longitude = b.venueLongitude
+        pay = b.offer
+        loadIn = b.loadIn
+        setMinutes = b.setMinutes
+        contactName = b.venueContactName
+        contactPhone = b.venuePhone
+        contactEmail = b.venueEmail
+        notes = b.serviceName.isEmpty ? "Booked through Gig Book." : "Booked through Gig Book: \(b.serviceName)."
+    }
+}
+
+enum Links {
+    /// A web link from what someone typed: a full URL, a bare domain, or (for social sites) a handle.
+    static func url(_ s: String, handleBase: String? = nil) -> URL? {
+        var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.contains(where: \.isWhitespace) else { return nil }
+        if let base = handleBase, !t.contains("/"), !t.contains(".") || t.hasPrefix("@") {
+            t = base + t.trimmingCharacters(in: CharacterSet(charactersIn: "@"))
+        }
+        if !t.lowercased().hasPrefix("http://") && !t.lowercased().hasPrefix("https://") { t = "https://" + t }
+        guard let u = URL(string: t), let host = u.host, host.contains(".") else { return nil }
+        return u
+    }
+
+    static func instagram(_ s: String) -> URL? { url(s, handleBase: "https://instagram.com/") }
+}
+
+extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func clipped(_ n: Int) -> String { String(trimmed.prefix(n)) }
+
+    /// Lowercased, accents removed, for matching ("Café" finds "cafe").
+    var searchKey: String {
+        folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

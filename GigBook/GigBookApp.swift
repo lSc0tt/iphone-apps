@@ -5,25 +5,115 @@ import SwiftUI
 @main
 struct GigBookApp: App {
     @StateObject private var store = ProStore(productID: "com.loganscott.gigbook.pro")
+    @StateObject private var session: Session
+    @StateObject private var bookings = BookingsModel()
+
+    init() {
+        Backend.configure()
+        _session = StateObject(wrappedValue: Session())
+    }
 
     var body: some Scene {
         WindowGroup {
-            TabView {
-                GigsView()
-                    .tabItem { Label("Gigs", systemImage: "music.mic") }
-                GigMapView()
-                    .tabItem { Label("Map", systemImage: "map") }
-                TotalsView()
-                    .tabItem { Label("Money", systemImage: "dollarsign.circle") }
-            }
-            .environmentObject(store)
-            .tint(.purple)
+            RootView()
+                .environmentObject(store)
+                .environmentObject(session)
+                .environmentObject(bookings)
+                .tint(.purple)
         }
         .modelContainer(for: Gig.self)
     }
 }
 
+/// Welcome (artist or venue, then sign in) until there's an account; then that side's tabs.
+struct RootView: View {
+    @EnvironmentObject private var session: Session
+    @EnvironmentObject private var bookings: BookingsModel
+
+    var body: some View {
+        Group {
+            switch session.state {
+            case .loading:
+                ProgressView()
+            case .signedOut:
+                WelcomeView()
+            case .ready(_, let role):
+                if role == .artist { ArtistTabs() } else { VenueTabs() }
+            }
+        }
+        .onChange(of: session.state, initial: true) { _, state in
+            if case .ready(let uid, let role) = state { bookings.start(uid: uid, role: role) } else { bookings.stop() }
+        }
+        .alert("Gig Book", isPresented: Binding(get: { session.notice != nil }, set: { if !$0 { session.notice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(session.notice ?? "")
+        }
+    }
+}
+
+struct ArtistTabs: View {
+    @EnvironmentObject private var session: Session
+    @EnvironmentObject private var bookings: BookingsModel
+    @Environment(\.modelContext) private var context
+
+    var body: some View {
+        TabView {
+            GigsView()
+                .tabItem { Label("Gigs", systemImage: "music.mic") }
+            BookingsInbox()
+                .tabItem { Label("Requests", systemImage: "tray") }
+                .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
+            GigMapView()
+                .tabItem { Label("Map", systemImage: "map") }
+            TotalsView()
+                .tabItem { Label("Money", systemImage: "dollarsign.circle") }
+            AccountView()
+                .tabItem { Label("Profile", systemImage: "person.crop.circle") }
+        }
+        .onChange(of: bookings.all, initial: true) { _, list in syncGigs(list) }
+    }
+
+    /// Accepted bookings become gigs in the artist's Gig Book; cancelled ones are marked cancelled.
+    private func syncGigs(_ list: [Booking]) {
+        guard let me = session.uid else { return }
+        for b in list where b.artistId == me && (b.status == .accepted || b.status == .cancelled) {
+            // Asks the store, not @Query, so two quick updates can't import the same booking twice.
+            let id = b.id
+            let existing = (try? context.fetch(FetchDescriptor<Gig>(predicate: #Predicate { $0.bookingId == id })))?.first
+            if b.status == .accepted, existing == nil {
+                let g = Gig(importing: GigImport(b))
+                context.insert(g)
+                Reminders.update(g)
+            } else if b.status == .cancelled, let g = existing, g.status != .cancelled {
+                g.status = .cancelled
+                Reminders.update(g)
+            }
+        }
+    }
+}
+
+struct VenueTabs: View {
+    @EnvironmentObject private var session: Session
+    @EnvironmentObject private var bookings: BookingsModel
+
+    var body: some View {
+        TabView {
+            FindArtistsView()
+                .tabItem { Label("Find artists", systemImage: "magnifyingglass") }
+            BookingsInbox()
+                .tabItem { Label("Requests", systemImage: "tray") }
+                .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
+            AccountView()
+                .tabItem { Label("Profile", systemImage: "building.2") }
+        }
+    }
+}
+
 enum Pro {
+    /// Everything is free for now. Set to true to bring back the 10-gig limit and paid CSV export
+    /// (the product is com.loganscott.gigbook.pro in App Store Connect).
+    static let enabled = false
     static let appName = "Gig Book"
     static let freeGigs = 10
     static let features = [
@@ -31,6 +121,9 @@ enum Pro {
         "Spreadsheet export for taxes: pay, expenses, miles and the IRS mileage deduction",
         "Every gig on the map, every year's totals",
     ]
+
+    /// True when a Pro-only feature should ask for the purchase.
+    @MainActor static func locked(_ store: ProStore) -> Bool { enabled && !store.isPro }
 }
 
 struct GigMapView: View {

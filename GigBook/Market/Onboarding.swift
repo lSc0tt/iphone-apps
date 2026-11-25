@@ -1,0 +1,197 @@
+import AuthenticationServices
+import SwiftUI
+
+/// First launch: artist or venue, then sign in.
+struct WelcomeView: View {
+    @EnvironmentObject private var session: Session
+    @State private var picked: Role?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 24) {
+                Spacer()
+                Image(systemName: "music.mic")
+                    .font(.system(size: 56, weight: .semibold))
+                    .foregroundStyle(.purple)
+                VStack(spacing: 8) {
+                    Text("Gig Book").font(.largeTitle.bold())
+                    Text("Where artists get booked and venues find their next act.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text("I'm...").font(.headline)
+                RoleCard(role: .artist, title: "An artist",
+                         detail: "DJ, band or solo act. Show off your services and prices, get booking requests, and track every gig, payment and mile.") {
+                    picked = .artist
+                }
+                RoleCard(role: .venue, title: "A venue",
+                         detail: "Bar, club, restaurant or event space. List your room and find artists to book.") {
+                    picked = .venue
+                }
+                Spacer()
+            }
+            .padding()
+            .navigationDestination(item: $picked) { role in
+                SignInView(role: role)
+            }
+        }
+    }
+}
+
+private struct RoleCard: View {
+    let role: Role
+    let title: String
+    let detail: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: role == .artist ? "guitars.fill" : "building.2.fill")
+                    .font(.title)
+                    .frame(width: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.title3.bold())
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }
+            .padding()
+            .background(.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SignInView: View {
+    let role: Role
+    @EnvironmentObject private var session: Session
+    @State private var email = ""
+    @State private var password = ""
+    @State private var creating = true
+    @State private var busy = false
+    @State private var error: String?
+    @State private var nonce = ""
+    @State private var showTerms = false
+
+    var body: some View {
+        Form {
+            Section {
+                SignInWithAppleButton(.continue) { req in
+                    nonce = Nonce.random()
+                    req.requestedScopes = [.fullName, .email]
+                    req.nonce = Nonce.sha256(nonce)
+                } onCompletion: { result in
+                    handleApple(result)
+                }
+                .signInWithAppleButtonStyle(.black)
+                .frame(height: 48)
+                .listRowInsets(EdgeInsets())
+                .disabled(busy)
+            } header: {
+                Text("\(role.label) account")
+            } footer: {
+                Text("Artist and venue accounts are separate. To have both, use a different Apple ID or email for each.")
+            }
+
+            Section(creating ? "Or make an account with email" : "Or sign in with email") {
+                TextField("Email", text: $email)
+                    .keyboardType(.emailAddress)
+                    .textContentType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                SecureField("Password (8+ characters)", text: $password)
+                    .textContentType(creating ? .newPassword : .password)
+                Button {
+                    Task { await emailSignIn() }
+                } label: {
+                    HStack {
+                        Text(creating ? "Create account" : "Sign in")
+                        if busy { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(busy || !email.contains("@") || password.count < (creating ? 8 : 1))
+                Button(creating ? "I already have an account" : "I'm new here") { creating.toggle() }
+                    .font(.footnote)
+                if !creating {
+                    Button("Forgot password") {
+                        Task {
+                            do {
+                                try await session.resetPassword(email: email)
+                                error = "Check \(email.trimmed) for a link to reset your password."
+                            } catch {
+                                self.error = error.localizedDescription
+                            }
+                        }
+                    }
+                    .font(.footnote)
+                    .disabled(!email.contains("@"))
+                }
+            }
+
+            Section {
+                Button("By continuing you agree to the Terms") { showTerms = true }
+                    .font(.footnote)
+            }
+        }
+        .navigationTitle(role == .artist ? "Artist sign-in" : "Venue sign-in")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { session.chosenRole = role }
+        .sheet(isPresented: $showTerms) { TermsView() }
+        .alert("Gig Book", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func handleApple(_ result: Result<ASAuthorization, Error>) {
+        switch result {
+        case .success(let auth):
+            guard let credential = auth.credential as? ASAuthorizationAppleIDCredential else { return }
+            busy = true
+            Task {
+                defer { busy = false }
+                do { try await session.signIn(apple: credential, nonce: nonce) } catch { self.error = error.localizedDescription }
+            }
+        case .failure(let e):
+            if (e as? ASAuthorizationError)?.code != .canceled { error = e.localizedDescription }
+        }
+    }
+
+    private func emailSignIn() async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await session.signIn(email: email, password: password, create: creating)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// The rules App Review expects for apps where people post profiles and message each other.
+struct TermsView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Using Gig Book").font(.title2.bold())
+                    Text("Gig Book connects artists and venues. By making an account you agree that:")
+                    Label("You'll be honest about who you are, what you offer and what you pay.", systemImage: "checkmark.circle")
+                    Label("No hateful, harassing, sexual, violent, illegal or spam content, in profiles, photos or messages. There's no tolerance for it.", systemImage: "checkmark.circle")
+                    Label("Bookings and payments are between the artist and the venue. Gig Book isn't a party to them and doesn't handle money.", systemImage: "checkmark.circle")
+                    Label("Anyone can report or block a profile or a conversation. Reports are reviewed within 24 hours, and content or accounts that break these rules are removed.", systemImage: "checkmark.circle")
+                    Label("Your profile is public to other Gig Book users when it's listed. Your gig tracker (gigs, money, miles) stays on your iPhone.", systemImage: "checkmark.circle")
+                    Label("You can delete your account and profile at any time in the Profile tab.", systemImage: "checkmark.circle")
+                }
+                .padding()
+            }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}

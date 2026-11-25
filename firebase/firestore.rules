@@ -1,0 +1,176 @@
+rules_version = '2';
+
+// Gig Book marketplace. Mirrors GigBook/Logic/Market.swift (BookingRules, ArtistProfile.prepared,
+// VenueProfile.prepared): change both together. Deploy: `firebase deploy --only firestore` from firebase/.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function roleOf(uid) { return get(userPath(uid)).data.role; }
+    function hasBlocked(uid, other) {
+      return exists(userPath(uid)) && get(userPath(uid)).data.get('blocked', []).hasAny([other]);
+    }
+    function str(v, n) { return v is string && v.size() <= n; }
+    function optNum(d, k) { return !(k in d) || d[k] is number; }
+
+    // Account: the role is set once, at sign-up. Only the blocked list changes after that.
+    match /users/{uid} {
+      allow read, delete: if signedIn() && me() == uid;
+      allow create: if signedIn() && me() == uid
+        && request.resource.data.keys().hasOnly(['role', 'blocked', 'createdAt'])
+        && request.resource.data.role in ['artist', 'venue']
+        && request.resource.data.blocked == []
+        && request.resource.data.createdAt == request.time;
+      allow update: if signedIn() && me() == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blocked'])
+        && request.resource.data.blocked is list
+        && request.resource.data.blocked.size() <= 500;
+    }
+
+    function validService(s) {
+      return s.keys().hasOnly(['id', 'name', 'minutes', 'price', 'details'])
+        && str(s.id, 64) && str(s.name, 80) && s.name.size() > 0
+        && s.minutes is int && s.minutes >= 0 && s.minutes <= 1440
+        && s.price is number && s.price >= 0 && s.price < 1000000
+        && str(s.details, 500);
+    }
+
+    function validArtist(d, uid) {
+      return d.keys().hasOnly(['id', 'name', 'kind', 'bio', 'city', 'genres', 'services', 'photoURL', 'instagram',
+                               'soundcloud', 'spotify', 'youtube', 'website', 'minPrice', 'published', 'updatedAt'])
+        && d.id == uid
+        && str(d.name, 80) && d.name.size() > 0
+        && d.kind in ['dj', 'band', 'solo', 'duo', 'mc', 'producer', 'other']
+        && str(d.bio, 2000) && str(d.city, 80)
+        && d.genres is list && d.genres.size() <= 8
+        && d.services is list && d.services.size() >= 1 && d.services.size() <= 20
+        && validService(d.services[0])
+        && (d.services.size() < 2 || validService(d.services[1]))
+        && (d.services.size() < 3 || validService(d.services[2]))
+        && str(d.photoURL, 300) && str(d.instagram, 300) && str(d.soundcloud, 300)
+        && str(d.spotify, 300) && str(d.youtube, 300) && str(d.website, 300)
+        && d.minPrice is number && d.published is bool
+        && d.updatedAt == request.time;
+    }
+
+    function validVenue(d, uid) {
+      return d.keys().hasOnly(['id', 'name', 'kind', 'about', 'address', 'city', 'latitude', 'longitude', 'capacity',
+                               'genres', 'stage', 'soundSystem', 'backline', 'hours', 'typicalPay', 'photoURL',
+                               'contactName', 'phone', 'email', 'website', 'instagram', 'published', 'updatedAt'])
+        && d.id == uid
+        && str(d.name, 80) && d.name.size() > 0
+        && d.kind in ['bar', 'club', 'restaurant', 'brewery', 'theater', 'eventSpace', 'hotel', 'privateEvents', 'other']
+        && str(d.about, 2000) && str(d.address, 300) && str(d.city, 80)
+        && optNum(d, 'latitude') && optNum(d, 'longitude')
+        && d.capacity is int && d.capacity >= 0
+        && d.genres is list && d.genres.size() <= 8
+        && str(d.stage, 1000) && str(d.soundSystem, 1000) && str(d.backline, 1000)
+        && str(d.hours, 80) && str(d.typicalPay, 80) && str(d.photoURL, 300)
+        && str(d.contactName, 80) && str(d.phone, 80) && str(d.email, 300)
+        && str(d.website, 300) && str(d.instagram, 300)
+        && d.published is bool
+        && d.updatedAt == request.time;
+    }
+
+    // Public profiles: any signed-in user can read a published one; only the owner writes it.
+    match /artists/{uid} {
+      allow get: if signedIn() && (resource.data.published == true || me() == uid);
+      allow list: if signedIn() && resource.data.published == true;
+      allow create, update: if signedIn() && me() == uid && roleOf(uid) == 'artist'
+        && validArtist(request.resource.data, uid);
+      allow delete: if signedIn() && me() == uid;
+    }
+
+    match /venues/{uid} {
+      // Artists see the venue that sent them a request even if it's unlisted.
+      allow get: if signedIn();
+      allow list: if signedIn() && resource.data.published == true;
+      allow create, update: if signedIn() && me() == uid && roleOf(uid) == 'venue'
+        && validVenue(request.resource.data, uid);
+      allow delete: if signedIn() && me() == uid;
+    }
+
+    // Bookings: only the venue and the artist see them. A venue asks; then the side that didn't make
+    // the last offer answers (accept, counter, decline), the side that did can withdraw, and either
+    // can cancel a confirmed booking. Same as BookingRules in Market.swift.
+    match /bookings/{id} {
+      function isParty(d) { return signedIn() && (me() == d.venueId || me() == d.artistId); }
+
+      function validTerms(d) {
+        return d.offer is number && d.offer >= 0 && d.offer < 1000000
+          && d.date is timestamp
+          && (!('loadIn' in d) || d.loadIn is timestamp)
+          && d.setMinutes is int && d.setMinutes >= 0 && d.setMinutes <= 1440;
+      }
+
+      function validTransition(before, after) {
+        let changed = after.diff(before).affectedKeys();
+        let open = before.status in ['pending', 'countered'];
+        let answering = open && before.lastBy != me();
+        return (after.status == 'countered' && answering && validTerms(after)
+                 && changed.hasOnly(['status', 'lastBy', 'updatedAt', 'date', 'loadIn', 'setMinutes', 'offer']))
+          || (after.status in ['accepted', 'declined'] && answering
+                 && changed.hasOnly(['status', 'lastBy', 'updatedAt']))
+          || (after.status == 'cancelled' && ((open && before.lastBy == me()) || before.status == 'accepted')
+                 && changed.hasOnly(['status', 'lastBy', 'updatedAt']));
+      }
+
+      allow read: if isParty(resource.data);
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['id', 'venueId', 'artistId', 'venueName', 'artistName', 'venueAddress',
+              'venueLatitude', 'venueLongitude', 'venueContactName', 'venuePhone', 'venueEmail', 'serviceName',
+              'date', 'loadIn', 'setMinutes', 'offer', 'status', 'lastBy', 'createdAt', 'updatedAt'])
+        && request.resource.data.id == id
+        && request.resource.data.venueId == me()
+        && roleOf(me()) == 'venue'
+        && exists(/databases/$(database)/documents/venues/$(me()))
+        && request.resource.data.artistId != me()
+        && roleOf(request.resource.data.artistId) == 'artist'
+        && !hasBlocked(request.resource.data.artistId, me())
+        && !hasBlocked(me(), request.resource.data.artistId)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.lastBy == me()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.date > request.time
+        && validTerms(request.resource.data)
+        && str(request.resource.data.venueName, 80) && str(request.resource.data.artistName, 80)
+        && str(request.resource.data.venueAddress, 300) && str(request.resource.data.venueContactName, 80)
+        && str(request.resource.data.venuePhone, 80) && str(request.resource.data.venueEmail, 300)
+        && str(request.resource.data.serviceName, 80)
+        && optNum(request.resource.data, 'venueLatitude') && optNum(request.resource.data, 'venueLongitude');
+
+      allow update: if isParty(resource.data)
+        && request.resource.data.lastBy == me()
+        && request.resource.data.updatedAt == request.time
+        && validTransition(resource.data, request.resource.data);
+
+      match /messages/{mid} {
+        function inBooking() {
+          return isParty(get(/databases/$(database)/documents/bookings/$(id)).data);
+        }
+        allow read: if inBooking();
+        allow create: if inBooking()
+          && request.resource.data.keys().hasOnly(['id', 'from', 'text', 'at'])
+          && request.resource.data.id == mid
+          && request.resource.data.from == me()
+          && str(request.resource.data.text, 2000) && request.resource.data.text.size() > 0
+          && request.resource.data.at == request.time;
+      }
+    }
+
+    // Reports go to the Firebase console (Firestore → reports); nobody can read them from the app.
+    match /reports/{rid} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['reporter', 'target', 'kind', 'reason', 'at'])
+        && request.resource.data.reporter == me()
+        && str(request.resource.data.target, 128)
+        && str(request.resource.data.kind, 200)
+        && str(request.resource.data.reason, 1000)
+        && request.resource.data.at == request.time;
+    }
+  }
+}

@@ -29,13 +29,15 @@ final class PlaceSearch: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
         guard let item = try? await MKLocalSearch(request: MKLocalSearch.Request(completion: c)).start().mapItems.first else { return nil }
         let coord = item.placemark.coordinate
         let address = item.placemark.title ?? c.subtitle
-        return Place(name: item.name ?? c.title, address: address, latitude: coord.latitude, longitude: coord.longitude)
+        return Place(name: item.name ?? c.title, address: address, city: item.placemark.locality ?? "",
+                     latitude: coord.latitude, longitude: coord.longitude)
     }
 }
 
 struct Place: Equatable {
     var name: String
     var address: String
+    var city: String = ""
     var latitude: Double
     var longitude: Double
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }

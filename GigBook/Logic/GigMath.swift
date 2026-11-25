@@ -10,6 +10,7 @@ struct GigFigures: Equatable {
     var miles: Double
     var paid: Bool
     var notes: String = ""
+    var status: GigStatus = .confirmed
 }
 
 struct GigTotals: Equatable {
@@ -51,7 +52,7 @@ enum MileageRate {
 enum GigMath {
     static func totals(_ gigs: [GigFigures], rateOverride: Double? = nil, calendar: Calendar = .current) -> GigTotals {
         var t = GigTotals()
-        for g in gigs {
+        for g in gigs where g.status.counts {
             t.count += 1
             t.income += g.pay
             if g.paid { t.received += g.pay } else { t.owed += g.pay }
@@ -62,8 +63,9 @@ enum GigMath {
         return t
     }
 
-    /// A spreadsheet of the gigs, oldest first, with a totals row.
+    /// A spreadsheet of the confirmed gigs, oldest first, with a totals row.
     static func csv(_ gigs: [GigFigures], rateOverride: Double? = nil, calendar: Calendar = .current) -> String {
+        let gigs = gigs.filter(\.status.counts)
         let day = DateFormatter()
         day.calendar = calendar
         day.timeZone = calendar.timeZone
