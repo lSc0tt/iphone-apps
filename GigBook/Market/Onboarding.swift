@@ -14,7 +14,7 @@ struct WelcomeView: View {
                     .font(.system(size: 56, weight: .semibold))
                     .foregroundStyle(.purple)
                 VStack(spacing: 8) {
-                    Text("Gig Book").font(.largeTitle.bold())
+                    Text("Giga").font(.largeTitle.bold())
                     Text("Where artists get booked and venues find their next act.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
@@ -140,7 +140,7 @@ struct SignInView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { session.chosenRole = role }
         .sheet(isPresented: $showTerms) { TermsView() }
-        .alert("Gig Book", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(error ?? "")
@@ -180,13 +180,13 @@ struct TermsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Using Gig Book").font(.title2.bold())
-                    Text("Gig Book connects artists and venues. By making an account you agree that:")
+                    Text("Using Giga").font(.title2.bold())
+                    Text("Giga connects artists and venues. By making an account you agree that:")
                     Label("You'll be honest about who you are, what you offer and what you pay.", systemImage: "checkmark.circle")
                     Label("No hateful, harassing, sexual, violent, illegal or spam content, in profiles, photos or messages. There's no tolerance for it.", systemImage: "checkmark.circle")
-                    Label("Bookings and payments are between the artist and the venue. Gig Book isn't a party to them and doesn't handle money.", systemImage: "checkmark.circle")
+                    Label("Bookings and payments are between the artist and the venue. Giga isn't a party to them and doesn't handle money.", systemImage: "checkmark.circle")
                     Label("Anyone can report or block a profile or a conversation. Reports are reviewed within 24 hours, and content or accounts that break these rules are removed.", systemImage: "checkmark.circle")
-                    Label("Your profile is public to other Gig Book users when it's listed. Your gig tracker (gigs, money, miles) stays on your iPhone.", systemImage: "checkmark.circle")
+                    Label("Your profile is public to other Giga users when it's listed. Your gig tracker (gigs, money, miles) stays on your iPhone.", systemImage: "checkmark.circle")
                     Label("You can delete your account and profile at any time in the Profile tab.", systemImage: "checkmark.circle")
                 }
                 .padding()

@@ -110,7 +110,7 @@ final class MarketTests: XCTestCase {
         XCTAssertEqual(g.pay, 300)
         XCTAssertEqual(g.contactPhone, "555-0100")
         XCTAssertEqual(g.setMinutes, 120)
-        XCTAssertEqual(g.notes, "Booked through Gig Book: DJ set.")
+        XCTAssertEqual(g.notes, "Booked through Giga: DJ set.")
     }
 
     func testLinks() {

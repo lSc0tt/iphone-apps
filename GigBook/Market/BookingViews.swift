@@ -339,7 +339,7 @@ struct BookingDetail: View {
                     }
                 } footer: {
                     if session.role == .artist && actions.contains(.accept) {
-                        Text("Accepting adds the gig to your Gig Book with the venue, pay, contact and times filled in.")
+                        Text("Accepting adds the gig to your Gigs tab with the venue, pay, contact and times filled in.")
                     }
                 }
             }
@@ -408,7 +408,7 @@ struct BookingDetail: View {
                 Text(booking.status == .accepted ? "Cancel a confirmed gig? Let them know why in a message." : "Withdraw your offer?")
             }
         }
-        .alert("Gig Book", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(error ?? "")

@@ -44,7 +44,7 @@ struct RootView: View {
         .onChange(of: session.state, initial: true) { _, state in
             if case .ready(let uid, let role) = state { bookings.start(uid: uid, role: role) } else { bookings.stop() }
         }
-        .alert("Gig Book", isPresented: Binding(get: { session.notice != nil }, set: { if !$0 { session.notice = nil } })) {
+        .alert("Giga", isPresented: Binding(get: { session.notice != nil }, set: { if !$0 { session.notice = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(session.notice ?? "")
@@ -74,7 +74,7 @@ struct ArtistTabs: View {
         .onChange(of: bookings.all, initial: true) { _, list in syncGigs(list) }
     }
 
-    /// Accepted bookings become gigs in the artist's Gig Book; cancelled ones are marked cancelled.
+    /// Accepted bookings become gigs in the artist's Giga; cancelled ones are marked cancelled.
     private func syncGigs(_ list: [Booking]) {
         guard let me = session.uid else { return }
         for b in list where b.artistId == me && (b.status == .accepted || b.status == .cancelled) {
@@ -114,7 +114,7 @@ enum Pro {
     /// Everything is free for now. Set to true to bring back the 10-gig limit and paid CSV export
     /// (the product is com.loganscott.gigbook.pro in App Store Connect).
     static let enabled = false
-    static let appName = "Gig Book"
+    static let appName = "Giga"
     static let freeGigs = 10
     static let features = [
         "Unlimited gigs (free keeps \(freeGigs))",

@@ -64,7 +64,7 @@ struct AccountView: View {
             .sheet(isPresented: $appleDelete) {
                 VStack(spacing: 20) {
                     Text("Confirm with Apple").font(.title2.bold())
-                    Text("Sign in once more to delete your Gig Book account.").foregroundStyle(.secondary)
+                    Text("Sign in once more to delete your Giga account.").foregroundStyle(.secondary)
                     SignInWithAppleButton(.continue) { req in
                         nonce = Nonce.random()
                         req.nonce = Nonce.sha256(nonce)
@@ -81,7 +81,7 @@ struct AccountView: View {
                 .padding()
                 .presentationDetents([.medium])
             }
-            .alert("Gig Book", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(error ?? "")
@@ -171,7 +171,7 @@ struct BlockedView: View {
             }
             ForEach(session.blocked.sorted(), id: \.self) { id in
                 HStack {
-                    Text(names[id] ?? "Gig Book user")
+                    Text(names[id] ?? "Giga user")
                     Spacer()
                     Button("Unblock") { Task { try? await session.unblock(id) } }
                         .buttonStyle(.borderless)

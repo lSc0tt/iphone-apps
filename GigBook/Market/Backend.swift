@@ -23,7 +23,7 @@ enum Backend {
 struct MarketError: LocalizedError {
     var message: String
     var errorDescription: String? { message }
-    static let notConfigured = MarketError(message: "Gig Book's online features aren't set up in this build yet.")
+    static let notConfigured = MarketError(message: "Giga's online features aren't set up in this build yet.")
 }
 
 /// Who's signed in, and as what.
@@ -84,7 +84,7 @@ final class Session: ObservableObject {
             let snap = try await ref.getDocument()
             if let raw = snap.data()?["role"] as? String, let role = Role(rawValue: raw) {
                 if let chosen = chosenRole, chosen != role {
-                    notice = "This is a \(role.label.lowercased()) account, so Gig Book opened the \(role.label.lowercased()) side. Use a different Apple ID or email for a separate \(chosen.label.lowercased()) account."
+                    notice = "This is a \(role.label.lowercased()) account, so Giga opened the \(role.label.lowercased()) side. Use a different Apple ID or email for a separate \(chosen.label.lowercased()) account."
                 }
                 blocked = Set(snap.data()?["blocked"] as? [String] ?? [])
                 chosenRole = role
@@ -235,7 +235,7 @@ enum Market {
 
     /// Shrinks the photo to 1024 px and uploads it; returns its download URL.
     static func uploadPhoto(_ data: Data, uid: String) async throws -> String {
-        guard let image = UIImage(data: data) else { throw MarketError(message: "That file isn't a photo Gig Book can read.") }
+        guard let image = UIImage(data: data) else { throw MarketError(message: "That file isn't a photo Giga can read.") }
         let scale = min(1, 1024 / max(image.size.width, image.size.height))
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }

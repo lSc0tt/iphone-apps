@@ -202,7 +202,7 @@ enum BookingStatus: String, Codable, CaseIterable {
     var isOpen: Bool { self == .pending || self == .countered }
 }
 
-/// A venue asking an artist to play. The venue's details are copied in so the artist's Gig Book
+/// A venue asking an artist to play. The venue's details are copied in so the artist's Giga
 /// entry can be filled in when it's accepted, even if the venue edits its profile later.
 struct Booking: Codable, Equatable, Identifiable {
     var id: String = ""
@@ -305,7 +305,7 @@ enum ArtistSearch {
     }
 }
 
-/// What goes into the artist's Gig Book when a booking is accepted.
+/// What goes into the artist's Giga when a booking is accepted.
 struct GigImport: Equatable {
     var bookingId: String
     var date: Date
@@ -334,7 +334,7 @@ struct GigImport: Equatable {
         contactName = b.venueContactName
         contactPhone = b.venuePhone
         contactEmail = b.venueEmail
-        notes = b.serviceName.isEmpty ? "Booked through Gig Book." : "Booked through Gig Book: \(b.serviceName)."
+        notes = b.serviceName.isEmpty ? "Booked through Giga." : "Booked through Giga: \(b.serviceName)."
     }
 }
 

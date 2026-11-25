@@ -22,7 +22,7 @@ settings:
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
 packages:
-  # Gig Book's marketplace (accounts, profiles, bookings). Only the GigBook target links it.
+  # Giga's marketplace (accounts, profiles, bookings). Only the GigBook target links it.
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk
     from: 12.0.0
@@ -99,7 +99,7 @@ targets:
     info:
       path: GigBook/Info.plist
       properties:
-        CFBundleDisplayName: Gig Book
+        CFBundleDisplayName: Giga
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         UILaunchScreen: {}
