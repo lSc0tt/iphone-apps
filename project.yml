@@ -92,10 +92,14 @@ targets:
         product: FirebaseFirestore
       - package: Firebase
         product: FirebaseStorage
+      - package: Firebase
+        product: FirebaseAppCheck
     entitlements:
       path: GigBook/GigBook.entitlements
       properties:
         com.apple.developer.applesignin: [Default]
+        # App Check (App Attest). "production" works for TestFlight and App Store builds.
+        com.apple.developer.devicecheck.appattest-environment: production
     info:
       path: GigBook/Info.plist
       properties:

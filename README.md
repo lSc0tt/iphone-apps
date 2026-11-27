@@ -34,7 +34,9 @@ bookings, messages, photos) runs on **Firebase**. The gig tracker itself still s
    `GigBook/Logic/Market.swift`, so change both together.
 6. **developer.apple.com → Identifiers → com.loganscott.gigbook**: tick **Sign in with Apple**.
 7. **App Check** (recommended before launch): Firebase console → App Check → register the iOS app
-   with App Attest, then enforce it for Firestore and Storage. (Code for it isn't in yet.)
+   with App Attest, then enforce it for Firestore and Storage. The app side is in
+   (`GigaAppCheckFactory` in `GigBook/Market/Backend.swift`). Watch the App Check metrics for a
+   few days of TestFlight use before enforcing; enforcing too early locks out older builds.
 
 **Moderation.** Apple requires report and block for apps where people post profiles and message
 each other, and expects reports to be handled within 24 hours. Reports land in Firestore under

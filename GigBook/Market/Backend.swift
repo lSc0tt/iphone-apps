@@ -1,5 +1,6 @@
 import AuthenticationServices
 import CryptoKit
+import FirebaseAppCheck
 import FirebaseAuth
 import FirebaseCore
 import FirebaseFirestore
@@ -14,10 +15,25 @@ enum Backend {
 
     static func configure() {
         guard isConfigured, FirebaseApp.app() == nil else { return }
+        // App Check proves requests come from the real Giga app on a real iPhone (App Attest),
+        // so nobody can hit the Firebase project with a script. Must be set before configure().
+        AppCheck.setAppCheckProviderFactory(GigaAppCheckFactory())
         FirebaseApp.configure()
     }
 
     static var db: Firestore { Firestore.firestore() }
+}
+
+/// App Attest on devices. The simulator can't attest, so it uses the debug provider (its token
+/// is printed in the Xcode console and can be added under App Check → Manage debug tokens).
+final class GigaAppCheckFactory: NSObject, AppCheckProviderFactory {
+    func createProvider(with app: FirebaseApp) -> AppCheckProvider? {
+        #if targetEnvironment(simulator)
+        return AppCheckDebugProvider(app: app)
+        #else
+        return AppAttestProvider(app: app)
+        #endif
+    }
 }
 
 struct MarketError: LocalizedError {
