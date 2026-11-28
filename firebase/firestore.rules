@@ -313,6 +313,113 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.reviewer == me();
     }
 
+    // ---- Direct messages and activity. Mirrors GigBook/Logic/Connect.swift. ----
+
+    // chats/{uidA}_{uidB}: the two members only, IDs sorted so a pair has exactly one chat.
+    match /chats/{cid} {
+      function inChat() { return signedIn() && me() in cid.split('_'); }
+      function otherOf(d) { return d.members[0] == me() ? d.members[1] : d.members[0]; }
+      function chatDoc() { return /databases/$(database)/documents/chats/$(cid); }
+      function onlyMyRead(after, before) {
+        return after.read.diff(before.read).affectedKeys().hasOnly([me()]);
+      }
+
+      function validNewChat(d) {
+        return d.keys().hasOnly(['id', 'members', 'names', 'photos', 'roles', 'lastText', 'lastFrom', 'lastAt', 'read'])
+          && d.id == cid
+          && d.members is list && d.members.size() == 2 && d.members[0] < d.members[1]
+          && cid == d.members[0] + '_' + d.members[1]
+          && me() in d.members
+          && roleOf(otherOf(d)) in ['artist', 'venue']
+          && !hasBlocked(otherOf(d), me()) && !hasBlocked(me(), otherOf(d))
+          && d.names is map && d.names.keys().hasOnly(d.members)
+          && d.photos is map && d.photos.keys().hasOnly(d.members)
+          && d.roles is map && d.roles.keys().hasOnly(d.members)
+          && bylineIsMine(d.roles[me()], d.names[me()], d.photos[me()])
+          && d.roles[otherOf(d)] == roleOf(otherOf(d))
+          && str(d.names[otherOf(d)], 80) && str(d.photos[otherOf(d)], 300)
+          && d.lastText == '' && d.lastFrom == ''
+          && d.lastAt == request.time
+          && d.read is map && d.read.size() == 0;
+      }
+
+      // Sending (the preview moves with the message), or just marking it read.
+      function validChatUpdate(before, after) {
+        let changed = after.diff(before).affectedKeys();
+        return (changed.hasOnly(['lastText', 'lastFrom', 'lastAt', 'read'])
+                 && after.lastFrom == me()
+                 && str(after.lastText, 200) && after.lastText.size() > 0
+                 && after.lastAt == request.time
+                 && onlyMyRead(after, before)
+                 && !hasBlocked(otherOf(before), me()))
+          || (changed.hasOnly(['read']) && onlyMyRead(after, before) && after.read[me()] == request.time);
+      }
+
+      allow get: if inChat();
+      allow list: if signedIn() && me() in resource.data.members;
+      allow create: if inChat() && validNewChat(request.resource.data);
+      allow update: if inChat() && me() in resource.data.members
+        && validChatUpdate(resource.data, request.resource.data);
+      allow delete: if inChat() && me() in resource.data.members;
+
+      match /messages/{mid} {
+        allow read: if inChat();
+        allow create: if inChat()
+          && exists(chatDoc())
+          && request.resource.data.keys().hasOnly(['id', 'from', 'text', 'at'])
+          && request.resource.data.id == mid
+          && request.resource.data.from == me()
+          && str(request.resource.data.text, 2000) && request.resource.data.text.size() > 0
+          && request.resource.data.at == request.time
+          && !hasBlocked(otherOf(get(chatDoc()).data), me());
+        allow delete: if inChat() && resource.data.from == me();
+      }
+    }
+
+    // activity/{id}: a notice to `to`, written by `from` just after the like, comment, follow or review
+    // it's about. The ID is fixed per action so it can't be repeated, and the action must exist.
+    match /activity/{aid} {
+      function postDoc(p) { return /databases/$(database)/documents/posts/$(p); }
+
+      function backedByAction(d) {
+        return (d.kind == 'like'
+                 && aid == 'like_' + d.postId + '_' + me()
+                 && exists(/databases/$(database)/documents/posts/$(d.postId)/likes/$(me()))
+                 && get(postDoc(d.postId)).data.authorId == d.to)
+          || (d.kind == 'comment'
+                 && aid == 'comment_' + d.ref
+                 && get(/databases/$(database)/documents/posts/$(d.postId)/comments/$(d.ref)).data.from == me()
+                 && get(postDoc(d.postId)).data.authorId == d.to)
+          || (d.kind == 'follow'
+                 && aid == 'follow_' + me() + '_' + d.to
+                 && d.postId == ''
+                 && exists(/databases/$(database)/documents/follows/$(me() + '_' + d.to)))
+          || (d.kind == 'review'
+                 && aid == 'review_' + d.ref + '_' + me()
+                 && d.postId == ''
+                 && get(/databases/$(database)/documents/reviews/$(d.ref + '_' + me())).data.subject == d.to);
+      }
+
+      function validActivity(d) {
+        return d.keys().hasOnly(['id', 'to', 'from', 'fromRole', 'fromName', 'fromPhotoURL', 'kind', 'postId', 'ref',
+                                 'text', 'stars', 'at'])
+          && d.id == aid
+          && d.from == me()
+          && str(d.to, 128) && d.to != me()
+          && bylineIsMine(d.fromRole, d.fromName, d.fromPhotoURL)
+          && str(d.postId, 128) && str(d.ref, 128) && str(d.text, 140)
+          && (!('stars' in d) || (d.stars is int && d.stars >= 1 && d.stars <= 5))
+          && d.at == request.time
+          && !hasBlocked(d.to, me())
+          && backedByAction(d);
+      }
+
+      // `from` reads its own notices only to clean them up when deleting the account.
+      allow read: if signedIn() && (resource.data.to == me() || resource.data.from == me());
+      allow create: if signedIn() && validActivity(request.resource.data);
+      allow delete: if signedIn() && (resource.data.to == me() || resource.data.from == me());
+    }
+
     // Reports go to the Firebase console (Firestore → reports); nobody can read them from the app.
     match /reports/{rid} {
       allow create: if signedIn()

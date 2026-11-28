@@ -8,6 +8,7 @@ import UIKit
 struct FeedView: View {
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var social: SocialModel
+    @EnvironmentObject private var connect: ConnectModel
     @State private var scope: FeedScope = .everyone
     @State private var posts: [Post] = []
     @State private var loading = false
@@ -53,6 +54,20 @@ struct FeedView: View {
             }
             .navigationTitle("Giga")
             .toolbar {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    NavigationLink {
+                        ActivityView()
+                    } label: {
+                        BadgedIcon(systemImage: "bell", count: connect.newActivity(blocked: session.blocked))
+                    }
+                    .accessibilityLabel("Activity")
+                    NavigationLink {
+                        InboxView()
+                    } label: {
+                        BadgedIcon(systemImage: "paperplane", count: connect.unreadChats(blocked: session.blocked))
+                    }
+                    .accessibilityLabel("Messages")
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         if social.me == nil { error = Social.needsProfile.message } else { composing = true }
@@ -509,7 +524,7 @@ struct PostDetail: View {
         sending = true
         defer { sending = false }
         do {
-            try await Social.comment(text, on: post.id, uid: me, role: role)
+            try await Social.comment(text, on: post, uid: me, role: role)
             draft = ""
         } catch {
             self.error = error.localizedDescription

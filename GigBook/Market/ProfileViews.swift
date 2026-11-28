@@ -373,6 +373,9 @@ struct ArtistProfileView: View {
         .navigationDestination(item: $stats.showing) { mode in
             FollowList(uid: artist.id, mode: mode)
         }
+        .navigationDestination(isPresented: $stats.messaging) {
+            ChatOpener(target: artist.identity)
+        }
         .sheet(item: $requesting) { s in
             NavigationStack { BookingRequestForm(artist: artist, service: s) }
         }
@@ -578,6 +581,9 @@ struct VenueProfileView: View {
         .refreshable { await stats.load(blocked: session.blocked) }
         .navigationDestination(item: $stats.showing) { mode in
             FollowList(uid: venue.id, mode: mode)
+        }
+        .navigationDestination(isPresented: $stats.messaging) {
+            ChatOpener(target: venue.identity)
         }
         .sheet(isPresented: $pitching) {
             NavigationStack { PitchForm(venue: venue) }

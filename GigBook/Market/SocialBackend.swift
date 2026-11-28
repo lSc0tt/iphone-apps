@@ -75,6 +75,12 @@ enum Social {
         }
     }
 
+    static func post(_ id: String) async throws -> Post? {
+        guard !id.isEmpty else { return nil }
+        let snap = try await postsRef.document(id).getDocument()
+        return snap.exists ? decode(snap, as: Post.self) : nil
+    }
+
     static func posts(by uid: String) async throws -> [Post] {
         try await run(postsRef.whereField("authorId", isEqualTo: uid).order(by: "createdAt", descending: true).limit(to: 30),
                       as: Post.self)
@@ -134,9 +140,11 @@ enum Social {
             }
     }
 
-    static func comment(_ text: String, on post: String, uid: String, role: Role) async throws {
+    /// Comments, then lets the post's author know in their activity list.
+    static func comment(_ text: String, on post: Post, uid: String, role: Role) async throws {
         guard let me = try await identity(uid: uid, role: role) else { throw needsProfile }
-        let p = postsRef.document(post)
+        let body = String(text.trimmed.prefix(Comment.maxLength))
+        let p = postsRef.document(post.id)
         let ref = p.collection("comments").document()
         let batch = db.batch()
         batch.setData([
@@ -145,11 +153,12 @@ enum Social {
             "fromRole": me.role.rawValue,
             "fromName": me.name,
             "fromPhotoURL": me.photoURL,
-            "text": String(text.trimmed.prefix(Comment.maxLength)),
+            "text": body,
             "at": FieldValue.serverTimestamp(),
         ], forDocument: ref)
         batch.updateData(["commentCount": FieldValue.increment(Int64(1))], forDocument: p)
         try await batch.commit()
+        await Connect.notify(.comment, to: post.authorId, from: me, postId: post.id, ref: ref.documentID, text: body)
     }
 
     static func deleteComment(_ c: Comment, on post: String) async throws {
@@ -158,6 +167,7 @@ enum Social {
         batch.deleteDocument(p.collection("comments").document(c.id))
         batch.updateData(["commentCount": FieldValue.increment(Int64(-1))], forDocument: p)
         try await batch.commit()
+        await Connect.unnotify(Activity.docId(.comment, from: c.from, to: "", ref: c.id))
     }
 
     // MARK: Follows
@@ -226,6 +236,8 @@ enum Social {
             "text": r.text,
             "at": FieldValue.serverTimestamp(),
         ])
+        let me = try? await identity(uid: r.reviewer, role: r.reviewerRole)
+        await Connect.notify(.review, to: r.subject, from: me, ref: r.bookingId, text: r.text, stars: r.stars)
     }
 
     // MARK: Venues (for artists' Discover tab)
@@ -320,6 +332,13 @@ final class SocialModel: ObservableObject {
             if on { liked.remove(post.id) } else { liked.insert(post.id) }
             throw error
         }
+        let notice = Activity.docId(.like, from: uid, to: post.authorId, postId: post.id)
+        if on {
+            if me == nil { await refresh() }
+            await Connect.notify(.like, to: post.authorId, from: me, postId: post.id)
+        } else {
+            await Connect.unnotify(notice)
+        }
         return on
     }
 
@@ -328,11 +347,13 @@ final class SocialModel: ObservableObject {
         if following.contains(target.uid) {
             try await Social.unfollow(target.uid, uid: uid)
             following.remove(target.uid)
+            await Connect.unnotify(Activity.docId(.follow, from: uid, to: target.uid))
             return false
         }
         try await Social.follow(target, uid: uid, role: role)
         following.insert(target.uid)
         if me == nil { await refresh() }
+        await Connect.notify(.follow, to: target.uid, from: me)
         return true
     }
 }
@@ -348,6 +369,8 @@ final class ProfileSocial: ObservableObject {
     @Published var loaded = false
     /// Set to show the followers or following list.
     @Published var showing: FollowList.Mode?
+    /// Set to open the chat with this profile.
+    @Published var messaging = false
 
     init(uid: String) { self.uid = uid }
 

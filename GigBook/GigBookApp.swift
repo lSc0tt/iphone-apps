@@ -8,6 +8,7 @@ struct GigBookApp: App {
     @StateObject private var session: Session
     @StateObject private var bookings = BookingsModel()
     @StateObject private var social = SocialModel()
+    @StateObject private var connect = ConnectModel()
 
     init() {
         Backend.configure()
@@ -21,6 +22,7 @@ struct GigBookApp: App {
                 .environmentObject(session)
                 .environmentObject(bookings)
                 .environmentObject(social)
+                .environmentObject(connect)
                 .tint(.purple)
         }
         .modelContainer(for: Gig.self)
@@ -32,6 +34,7 @@ struct RootView: View {
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var bookings: BookingsModel
     @EnvironmentObject private var social: SocialModel
+    @EnvironmentObject private var connect: ConnectModel
 
     var body: some View {
         Group {
@@ -48,9 +51,11 @@ struct RootView: View {
             if case .ready(let uid, let role) = state {
                 bookings.start(uid: uid, role: role)
                 social.start(uid: uid, role: role)
+                connect.start(uid: uid)
             } else {
                 bookings.stop()
                 social.stop()
+                connect.stop()
             }
         }
         .alert("Giga", isPresented: Binding(get: { session.notice != nil }, set: { if !$0 { session.notice = nil } })) {

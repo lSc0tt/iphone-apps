@@ -22,14 +22,17 @@ struct SocialStats: View {
             }
             .buttonStyle(.borderless)
             if session.uid != target.uid {
-                if isFollowing {
-                    Button { Task { await toggle() } } label: { Text("Following").frame(maxWidth: .infinity) }
-                        .buttonStyle(.bordered)
-                        .disabled(working)
-                } else {
-                    Button { Task { await toggle() } } label: { Label("Follow", systemImage: "plus").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(working)
+                HStack {
+                    if isFollowing {
+                        Button { Task { await toggle() } } label: { Text("Following").frame(maxWidth: .infinity) }
+                            .buttonStyle(.bordered)
+                            .disabled(working)
+                    } else {
+                        Button { Task { await toggle() } } label: { Label("Follow", systemImage: "plus").frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(working)
+                    }
+                    MessageButton(stats: stats)
                 }
             }
         }

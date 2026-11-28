@@ -48,7 +48,7 @@ top of Gigs); venues get Home · Discover · Requests · Profile.
 **Moderation.** Apple requires report and block for apps where people post profiles and message
 each other, and expects reports to be handled within 24 hours. Reports land in Firestore under
 `reports`; `kind` says what was reported (`artist`, `venue`, `booking:<id>`, `post:<id>`,
-`comment:<id>`, `review:<id>`). To remove a post, delete `posts/<id>`; a comment is
+`comment:<id>`, `review:<id>`, `chat:<uidA>_<uidB>`). Direct messages are in `chats/<id>/messages`. To remove a post, delete `posts/<id>`; a comment is
 `posts/<postId>/comments/<id>`; a review is `reviews/<id>`. To remove someone, delete their
 `artists/` or `venues/` document and disable the user in Authentication.
 

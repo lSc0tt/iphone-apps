@@ -174,6 +174,8 @@ final class Session: ObservableObject {
         }
         // Posts, comments, likes, follows and reviews go too.
         await Social.deleteEverything(of: uid)
+        // Messages I sent, my chats, and activity to or from me.
+        await Connect.deleteEverything(of: uid)
         try await Backend.db.collection(role == .artist ? "artists" : "venues").document(uid).delete()
         try await Backend.db.collection("users").document(uid).delete()
         try await user.delete()
