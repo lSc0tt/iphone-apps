@@ -92,11 +92,32 @@ service cloud.firestore {
       allow delete: if signedIn() && me() == uid;
     }
 
-    // Bookings: only the venue and the artist see them. A venue asks; then the side that didn't make
-    // the last offer answers (accept, counter, decline), the side that did can withdraw, and either
-    // can cancel a confirmed booking. Same as BookingRules in Market.swift.
+    // Bookings: only the venue and the artist see them. A venue asks an artist, or an artist pitches a
+    // venue; then the side that didn't make the last offer answers (accept, counter, decline), the
+    // side that did can withdraw, and either can cancel a confirmed booking. Same as BookingRules in
+    // Market.swift.
     match /bookings/{id} {
       function isParty(d) { return signedIn() && (me() == d.venueId || me() == d.artistId); }
+
+      function venueAsks(d) {
+        return d.venueId == me()
+          && roleOf(me()) == 'venue'
+          && exists(/databases/$(database)/documents/venues/$(me()))
+          && d.artistId != me()
+          && roleOf(d.artistId) == 'artist';
+      }
+
+      // An artist's pitch copies the venue's details, so they must match the venue's profile.
+      function artistPitches(d) {
+        let v = get(/databases/$(database)/documents/venues/$(d.venueId)).data;
+        return d.artistId == me()
+          && roleOf(me()) == 'artist'
+          && exists(/databases/$(database)/documents/artists/$(me()))
+          && d.venueId != me()
+          && roleOf(d.venueId) == 'venue'
+          && d.venueName == v.name && d.venueAddress == v.address
+          && d.venueContactName == v.contactName && d.venuePhone == v.phone && d.venueEmail == v.email;
+      }
 
       function validTerms(d) {
         return d.offer is number && d.offer >= 0 && d.offer < 1000000
@@ -124,13 +145,9 @@ service cloud.firestore {
               'venueLatitude', 'venueLongitude', 'venueContactName', 'venuePhone', 'venueEmail', 'serviceName',
               'date', 'loadIn', 'setMinutes', 'offer', 'status', 'lastBy', 'createdAt', 'updatedAt'])
         && request.resource.data.id == id
-        && request.resource.data.venueId == me()
-        && roleOf(me()) == 'venue'
-        && exists(/databases/$(database)/documents/venues/$(me()))
-        && request.resource.data.artistId != me()
-        && roleOf(request.resource.data.artistId) == 'artist'
-        && !hasBlocked(request.resource.data.artistId, me())
-        && !hasBlocked(me(), request.resource.data.artistId)
+        && (venueAsks(request.resource.data) || artistPitches(request.resource.data))
+        && !hasBlocked(request.resource.data.artistId, request.resource.data.venueId)
+        && !hasBlocked(request.resource.data.venueId, request.resource.data.artistId)
         && request.resource.data.status == 'pending'
         && request.resource.data.lastBy == me()
         && request.resource.data.createdAt == request.time
@@ -160,6 +177,140 @@ service cloud.firestore {
           && str(request.resource.data.text, 2000) && request.resource.data.text.size() > 0
           && request.resource.data.at == request.time;
       }
+    }
+
+    // ---- Social: posts, likes, comments, follows, reviews. Mirrors GigBook/Logic/Social.swift. ----
+
+    function artistDoc(uid) { return /databases/$(database)/documents/artists/$(uid); }
+    function venueDoc(uid) { return /databases/$(database)/documents/venues/$(uid); }
+
+    // The name and photo on a post, comment or follow must be the ones on my own profile.
+    function bylineIsMine(role, name, photo) {
+      return role == roleOf(me())
+        && ((role == 'artist' && get(artistDoc(me())).data.name == name && get(artistDoc(me())).data.photoURL == photo)
+         || (role == 'venue' && get(venueDoc(me())).data.name == name && get(venueDoc(me())).data.photoURL == photo));
+    }
+
+    function cityIsMine(role, city) {
+      return (role == 'artist' && get(artistDoc(me())).data.city == city)
+        || (role == 'venue' && get(venueDoc(me())).data.city == city);
+    }
+
+    function validPost(d, pid) {
+      return d.keys().hasOnly(['id', 'authorId', 'authorRole', 'authorName', 'authorPhotoURL', 'authorCity', 'kind',
+                               'text', 'link', 'photoURL', 'genres', 'gigDate', 'pay', 'setMinutes', 'likeCount',
+                               'commentCount', 'createdAt'])
+        && d.id == pid
+        && d.authorId == me()
+        && bylineIsMine(d.authorRole, d.authorName, d.authorPhotoURL)
+        && cityIsMine(d.authorRole, d.authorCity)
+        // Venues post openings, artists post open dates; both post updates.
+        && ((d.authorRole == 'venue' && d.kind in ['update', 'opening'])
+         || (d.authorRole == 'artist' && d.kind in ['update', 'available']))
+        && str(d.text, 1000) && str(d.link, 300) && str(d.photoURL, 300)
+        && d.genres is list && d.genres.size() <= 8
+        && (d.kind == 'update' || (d.gigDate is timestamp && d.gigDate > request.time))
+        && (!('gigDate' in d) || d.gigDate is timestamp)
+        && d.pay is number && d.pay >= 0 && d.pay < 1000000
+        && d.setMinutes is int && d.setMinutes >= 0 && d.setMinutes <= 1440
+        && d.likeCount == 0 && d.commentCount == 0
+        && d.createdAt == request.time;
+    }
+
+    match /posts/{pid} {
+      function postDoc() { return /databases/$(database)/documents/posts/$(pid); }
+      function myLike() { return /databases/$(database)/documents/posts/$(pid)/likes/$(me()); }
+
+      allow read: if signedIn();
+      allow create: if signedIn() && validPost(request.resource.data, pid);
+      allow delete: if signedIn() && resource.data.authorId == me();
+
+      // Nobody edits a post; anyone can move its counts, by one, together with their own like or a comment.
+      allow update: if signedIn() && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount'])
+          && ((request.resource.data.likeCount == resource.data.likeCount + 1 && !exists(myLike()) && existsAfter(myLike()))
+           || (request.resource.data.likeCount == resource.data.likeCount - 1 && exists(myLike()) && !existsAfter(myLike()))))
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount'])
+          && (request.resource.data.commentCount == resource.data.commentCount + 1
+           || request.resource.data.commentCount == resource.data.commentCount - 1)
+          && request.resource.data.commentCount >= 0));
+
+      match /likes/{uid} {
+        allow read: if signedIn();
+        allow create: if signedIn() && me() == uid
+          && request.resource.data.keys().hasOnly(['uid', 'at'])
+          && request.resource.data.uid == uid
+          && request.resource.data.at == request.time
+          && getAfter(postDoc()).data.likeCount == get(postDoc()).data.likeCount + 1;
+        allow delete: if signedIn() && me() == uid
+          && (!existsAfter(postDoc()) || getAfter(postDoc()).data.likeCount == get(postDoc()).data.likeCount - 1);
+      }
+
+      match /comments/{cid} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['id', 'from', 'fromRole', 'fromName', 'fromPhotoURL', 'text', 'at'])
+          && request.resource.data.id == cid
+          && request.resource.data.from == me()
+          && bylineIsMine(request.resource.data.fromRole, request.resource.data.fromName, request.resource.data.fromPhotoURL)
+          && str(request.resource.data.text, 500) && request.resource.data.text.size() > 0
+          && request.resource.data.at == request.time
+          && !hasBlocked(get(postDoc()).data.authorId, me())
+          && getAfter(postDoc()).data.commentCount == get(postDoc()).data.commentCount + 1;
+        // The commenter, or the post's author, can remove a comment.
+        allow delete: if signedIn()
+          && (resource.data.from == me() || get(postDoc()).data.authorId == me());
+      }
+    }
+
+    // Finding your own comments and likes when deleting your account.
+    match /{path=**}/comments/{cid} {
+      allow read: if signedIn();
+    }
+    match /{path=**}/likes/{uid} {
+      allow read: if signedIn();
+    }
+
+    // follows/{follower}_{target}: one per pair. Either side can remove it (unfollow, or drop a follower).
+    match /follows/{fid} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['id', 'follower', 'followerRole', 'followerName', 'followerPhotoURL',
+                                                 'target', 'targetRole', 'targetName', 'targetPhotoURL', 'at'])
+        && request.resource.data.id == fid
+        && request.resource.data.follower == me()
+        && fid == me() + '_' + request.resource.data.target
+        && request.resource.data.target != me()
+        && bylineIsMine(request.resource.data.followerRole, request.resource.data.followerName, request.resource.data.followerPhotoURL)
+        && request.resource.data.targetRole == roleOf(request.resource.data.target)
+        && str(request.resource.data.targetName, 80) && str(request.resource.data.targetPhotoURL, 300)
+        && !hasBlocked(request.resource.data.target, me())
+        && request.resource.data.at == request.time;
+      allow delete: if signedIn() && (resource.data.follower == me() || resource.data.target == me());
+    }
+
+    // reviews/{bookingId}_{reviewer}: one per side per booking, only once the booked gig has happened.
+    match /reviews/{rid} {
+      function validReview(d) {
+        let b = get(/databases/$(database)/documents/bookings/$(d.bookingId)).data;
+        return d.keys().hasOnly(['id', 'bookingId', 'reviewer', 'reviewerRole', 'reviewerName', 'subject', 'stars', 'text', 'at'])
+          && d.id == rid
+          && str(d.bookingId, 128)
+          && rid == d.bookingId + '_' + me()
+          && d.reviewer == me()
+          && d.reviewerRole == roleOf(me())
+          && b.status == 'accepted'
+          && b.date < request.time
+          && ((me() == b.venueId && d.subject == b.artistId && d.reviewerName == b.venueName)
+           || (me() == b.artistId && d.subject == b.venueId && d.reviewerName == b.artistName))
+          && d.stars is int && d.stars >= 1 && d.stars <= 5
+          && str(d.text, 1000)
+          && d.at == request.time;
+      }
+
+      allow read: if signedIn();
+      allow create: if signedIn() && validReview(request.resource.data);
+      allow delete: if signedIn() && resource.data.reviewer == me();
     }
 
     // Reports go to the Firebase console (Firestore → reports); nobody can read them from the app.

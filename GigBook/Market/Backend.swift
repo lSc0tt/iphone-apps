@@ -172,6 +172,8 @@ final class Session: ObservableObject {
         if Market.photosEnabled {
             try? await Storage.storage().reference().child(Market.photoPath(uid)).delete()
         }
+        // Posts, comments, likes, follows and reviews go too.
+        await Social.deleteEverything(of: uid)
         try await Backend.db.collection(role == .artist ? "artists" : "venues").document(uid).delete()
         try await Backend.db.collection("users").document(uid).delete()
         try await user.delete()
@@ -249,14 +251,19 @@ enum Market {
         try await db.collection("venues").document(uid).setData(encode(v.prepared(uid: uid)))
     }
 
-    /// Shrinks the photo to 1024 px and uploads it; returns its download URL.
+    /// Shrinks the profile photo to 1024 px and uploads it; returns its download URL.
     static func uploadPhoto(_ data: Data, uid: String) async throws -> String {
+        try await uploadJPEG(data, path: photoPath(uid))
+    }
+
+    /// Shrinks a photo to 1024 px, uploads it as a JPEG to `path`, and returns its download URL.
+    static func uploadJPEG(_ data: Data, path: String) async throws -> String {
         guard let image = UIImage(data: data) else { throw MarketError(message: "That file isn't a photo Giga can read.") }
         let scale = min(1, 1024 / max(image.size.width, image.size.height))
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
         guard let jpeg = small.jpegData(compressionQuality: 0.8) else { throw MarketError(message: "Couldn't prepare the photo.") }
-        let ref = Storage.storage().reference().child(photoPath(uid))
+        let ref = Storage.storage().reference().child(path)
         let meta = StorageMetadata()
         meta.contentType = "image/jpeg"
         _ = try await ref.putDataAsync(jpeg, metadata: meta)
@@ -292,7 +299,8 @@ enum Market {
         var data = try encode(b)
         data["createdAt"] = FieldValue.serverTimestamp()
         try await ref.setData(data)
-        if !message.trimmed.isEmpty { try await send(message, booking: b.id, from: b.venueId) }
+        // A venue's request or an artist's pitch: the message is from whoever asked.
+        if !message.trimmed.isEmpty { try await send(message, booking: b.id, from: b.lastBy) }
     }
 
     /// Accept, decline or cancel.

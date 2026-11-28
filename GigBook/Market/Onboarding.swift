@@ -15,18 +15,18 @@ struct WelcomeView: View {
                     .foregroundStyle(.purple)
                 VStack(spacing: 8) {
                     Text("Giga").font(.largeTitle.bold())
-                    Text("Where artists get booked and venues find their next act.")
+                    Text("The network for artists and venues. Post, follow, get booked, and track every gig.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text("I'm...").font(.headline)
                 RoleCard(role: .artist, title: "An artist",
-                         detail: "DJ, band or solo act. Show off your services and prices, get booking requests, and track every gig, payment and mile.") {
+                         detail: "DJ, band or solo act. Share your mixes, pitch venues, answer gig openings, and track every gig, payment and mile.") {
                     picked = .artist
                 }
                 RoleCard(role: .venue, title: "A venue",
-                         detail: "Bar, club, restaurant or event space. List your room and find artists to book.") {
+                         detail: "Bar, club, restaurant or event space. Post gig openings, follow artists you like, and book them.") {
                     picked = .venue
                 }
                 Spacer()
@@ -183,11 +183,12 @@ struct TermsView: View {
                     Text("Using Giga").font(.title2.bold())
                     Text("Giga connects artists and venues. By making an account you agree that:")
                     Label("You'll be honest about who you are, what you offer and what you pay.", systemImage: "checkmark.circle")
-                    Label("No hateful, harassing, sexual, violent, illegal or spam content, in profiles, photos or messages. There's no tolerance for it.", systemImage: "checkmark.circle")
+                    Label("No hateful, harassing, sexual, violent, illegal or spam content, in profiles, posts, comments, reviews, photos or messages. There's no tolerance for it.", systemImage: "checkmark.circle")
+                    Label("Reviews are honest and about a gig that actually happened.", systemImage: "checkmark.circle")
                     Label("Bookings and payments are between the artist and the venue. Giga isn't a party to them and doesn't handle money.", systemImage: "checkmark.circle")
-                    Label("Anyone can report or block a profile or a conversation. Reports are reviewed within 24 hours, and content or accounts that break these rules are removed.", systemImage: "checkmark.circle")
-                    Label("Your profile is public to other Giga users when it's listed. Your gig tracker (gigs, money, miles) stays on your iPhone.", systemImage: "checkmark.circle")
-                    Label("You can delete your account and profile at any time in the Profile tab.", systemImage: "checkmark.circle")
+                    Label("Anyone can report or block a profile, post, comment, review or conversation. Reports are reviewed within 24 hours, and content or accounts that break these rules are removed.", systemImage: "checkmark.circle")
+                    Label("Your profile, posts, comments, reviews and who you follow are public to other Giga users. Your gig tracker (gigs, money, miles) stays on your iPhone.", systemImage: "checkmark.circle")
+                    Label("You can delete your account at any time in the Profile tab. Your profile, posts, comments, likes, follows and reviews are deleted with it.", systemImage: "checkmark.circle")
                 }
                 .padding()
             }

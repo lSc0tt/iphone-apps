@@ -4,6 +4,7 @@ import SwiftUI
 /// The year's money, the tax export, and settings.
 struct TotalsView: View {
     @EnvironmentObject private var store: ProStore
+    @Environment(\.dismiss) private var dismiss
     @Query(sort: \Gig.date) private var gigs: [Gig]
     @AppStorage(Home.nameKey) private var homeName = ""
     @AppStorage(Home.latKey) private var homeLat = 0.0
@@ -82,6 +83,7 @@ struct TotalsView: View {
                 }
             }
             .navigationTitle("Money")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $pickingHome) {
                 PlacePicker(prompt: "Your home address") { p in
                     homeName = p.address.isEmpty ? p.name : p.address

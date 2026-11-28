@@ -133,7 +133,7 @@ struct BookingRequestForm: View {
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
     @State private var serviceID: String
-    @State private var date = GigsView.nextShowTime()
+    @State private var date: Date
     @State private var loadIn: Date?
     @State private var setMinutes: Int
     @State private var offer: Double
@@ -143,8 +143,10 @@ struct BookingRequestForm: View {
 
     private var currency: String { Locale.current.currency?.identifier ?? "USD" }
 
-    init(artist: ArtistProfile, service: Service?) {
+    /// `date`: the day from an artist's open-date post, if booking from one.
+    init(artist: ArtistProfile, service: Service?, date: Date? = nil) {
         self.artist = artist
+        _date = State(initialValue: date ?? GigsView.nextShowTime())
         _serviceID = State(initialValue: service?.id ?? "")
         _setMinutes = State(initialValue: service?.minutes ?? 60)
         _offer = State(initialValue: service?.price ?? 0)
@@ -244,8 +246,8 @@ struct BookingsInbox: View {
                 if model.loaded && list.isEmpty {
                     ContentUnavailableView("No booking requests yet", systemImage: "tray",
                                            description: Text(session.role == .artist
-                                               ? "Keep your profile and prices up to date; venues find you in their search."
-                                               : "Find an artist and tap Request a booking."))
+                                               ? "Pitch a venue from Discover, answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+                                               : "Find an artist and tap Request a booking, or post a gig opening and let artists come to you."))
                 }
                 section("Waiting on you", waiting)
                 section("Waiting on them", open)
@@ -306,6 +308,9 @@ struct BookingDetail: View {
     @State private var error: String?
     @State private var artist: ArtistProfile?
     @State private var venue: VenueProfile?
+    @State private var myReview: Review?
+    @State private var reviewChecked = false
+    @State private var reviewing = false
 
     private var me: String { session.uid ?? "" }
 
@@ -340,6 +345,20 @@ struct BookingDetail: View {
                 } footer: {
                     if session.role == .artist && actions.contains(.accept) {
                         Text("Accepting adds the gig to your Gigs tab with the venue, pay, contact and times filled in.")
+                    }
+                }
+            }
+
+            if ReviewRules.canReview(booking, me: me) && reviewChecked {
+                Section {
+                    if let r = myReview {
+                        LabeledContent("Your review") { Stars(value: r.stars) }
+                    } else {
+                        Button("Rate \(booking.otherName(of: me))", systemImage: "star") { reviewing = true }
+                    }
+                } footer: {
+                    if myReview == nil {
+                        Text("Reviews show on profiles and help artists and venues pick who to work with.")
                     }
                 }
             }
@@ -390,9 +409,16 @@ struct BookingDetail: View {
         .task {
             if session.role == .venue { artist = try? await Market.artist(booking.artistId) }
             else { venue = try? await Market.venue(booking.venueId) }
+            if ReviewRules.canReview(booking, me: me) {
+                myReview = await Social.review(booking: booking.id, by: me)
+                reviewChecked = true
+            }
         }
         .sheet(isPresented: $countering) {
             NavigationStack { CounterForm(booking: booking) }
+        }
+        .sheet(isPresented: $reviewing) {
+            NavigationStack { ReviewForm(booking: booking) { myReview = $0 } }
         }
         .confirmationDialog(confirm?.label ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             titleVisibility: .visible) {

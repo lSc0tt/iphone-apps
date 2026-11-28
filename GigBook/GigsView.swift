@@ -7,6 +7,8 @@ struct GigsView: View {
     @Query(sort: \Gig.date, order: .reverse) private var gigs: [Gig]
     @State private var newGig: Gig?
     @State private var showPro = false
+    @State private var showMoney = false
+    @State private var showMap = false
 
     var body: some View {
         let today = Calendar.current.startOfDay(for: Date())
@@ -15,6 +17,7 @@ struct GigsView: View {
         let owed = past.filter { !$0.paid && $0.status.counts }.reduce(0.0) { $0 + $1.pay }
         NavigationStack {
             List {
+                moneyCard
                 if gigs.isEmpty {
                     ContentUnavailableView("No gigs yet", systemImage: "music.mic",
                                            description: Text("Tap + to add your next show: the venue, the pay, the setlist and how far you drove."))
@@ -43,20 +46,57 @@ struct GigsView: View {
                 if let g = gigs.first(where: { $0.persistentModelID == id }) { GigEditor(gig: g, isNew: false) }
             }
             .toolbar {
-                Button {
-                    if Pro.locked(store) && gigs.count >= Pro.freeGigs {
-                        showPro = true
-                    } else {
-                        newGig = Gig(date: Self.nextShowTime())
-                    }
-                } label: {
-                    Label("Add gig", systemImage: "plus")
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showMap = true } label: { Label("Map", systemImage: "map") }
                 }
+                ToolbarItem(placement: .primaryAction) { addButton }
             }
             .sheet(item: $newGig) { g in
                 NavigationStack { GigEditor(gig: g, isNew: true) }
             }
             .sheet(isPresented: $showPro) { ProSheet(store: store, appName: Pro.appName, features: Pro.features) }
+            .sheet(isPresented: $showMoney) { TotalsView().environmentObject(store) }
+            .sheet(isPresented: $showMap) { GigMapView() }
+        }
+    }
+
+    /// This year at a glance; tap for the full Money screen (totals, tax export, settings).
+    private var moneyCard: some View {
+        let year = Calendar.current.component(.year, from: Date())
+        let t = GigMath.totals(gigs.filter { Calendar.current.component(.year, from: $0.date) == year }.map(\.figures))
+        return Section {
+            Button {
+                showMoney = true
+            } label: {
+                HStack {
+                    moneyStat("Earned", money(t.income))
+                    moneyStat("Owed", money(t.owed), color: t.owed > 0 ? .orange : .primary)
+                    moneyStat("Miles", String(format: "%.0f", t.miles))
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                }
+            }
+        } header: {
+            Text("Money · \(String(year))")
+        }
+    }
+
+    private func moneyStat(_ label: String, _ value: String, color: Color = .primary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.headline).monospacedDigit().foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var addButton: some View {
+        Button {
+            if Pro.locked(store) && gigs.count >= Pro.freeGigs {
+                showPro = true
+            } else {
+                newGig = Gig(date: Self.nextShowTime())
+            }
+        } label: {
+            Label("Add gig", systemImage: "plus")
         }
     }
 
@@ -248,7 +288,7 @@ struct GigEditor: View {
                 Text("Driving")
             } footer: {
                 if Home.coordinate == nil {
-                    Text("Set your home address in Money → Settings to work out miles.")
+                    Text("Set your home address in Gigs → Money → Settings to work out miles.")
                 } else if gig.coordinate == nil {
                     Text("Choose the venue from Apple Maps to work out miles.")
                 } else if let milesError {

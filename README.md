@@ -8,13 +8,17 @@ phone: no servers, no API keys, no costs that grow with users.
 |---|---|---|---|---|
 | **LUFS Meter** (`LufsMeter/`) | Checks a mix, master or podcast file against Spotify, YouTube, Apple Music, podcast and broadcast targets (integrated LUFS, true peak, loudness range). Also a live mic loudness meter. | Live meter + 3 file checks | Unlimited file checks · suggest **$4.99** | `com.loganscott.lufsmeter.pro` |
 | **Noise Log** (`NoiseLog/`) | Logs A-weighted sound levels all night with the screen locked, finds every time noise stayed over your limit, and lets you add notes. | Logging, charts, stats | PDF reports for landlords, HOAs or the city · suggest **$4.99** | `com.loganscott.noiselog.pro` |
-| **Giga** (`GigBook/`, bundle ID `com.loganscott.gigbook`) | A booking marketplace plus a gig tracker. On first launch you pick **artist** or **venue** (separate accounts, Sign in with Apple or email). Artists list their services and prices; venues list their room, gear and contact info, search artists and send booking requests; the two sides accept, counter or decline and message each other. Accepted bookings land in the artist's gig tracker: gigs with venue (Apple Maps search), hold/confirmed/cancelled, load-in and set times, booker contact (call/text/email), pay, paid/owed and how, expenses, setlist, and driving miles from home. Reminders before load-in and the day after an unpaid gig; a shareable day sheet for bandmates. Yearly totals with the IRS mileage deduction. | Everything, for now | Off (`Pro.enabled = false`). Was: unlimited gigs + CSV export · $9.99 | `com.loganscott.gigbook.pro` |
+| **Giga** (`GigBook/`, bundle ID `com.loganscott.gigbook`) | A social network for artists and venues, plus a gig tracker. On first launch you pick **artist** or **venue** (separate accounts, Sign in with Apple or email). **Home** is a feed (Following / Everyone / Gigs) of posts with links, photos, likes and comments; venues post **gig openings** (artists tap *I'm interested*), artists post **open dates** (venues tap *Book*). People follow each other, and after a booked gig each side can leave a **star review** that shows on the other's profile. **Discover**: venues search artists; artists search venues and **pitch** them (*Ask to play here*). Artists list their services and prices; venues list their room, gear and contact info. Either side can start a booking; the other accepts, counters or declines, and they message each other. Accepted bookings land in the artist's gig tracker: gigs with venue (Apple Maps search), hold/confirmed/cancelled, load-in and set times, booker contact (call/text/email), pay, paid/owed and how, expenses, setlist, and driving miles from home. Reminders before load-in and the day after an unpaid gig; a shareable day sheet for bandmates. Yearly totals with the IRS mileage deduction. | Everything, for now | Off (`Pro.enabled = false`). Was: unlimited gigs + CSV export · $9.99 | `com.loganscott.gigbook.pro` |
 
 Venue search and driving distance use **Apple Maps (MapKit)**, which is free and needs no API
 key. Google Places would cost money per search and need a Firebase proxy.
 
-Giga is the exception to "runs entirely on the phone": its marketplace (accounts, profiles,
-bookings, messages, photos) runs on **Firebase**. The gig tracker itself still stays on the phone.
+Giga is the exception to "runs entirely on the phone": its network (accounts, profiles, posts,
+comments, likes, follows, reviews, bookings, messages, photos) runs on **Firebase**. The gig tracker
+itself (gigs, money, miles) still stays on the phone.
+
+Giga's tabs: artists get Home · Discover · Requests · Gigs · Profile (Money and the map are at the
+top of Gigs); venues get Home · Discover · Requests · Profile.
 
 ## Giga: Firebase setup (one time)
 
@@ -30,8 +34,11 @@ bookings, messages, photos) runs on **Firebase**. The gig tracker itself still s
    includes it. Without it the app builds, but sign-in says the online features aren't set up.
 5. **Rules and indexes**: from `firebase/`, run `firebase use --add` (pick the new project), then
    `firebase deploy --only firestore,storage`. The rules in `firebase/firestore.rules` are what
-   stop people editing each other's profiles or faking bookings; they mirror `BookingRules` in
-   `GigBook/Logic/Market.swift`, so change both together.
+   stop people editing each other's profiles, faking bookings, likes or reviews, or posting under
+   someone else's name; they mirror `BookingRules` in `GigBook/Logic/Market.swift` and the post and
+   review rules in `GigBook/Logic/Social.swift`, so change both together. **Deploy the rules and
+   indexes before shipping a build with new features**: new indexes take a few minutes to build,
+   and until then the feed shows an error.
 6. **developer.apple.com → Identifiers → com.loganscott.gigbook**: tick **Sign in with Apple**.
 7. **App Check** (recommended before launch): Firebase console → App Check → register the iOS app
    with App Attest, then enforce it for Firestore and Storage. The app side is in
@@ -40,8 +47,10 @@ bookings, messages, photos) runs on **Firebase**. The gig tracker itself still s
 
 **Moderation.** Apple requires report and block for apps where people post profiles and message
 each other, and expects reports to be handled within 24 hours. Reports land in Firestore under
-`reports`. To remove someone, delete their `artists/` or `venues/` document and disable the user in
-Authentication.
+`reports`; `kind` says what was reported (`artist`, `venue`, `booking:<id>`, `post:<id>`,
+`comment:<id>`, `review:<id>`). To remove a post, delete `posts/<id>`; a comment is
+`posts/<postId>/comments/<id>`; a review is `reviews/<id>`. To remove someone, delete their
+`artists/` or `venues/` document and disable the user in Authentication.
 
 ## Building (no Mac needed)
 

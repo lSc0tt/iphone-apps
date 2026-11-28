@@ -296,8 +296,14 @@ struct ServiceEditor: View {
 struct ArtistProfileView: View {
     let artist: ArtistProfile
     @EnvironmentObject private var session: Session
+    @StateObject private var stats: ProfileSocial
     @State private var requesting: Service?
     @State private var requestingAny = false
+
+    init(artist: ArtistProfile) {
+        self.artist = artist
+        _stats = StateObject(wrappedValue: ProfileSocial(uid: artist.id))
+    }
 
     private var isMine: Bool { session.uid == artist.id }
     private var canBook: Bool { session.role == .venue && !isMine }
@@ -318,6 +324,7 @@ struct ArtistProfileView: View {
                 }
                 if !artist.genres.isEmpty { GenreTags(genres: artist.genres) }
                 if !artist.bio.isEmpty { Text(artist.bio) }
+                SocialStats(stats: stats, target: artist.identity)
                 if canBook {
                     Button {
                         requestingAny = true
@@ -354,11 +361,17 @@ struct ArtistProfileView: View {
                 LinkRow(title: "YouTube", icon: "play.rectangle", url: Links.url(artist.youtube))
                 LinkRow(title: "Website", icon: "globe", url: Links.url(artist.website))
             }
+            ProfileActivity(stats: stats)
         }
         .navigationTitle(artist.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !isMine { ReportBlockMenu(target: artist.id, kind: "artist", name: artist.name) }
+        }
+        .task { await stats.load(blocked: session.blocked) }
+        .refreshable { await stats.load(blocked: session.blocked) }
+        .navigationDestination(item: $stats.showing) { mode in
+            FollowList(uid: artist.id, mode: mode)
         }
         .sheet(item: $requesting) { s in
             NavigationStack { BookingRequestForm(artist: artist, service: s) }
@@ -488,6 +501,13 @@ struct VenueProfileEditor: View {
 struct VenueProfileView: View {
     let venue: VenueProfile
     @EnvironmentObject private var session: Session
+    @StateObject private var stats: ProfileSocial
+    @State private var pitching = false
+
+    init(venue: VenueProfile) {
+        self.venue = venue
+        _stats = StateObject(wrappedValue: ProfileSocial(uid: venue.id))
+    }
 
     var body: some View {
         List {
@@ -503,6 +523,15 @@ struct VenueProfileView: View {
                 }
                 if !venue.genres.isEmpty { GenreTags(genres: venue.genres) }
                 if !venue.about.isEmpty { Text(venue.about) }
+                SocialStats(stats: stats, target: venue.identity)
+                if session.role == .artist {
+                    Button {
+                        pitching = true
+                    } label: {
+                        Label("Ask to play here", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             }
             if let lat = venue.latitude, let lon = venue.longitude {
                 Section {
@@ -538,11 +567,20 @@ struct VenueProfileView: View {
                 LinkRow(title: "Website", icon: "globe", url: Links.url(venue.website))
                 LinkRow(title: "Instagram", icon: "camera", url: Links.instagram(venue.instagram))
             }
+            ProfileActivity(stats: stats)
         }
         .navigationTitle(venue.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if session.uid != venue.id { ReportBlockMenu(target: venue.id, kind: "venue", name: venue.name) }
+        }
+        .task { await stats.load(blocked: session.blocked) }
+        .refreshable { await stats.load(blocked: session.blocked) }
+        .navigationDestination(item: $stats.showing) { mode in
+            FollowList(uid: venue.id, mode: mode)
+        }
+        .sheet(isPresented: $pitching) {
+            NavigationStack { PitchForm(venue: venue) }
         }
     }
 }

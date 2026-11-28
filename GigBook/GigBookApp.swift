@@ -7,6 +7,7 @@ struct GigBookApp: App {
     @StateObject private var store = ProStore(productID: "com.loganscott.gigbook.pro")
     @StateObject private var session: Session
     @StateObject private var bookings = BookingsModel()
+    @StateObject private var social = SocialModel()
 
     init() {
         Backend.configure()
@@ -19,6 +20,7 @@ struct GigBookApp: App {
                 .environmentObject(store)
                 .environmentObject(session)
                 .environmentObject(bookings)
+                .environmentObject(social)
                 .tint(.purple)
         }
         .modelContainer(for: Gig.self)
@@ -29,6 +31,7 @@ struct GigBookApp: App {
 struct RootView: View {
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var bookings: BookingsModel
+    @EnvironmentObject private var social: SocialModel
 
     var body: some View {
         Group {
@@ -42,7 +45,13 @@ struct RootView: View {
             }
         }
         .onChange(of: session.state, initial: true) { _, state in
-            if case .ready(let uid, let role) = state { bookings.start(uid: uid, role: role) } else { bookings.stop() }
+            if case .ready(let uid, let role) = state {
+                bookings.start(uid: uid, role: role)
+                social.start(uid: uid, role: role)
+            } else {
+                bookings.stop()
+                social.stop()
+            }
         }
         .alert("Giga", isPresented: Binding(get: { session.notice != nil }, set: { if !$0 { session.notice = nil } })) {
             Button("OK", role: .cancel) {}
@@ -58,16 +67,17 @@ struct ArtistTabs: View {
     @Environment(\.modelContext) private var context
 
     var body: some View {
+        // Money and the map are at the top of the Gigs tab.
         TabView {
-            GigsView()
-                .tabItem { Label("Gigs", systemImage: "music.mic") }
+            FeedView()
+                .tabItem { Label("Home", systemImage: "house") }
+            DiscoverView()
+                .tabItem { Label("Discover", systemImage: "magnifyingglass") }
             BookingsInbox()
                 .tabItem { Label("Requests", systemImage: "tray") }
                 .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
-            GigMapView()
-                .tabItem { Label("Map", systemImage: "map") }
-            TotalsView()
-                .tabItem { Label("Money", systemImage: "dollarsign.circle") }
+            GigsView()
+                .tabItem { Label("Gigs", systemImage: "music.mic") }
             AccountView()
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
@@ -99,8 +109,10 @@ struct VenueTabs: View {
 
     var body: some View {
         TabView {
+            FeedView()
+                .tabItem { Label("Home", systemImage: "house") }
             FindArtistsView()
-                .tabItem { Label("Find artists", systemImage: "magnifyingglass") }
+                .tabItem { Label("Discover", systemImage: "magnifyingglass") }
             BookingsInbox()
                 .tabItem { Label("Requests", systemImage: "tray") }
                 .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
@@ -128,6 +140,7 @@ enum Pro {
 
 struct GigMapView: View {
     @Query(sort: \Gig.date, order: .reverse) private var gigs: [Gig]
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let placed = gigs.filter { $0.coordinate != nil }
@@ -147,8 +160,9 @@ struct GigMapView: View {
                         .padding()
                 }
             }
-            .navigationTitle("Venues")
+            .navigationTitle("Your venues")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 }

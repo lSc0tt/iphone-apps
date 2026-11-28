@@ -5,8 +5,10 @@ import SwiftUI
 /// The Profile tab: your public profile, and the account (sign out, delete, blocked).
 struct AccountView: View {
     @EnvironmentObject private var session: Session
+    @EnvironmentObject private var social: SocialModel
     @State private var artist: ArtistProfile?
     @State private var venue: VenueProfile?
+    @State private var counts: (followers: Int, following: Int) = (0, 0)
     @State private var loaded = false
     @State private var editing = false
     @State private var confirmDelete = false
@@ -36,10 +38,17 @@ struct AccountView: View {
             .sheet(isPresented: $editing) {
                 if let uid = session.uid {
                     NavigationStack {
+                        // After saving, new posts and comments carry the new name and photo.
                         if session.role == .artist {
-                            ArtistProfileEditor(uid: uid, profile: artist ?? ArtistProfile()) { artist = $0 }
+                            ArtistProfileEditor(uid: uid, profile: artist ?? ArtistProfile()) { a in
+                                artist = a
+                                Task { await social.refresh() }
+                            }
                         } else {
-                            VenueProfileEditor(uid: uid, profile: venue ?? VenueProfile()) { venue = $0 }
+                            VenueProfileEditor(uid: uid, profile: venue ?? VenueProfile()) { v in
+                                venue = v
+                                Task { await social.refresh() }
+                            }
                         }
                     }
                 }
@@ -102,9 +111,10 @@ struct AccountView: View {
                             .font(.caption).foregroundStyle(artist.published ? Color.green : Color.orange)
                     }
                 }
-                NavigationLink("See it as venues do") { ArtistProfileView(artist: artist) }
+                NavigationLink("Your profile, posts and reviews") { ArtistProfileView(artist: artist) }
                 Button("Edit profile, services and prices") { editing = true }
             }
+            followSection(artist.id)
         } else if let venue {
             Section {
                 HStack(spacing: 14) {
@@ -115,9 +125,10 @@ struct AccountView: View {
                             .font(.caption).foregroundStyle(venue.published ? Color.green : Color.orange)
                     }
                 }
-                NavigationLink("See it as artists do") { VenueProfileView(venue: venue) }
+                NavigationLink("Your page, posts and reviews") { VenueProfileView(venue: venue) }
                 Button("Edit venue details") { editing = true }
             }
+            followSection(venue.id)
         } else {
             Section {
                 Button {
@@ -135,6 +146,17 @@ struct AccountView: View {
         }
     }
 
+    private func followSection(_ uid: String) -> some View {
+        Section("Your network") {
+            NavigationLink { FollowList(uid: uid, mode: .followers) } label: {
+                LabeledContent("Followers", value: "\(counts.followers)")
+            }
+            NavigationLink { FollowList(uid: uid, mode: .following) } label: {
+                LabeledContent("Following", value: "\(counts.following)")
+            }
+        }
+    }
+
     private func load() async {
         guard let uid = session.uid else { return }
         do {
@@ -142,6 +164,7 @@ struct AccountView: View {
         } catch {
             self.error = error.localizedDescription
         }
+        if let c = try? await Social.counts(of: uid) { counts = c }
         loaded = true
         // First time in: go straight to setting up the profile.
         if artist == nil && venue == nil && !UserDefaults.standard.bool(forKey: "askedForProfile.\(uid)") {
@@ -181,11 +204,11 @@ struct BlockedView: View {
         .navigationTitle("Blocked")
         .task {
             for id in session.blocked {
-                // Artists block venues and venues block artists.
-                if session.role == .artist {
-                    names[id] = (try? await Market.venue(id))?.name
+                // Anyone can block anyone now (from posts and comments), so try both kinds of profile.
+                if let a = try? await Market.artist(id) {
+                    names[id] = a.name
                 } else {
-                    names[id] = (try? await Market.artist(id))?.name
+                    names[id] = (try? await Market.venue(id))?.name
                 }
             }
         }

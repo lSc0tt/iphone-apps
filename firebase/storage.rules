@@ -1,11 +1,20 @@
 rules_version = '2';
 
-// Profile photos only: one JPEG per account, under 2 MB, written by its owner.
+// Photos: one profile JPEG per account, plus one JPEG per post. Under 2 MB, written by the owner.
 service firebase.storage {
   match /b/{bucket}/o {
     match /profiles/{uid}/photo.jpg {
       allow read: if request.auth != null;
       allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg';
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /posts/{uid}/{file} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && file.matches('[A-Za-z0-9]+[.]jpg')
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType == 'image/jpeg';
       allow delete: if request.auth != null && request.auth.uid == uid;
