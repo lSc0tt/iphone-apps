@@ -5,6 +5,7 @@ import Foundation
 //
 // Firestore layout (firebase/firestore.rules enforces the same limits):
 //   posts/{id}                    Post       anyone signed in reads; only the author writes it
+//                                            (people tagged in it can take their own tag off)
 //   posts/{id}/likes/{uid}        { uid, at } one per person; the post's likeCount moves with it
 //   posts/{id}/comments/{id}      Comment    the post's commentCount moves with it
 //   follows/{follower}_{target}   Follow
@@ -55,6 +56,47 @@ enum PostKind: String, Codable, CaseIterable, Hashable {
     static func allowed(for role: Role) -> [PostKind] { role == .venue ? [.update, .opening] : [.update, .available] }
 }
 
+/// Where a post happened, picked on Apple Maps (no GPS: the poster chooses the place).
+struct PostPlace: Codable, Equatable, Hashable {
+    var name: String = ""
+    var address: String = ""
+    var city: String = ""
+    var latitude: Double = 0
+    var longitude: Double = 0
+
+    var isValid: Bool {
+        !name.trimmed.isEmpty && latitude.isFinite && longitude.isFinite
+            && (-90...90).contains(latitude) && (-180...180).contains(longitude)
+            && !(latitude == 0 && longitude == 0)
+    }
+
+    /// "Flash · Washington", for the line under the poster's name.
+    var label: String {
+        let c = city.trimmed
+        return c.isEmpty || name.searchKey.contains(c.searchKey) ? name : "\(name) · \(c)"
+    }
+
+    func prepared() -> PostPlace? {
+        guard isValid else { return nil }
+        return PostPlace(name: name.clipped(120), address: address.clipped(300), city: city.clipped(80),
+                         latitude: latitude, longitude: longitude)
+    }
+}
+
+/// Someone tagged in a post. Their name and photo are copied in, like a byline.
+struct PostTag: Codable, Equatable, Hashable, Identifiable {
+    var uid: String
+    var role: Role
+    var name: String
+    var photoURL: String = ""
+
+    var id: String { uid }
+}
+
+extension Identity {
+    var tag: PostTag { PostTag(uid: uid, role: role, name: name, photoURL: photoURL) }
+}
+
 struct Post: Codable, Equatable, Hashable, Identifiable {
     var id: String = ""
     var authorId: String = ""
@@ -66,7 +108,16 @@ struct Post: Codable, Equatable, Hashable, Identifiable {
     var text: String = ""
     /// A clip, mix or event page.
     var link: String = ""
+    /// The only picture on posts made before `media`. New posts copy the first picture here too,
+    /// so older builds of the app still show something.
     var photoURL: String = ""
+    /// Photos and videos, in posts/{authorId}/ in Cloud Storage. Optional so older posts load.
+    var media: [PortfolioItem]?
+    var place: PostPlace?
+    /// The people tagged, and their IDs on their own (Firestore can only search a list of plain
+    /// values, for a profile's Tagged tab). Always the same people in the same order.
+    var tags: [PostTag]?
+    var tagged: [String]?
     var genres: [String] = []
     /// The gig (openings) or the free day (open dates). Not set on updates.
     var gigDate: Date?
@@ -78,18 +129,34 @@ struct Post: Codable, Equatable, Hashable, Identifiable {
     var createdAt: Date = Date()
 
     static let maxText = 1000
+    static let maxMedia = 10
+    static let maxTags = 10
+    /// Where post files go in Cloud Storage: posts/{uid}/.
+    static let mediaFolder = "posts"
 
     var isDated: Bool { kind != .update }
 
-    /// What has to be fixed before posting. `hasPhoto`: a photo is picked but not uploaded yet.
+    /// What to show: the photos and videos, or the one photo of an older post.
+    var mediaItems: [PortfolioItem] {
+        if let media, !media.isEmpty { return media }
+        guard !photoURL.isEmpty else { return [] }
+        return [PortfolioItem(id: "\(id)_photo", kind: .photo, url: photoURL)]
+    }
+
+    var tagList: [PostTag] { tags ?? [] }
+
+    func isTagged(_ uid: String) -> Bool { (tagged ?? []).contains(uid) }
+
+    /// What has to be fixed before posting. `hasPhoto`: photos or videos are picked but not uploaded yet.
     func problems(hasPhoto: Bool = false, now: Date = Date()) -> [String] {
         var p: [String] = []
         if !PostKind.allowed(for: authorRole).contains(kind) {
             p.append(authorRole == .venue ? "Venues post gig openings, not open dates." : "Artists post open dates, not gig openings.")
         }
-        if kind == .update && text.trimmed.isEmpty && link.trimmed.isEmpty && photoURL.isEmpty && !hasPhoto {
-            p.append("Write something, or add a link or a photo.")
+        if kind == .update && text.trimmed.isEmpty && link.trimmed.isEmpty && mediaItems.isEmpty && !hasPhoto {
+            p.append("Write something, or add a link, a photo or a video.")
         }
+        if tagList.count > Self.maxTags { p.append("You can tag up to \(Self.maxTags) people.") }
         if !link.trimmed.isEmpty && Links.url(link) == nil { p.append("That link doesn't look right.") }
         if isDated {
             if let d = gigDate {
@@ -110,7 +177,17 @@ struct Post: Codable, Equatable, Hashable, Identifiable {
         x.authorName = authorName.clipped(80)
         x.authorCity = authorCity.clipped(80)
         x.authorPhotoURL = authorPhotoURL.clipped(300)
+        x.media = Portfolio.prepared(media ?? [], limit: Self.maxMedia, captions: false)
         x.photoURL = photoURL.clipped(300)
+        if x.photoURL.isEmpty, let first = x.media?.first?.previewURL, first.count <= 300 { x.photoURL = first }
+        x.place = place?.prepared()
+        // Each person once, never the author, and the ID list matching the tags.
+        var seen: Set<String> = [authorId]
+        let people = tagList.filter { !$0.uid.isEmpty && !$0.name.trimmed.isEmpty && seen.insert($0.uid).inserted }.prefix(Self.maxTags).map { t in
+            PostTag(uid: t.uid, role: t.role, name: t.name.clipped(80), photoURL: t.photoURL.clipped(300))
+        }
+        x.tags = people.isEmpty ? nil : Array(people)
+        x.tagged = people.isEmpty ? nil : people.map(\.uid)
         x.genres = Array(genres.prefix(8))
         if isDated {
             x.pay = max(0, min(pay, 999_999))
@@ -245,6 +322,74 @@ enum Feed {
             if xl != yl { return xl }
             return (x.gigDate ?? .distantFuture) < (y.gigDate ?? .distantFuture)
         }
+    }
+}
+
+/// Finding people to tag in a post: published artists and venues whose name matches.
+enum Tagging {
+    static func candidates(artists: [ArtistProfile], venues: [VenueProfile], text: String,
+                           me: String, blocked: Set<String>, limit: Int = 50) -> [PostTag] {
+        let words = text.searchKey.split(separator: " ").map(String.init)
+        let people = artists.filter(\.published).map(\.identity.tag) + venues.filter(\.published).map(\.identity.tag)
+        var seen = Set<String>()
+        let hits = people.filter { t in
+            guard t.uid != me, !blocked.contains(t.uid), !t.name.trimmed.isEmpty, seen.insert(t.uid).inserted else { return false }
+            let name = t.name.searchKey
+            return words.allSatisfy { name.contains($0) }
+        }
+        // Names that start with what was typed come first, then A to Z.
+        let first = words.first ?? ""
+        return Array(hits.sorted { x, y in
+            let xs = !first.isEmpty && x.name.searchKey.hasPrefix(first)
+            let ys = !first.isEmpty && y.name.searchKey.hasPrefix(first)
+            if xs != ys { return xs }
+            return x.name.searchKey < y.name.searchKey
+        }.prefix(limit))
+    }
+
+    /// Adds or removes someone; returns false when the post already has the most tags allowed.
+    @discardableResult
+    static func toggle(_ t: PostTag, in tags: inout [PostTag]) -> Bool {
+        if let i = tags.firstIndex(where: { $0.uid == t.uid }) {
+            tags.remove(at: i)
+            return true
+        }
+        guard tags.count < Post.maxTags else { return false }
+        tags.append(t)
+        return true
+    }
+}
+
+/// The tabs under a profile's header, like Instagram's grid and tagged tabs.
+enum ProfileTab: String, CaseIterable, Hashable {
+    case posts, tagged, reviews, about
+
+    var icon: String {
+        switch self {
+        case .posts: return "square.grid.3x3"
+        case .tagged: return "person.crop.square"
+        case .reviews: return "star"
+        case .about: return "info.circle"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .posts: return "Posts"
+        case .tagged: return "Tagged"
+        case .reviews: return "Reviews"
+        case .about: return "About"
+        }
+    }
+}
+
+enum ProfileGrid {
+    /// What a profile shows in its Posts or Tagged grid: nothing by blocked people, and gig
+    /// openings or open dates stay (they're part of the history), newest first.
+    static func visible(_ posts: [Post], blocked: Set<String>) -> [Post] {
+        var seen = Set<String>()
+        return posts.filter { !blocked.contains($0.authorId) && seen.insert($0.id).inserted }
+            .sorted { $0.createdAt > $1.createdAt }
     }
 }
 

@@ -35,8 +35,12 @@ enum Social {
 
     // MARK: Posts
 
-    /// Posts with the byline from the current profile (the rules check it matches). Returns the post.
-    static func publish(_ draft: Post, photo: Data?, uid: String, role: Role) async throws -> Post {
+    /// Uploads the photos and videos, then posts with the byline from the current profile (the
+    /// rules check it matches), then lets everyone tagged know. Returns the post. If anything fails,
+    /// the files uploaded so far are deleted again. `onStatus` gets a line to show and, while a
+    /// video uploads, its progress.
+    static func publish(_ draft: Post, media: [DraftMedia], uid: String, role: Role,
+                        onStatus: @escaping @MainActor (String, Double?) -> Void = { _, _ in }) async throws -> Post {
         guard let me = try await identity(uid: uid, role: role) else { throw needsProfile }
         let ref = postsRef.document()
         var p = draft
@@ -46,14 +50,36 @@ enum Social {
         p.authorName = me.name
         p.authorPhotoURL = me.photoURL
         p.authorCity = me.city
-        if let photo, Market.photosEnabled {
-            p.photoURL = try await Market.uploadJPEG(photo, path: postPhotoPath(uid, p.id))
+        let picked = Market.photosEnabled ? Array(media.prefix(Post.maxMedia)) : []
+        var uploaded: [PortfolioItem] = []
+        do {
+            for (n, m) in picked.enumerated() {
+                let of = picked.count > 1 ? " \(n + 1) of \(picked.count)" : ""
+                switch m.source {
+                case .photo(let data):
+                    await onStatus("Uploading photo\(of)…", nil)
+                    uploaded.append(try await Market.uploadPortfolioPhoto(data, uid: uid, folder: Post.mediaFolder))
+                case .video(let file):
+                    let line = "Shrinking and uploading video\(of)…"
+                    await onStatus(line, nil)
+                    uploaded.append(try await Market.uploadPortfolioVideo(file, uid: uid, folder: Post.mediaFolder,
+                                                                          keepSource: true) { onStatus(line, $0) })
+                }
+            }
+            await onStatus("Posting…", nil)
+            p.media = uploaded
+            p = p.prepared()
+            var data = try Firestore.Encoder().encode(p)
+            data["createdAt"] = FieldValue.serverTimestamp()
+            try await ref.setData(data)
+        } catch {
+            await Market.deletePortfolioFiles(uploaded, uid: uid, folder: Post.mediaFolder)
+            throw error
         }
-        p = p.prepared()
-        var data = try Firestore.Encoder().encode(p)
-        data["createdAt"] = FieldValue.serverTimestamp()
-        try await ref.setData(data)
         p.createdAt = Date()
+        for t in p.tagList {
+            await Connect.notify(.tag, to: t.uid, from: me, postId: p.id, text: p.text)
+        }
         return p
     }
 
@@ -82,15 +108,39 @@ enum Social {
     }
 
     static func posts(by uid: String) async throws -> [Post] {
-        try await run(postsRef.whereField("authorId", isEqualTo: uid).order(by: "createdAt", descending: true).limit(to: 30),
+        try await run(postsRef.whereField("authorId", isEqualTo: uid).order(by: "createdAt", descending: true).limit(to: 60),
                       as: Post.self)
+    }
+
+    /// Posts other people tagged `uid` in, for the Tagged tab on their profile.
+    static func posts(taggedIn uid: String) async throws -> [Post] {
+        try await run(postsRef.whereField("tagged", arrayContains: uid).order(by: "createdAt", descending: true).limit(to: 60),
+                      as: Post.self)
+    }
+
+    static func postCount(of uid: String) async throws -> Int {
+        try await postsRef.whereField("authorId", isEqualTo: uid).count.getAggregation(source: .server).count.intValue
     }
 
     static func delete(_ post: Post) async throws {
         try await postsRef.document(post.id).delete()
-        if !post.photoURL.isEmpty {
+        if let media = post.media, !media.isEmpty {
+            await Market.deletePortfolioFiles(media, uid: post.authorId, folder: Post.mediaFolder)
+        } else if !post.photoURL.isEmpty {
             try? await Storage.storage().reference().child(postPhotoPath(post.authorId, post.id)).delete()
         }
+    }
+
+    /// Takes `uid`'s tag off someone else's post (the rules let a tagged person do only that).
+    /// Reads the post fresh, since the rules compare against what's saved.
+    static func untag(_ postId: String, uid: String) async throws {
+        let ref = postsRef.document(postId)
+        let snap = try await ref.getDocument(source: .server)
+        guard snap.exists, let p = decode(snap, as: Post.self), p.isTagged(uid) else { return }
+        let encoder = Firestore.Encoder()
+        let tags = try p.tagList.filter { $0.uid != uid }.map { try encoder.encode($0) }
+        try await ref.updateData(["tags": tags, "tagged": (p.tagged ?? []).filter { $0 != uid }])
+        await Connect.unnotify(Activity.docId(.tag, from: p.authorId, to: uid, postId: postId))
     }
 
     // MARK: Likes
@@ -256,6 +306,10 @@ enum Social {
                 if let p = decode(d, as: Post.self) { try? await delete(p) } else { try? await d.reference.delete() }
             }
         }
+        // Tags on other people's posts.
+        if let snap = try? await postsRef.whereField("tagged", arrayContains: uid).getDocuments() {
+            for d in snap.documents { try? await untag(d.documentID, uid: uid) }
+        }
         for field in ["follower", "target"] {
             if let snap = try? await db.collection("follows").whereField(field, isEqualTo: uid).getDocuments() {
                 for d in snap.documents { try? await d.reference.delete() }
@@ -358,19 +412,23 @@ final class SocialModel: ObservableObject {
     }
 }
 
-/// One profile's followers, following, reviews and posts, for its page.
+/// One profile's followers, following, reviews, posts and tagged posts, for its page.
 @MainActor
 final class ProfileSocial: ObservableObject {
     let uid: String
     @Published var followers = 0
     @Published var followingCount = 0
+    @Published var postCount = 0
     @Published var reviews: [Review] = []
     @Published var posts: [Post] = []
+    /// Other people's posts this profile is tagged in.
+    @Published var tagged: [Post] = []
     @Published var loaded = false
     /// Set to show the followers or following list.
     @Published var showing: FollowList.Mode?
     /// Set to open the chat with this profile.
     @Published var messaging = false
+    @Published var tab: ProfileTab = .posts
 
     init(uid: String) { self.uid = uid }
 
@@ -378,12 +436,32 @@ final class ProfileSocial: ObservableObject {
 
     func load(blocked: Set<String>) async {
         guard !uid.isEmpty else { return }
-        if let c = try? await Social.counts(of: uid) {
+        let id = uid
+        async let counts = try? Social.counts(of: id)
+        async let count = try? Social.postCount(of: id)
+        async let reviewList = try? Social.reviews(of: id)
+        async let postList = try? Social.posts(by: id)
+        async let taggedList = try? Social.posts(taggedIn: id)
+        if let c = await counts {
             followers = c.followers
             followingCount = c.following
         }
-        reviews = ((try? await Social.reviews(of: uid)) ?? []).filter { !blocked.contains($0.reviewer) }
-        posts = (try? await Social.posts(by: uid)) ?? []
+        reviews = (await reviewList ?? []).filter { !blocked.contains($0.reviewer) }
+        posts = ProfileGrid.visible(await postList ?? [], blocked: blocked)
+        tagged = ProfileGrid.visible(await taggedList ?? [], blocked: blocked)
+        postCount = max(await count ?? 0, posts.count)
         loaded = true
+    }
+
+    /// A post made from this page (your own profile), shown straight away.
+    func added(_ p: Post) {
+        posts.insert(p, at: 0)
+        postCount += 1
+    }
+
+    func removed(_ id: String) {
+        if posts.contains(where: { $0.id == id }) { postCount = max(0, postCount - 1) }
+        posts.removeAll { $0.id == id }
+        tagged.removeAll { $0.id == id }
     }
 }

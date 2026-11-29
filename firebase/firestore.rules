@@ -37,22 +37,25 @@ service cloud.firestore {
         && str(s.details, 500);
     }
 
-    // A download URL for a file in the artist's own portfolio/{uid}/ folder in Cloud Storage.
-    function portfolioURL(u, uid) {
+    // A download URL for a file in the owner's own {folder}/{uid}/ folder in Cloud Storage
+    // (portfolio/ for profile work, posts/ for photos and videos on posts).
+    function storageURL(u, folder, uid) {
       return u is string && u.size() <= 500
-        && u.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[a-z0-9.-]+/o/portfolio%2F' + uid
+        && u.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[a-z0-9.-]+/o/' + folder + '%2F' + uid
                      + '%2F[A-Za-z0-9_]+[.](jpg|mp4)[?].*');
     }
 
-    // PortfolioItem in Market.swift.
-    function validWork(w, uid) {
+    // PortfolioItem in Market.swift: a photo, or a video (up to a minute) with a still.
+    function validMediaItem(w, folder, uid, captionMax) {
       return w.keys().hasOnly(['id', 'kind', 'url', 'thumbURL', 'caption', 'seconds'])
         && str(w.id, 64) && w.kind in ['photo', 'video']
-        && portfolioURL(w.url, uid)
-        && ((w.kind == 'photo' && w.thumbURL == '') || (w.kind == 'video' && portfolioURL(w.thumbURL, uid)))
-        && str(w.caption, 140)
+        && storageURL(w.url, folder, uid)
+        && ((w.kind == 'photo' && w.thumbURL == '') || (w.kind == 'video' && storageURL(w.thumbURL, folder, uid)))
+        && str(w.caption, captionMax)
         && w.seconds is int && w.seconds >= 0 && w.seconds <= 60;
     }
+
+    function validWork(w, uid) { return validMediaItem(w, 'portfolio', uid, 140); }
 
     // Up to 12 (Portfolio.maxItems). Rules can't loop, so each slot is checked.
     function validPortfolio(d, uid) {
@@ -234,11 +237,66 @@ service cloud.firestore {
         || (role == 'venue' && get(venueDoc(me())).data.city == city);
     }
 
+    // Photos and videos on a post: up to 10 (Post.maxMedia), files in the author's posts/{uid}/ folder.
+    function validPostMediaItem(w) { return validMediaItem(w, 'posts', me(), 0); }
+
+    function validPostMedia(d) {
+      return !('media' in d) || (d.media is list && d.media.size() >= 1 && d.media.size() <= 10
+        && validPostMediaItem(d.media[0])
+        && (d.media.size() < 2 || validPostMediaItem(d.media[1]))
+        && (d.media.size() < 3 || validPostMediaItem(d.media[2]))
+        && (d.media.size() < 4 || validPostMediaItem(d.media[3]))
+        && (d.media.size() < 5 || validPostMediaItem(d.media[4]))
+        && (d.media.size() < 6 || validPostMediaItem(d.media[5]))
+        && (d.media.size() < 7 || validPostMediaItem(d.media[6]))
+        && (d.media.size() < 8 || validPostMediaItem(d.media[7]))
+        && (d.media.size() < 9 || validPostMediaItem(d.media[8]))
+        && (d.media.size() < 10 || validPostMediaItem(d.media[9])));
+    }
+
+    // PostPlace in Social.swift: a place picked on Apple Maps.
+    function validPlace(d) {
+      return !('place' in d) || (d.place is map
+        && d.place.keys().hasOnly(['name', 'address', 'city', 'latitude', 'longitude'])
+        && d.place.keys().hasAll(['name', 'address', 'city', 'latitude', 'longitude'])
+        && str(d.place.name, 120) && d.place.name.size() > 0
+        && str(d.place.address, 300) && str(d.place.city, 80)
+        && d.place.latitude is number && d.place.latitude >= -90 && d.place.latitude <= 90
+        && d.place.longitude is number && d.place.longitude >= -180 && d.place.longitude <= 180);
+    }
+
+    // PostTag in Social.swift. `tagged` is the same people's IDs, in the same order, each once.
+    function validTag(d, i) {
+      return d.tags[i].keys().hasOnly(['uid', 'role', 'name', 'photoURL'])
+        && str(d.tags[i].uid, 128) && d.tags[i].uid != me() && d.tags[i].uid == d.tagged[i]
+        && d.tags[i].role in ['artist', 'venue']
+        && str(d.tags[i].name, 80) && d.tags[i].name.size() > 0
+        && str(d.tags[i].photoURL, 300);
+    }
+
+    function validTags(d) {
+      return (!('tags' in d) && !('tagged' in d))
+        || (d.tags is list && d.tagged is list
+          && d.tags.size() >= 1 && d.tags.size() <= 10 && d.tagged.size() == d.tags.size()
+          && d.tagged.toSet().size() == d.tagged.size()
+          && validTag(d, 0)
+          && (d.tags.size() < 2 || validTag(d, 1))
+          && (d.tags.size() < 3 || validTag(d, 2))
+          && (d.tags.size() < 4 || validTag(d, 3))
+          && (d.tags.size() < 5 || validTag(d, 4))
+          && (d.tags.size() < 6 || validTag(d, 5))
+          && (d.tags.size() < 7 || validTag(d, 6))
+          && (d.tags.size() < 8 || validTag(d, 7))
+          && (d.tags.size() < 9 || validTag(d, 8))
+          && (d.tags.size() < 10 || validTag(d, 9)));
+    }
+
     function validPost(d, pid) {
       return d.keys().hasOnly(['id', 'authorId', 'authorRole', 'authorName', 'authorPhotoURL', 'authorCity', 'kind',
-                               'text', 'link', 'photoURL', 'genres', 'gigDate', 'pay', 'setMinutes', 'likeCount',
-                               'commentCount', 'createdAt'])
+                               'text', 'link', 'photoURL', 'media', 'place', 'tags', 'tagged', 'genres', 'gigDate',
+                               'pay', 'setMinutes', 'likeCount', 'commentCount', 'createdAt'])
         && d.id == pid
+        && validPostMedia(d) && validPlace(d) && validTags(d)
         && d.authorId == me()
         && bylineIsMine(d.authorRole, d.authorName, d.authorPhotoURL)
         && cityIsMine(d.authorRole, d.authorCity)
@@ -264,7 +322,15 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.authorId == me();
 
       // Nobody edits a post; anyone can move its counts, by one, together with their own like or a comment.
+      // Someone tagged in it can take their own tag off (and nothing else).
       allow update: if signedIn() && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tags', 'tagged'])
+          && resource.data.get('tagged', []).hasAny([me()])
+          && request.resource.data.tagged == resource.data.tagged.removeAll([me()])
+          && request.resource.data.tags is list
+          && request.resource.data.tags.size() == request.resource.data.tagged.size()
+          && resource.data.tags.hasAll(request.resource.data.tags))
+        ||
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount'])
           && ((request.resource.data.likeCount == resource.data.likeCount + 1 && !exists(myLike()) && existsAfter(myLike()))
            || (request.resource.data.likeCount == resource.data.likeCount - 1 && exists(myLike()) && !existsAfter(myLike()))))
@@ -435,7 +501,11 @@ service cloud.firestore {
           || (d.kind == 'review'
                  && aid == 'review_' + d.ref + '_' + me()
                  && d.postId == ''
-                 && get(/databases/$(database)/documents/reviews/$(d.ref + '_' + me())).data.subject == d.to);
+                 && get(/databases/$(database)/documents/reviews/$(d.ref + '_' + me())).data.subject == d.to)
+          || (d.kind == 'tag'
+                 && aid == 'tag_' + d.postId + '_' + d.to
+                 && get(postDoc(d.postId)).data.authorId == me()
+                 && get(postDoc(d.postId)).data.get('tagged', []).hasAny([d.to]));
       }
 
       function validActivity(d) {

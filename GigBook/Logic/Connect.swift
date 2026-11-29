@@ -54,10 +54,11 @@ enum Inbox {
 }
 
 enum ActivityKind: String, Codable, CaseIterable {
-    case like, comment, follow, review
+    case like, comment, follow, review, tag
 }
 
-/// Something someone did for you: liked or commented on your post, followed you, reviewed you.
+/// Something someone did for you: liked or commented on your post, followed you, reviewed you,
+/// tagged you in a post.
 struct Activity: Codable, Equatable, Identifiable {
     var id: String = ""
     var to: String
@@ -66,7 +67,7 @@ struct Activity: Codable, Equatable, Identifiable {
     var fromName: String
     var fromPhotoURL: String = ""
     var kind: ActivityKind
-    /// The post liked or commented on; empty for follows and reviews.
+    /// The post liked, commented on or tagged in; empty for follows and reviews.
     var postId: String = ""
     /// The comment's ID, or the booking's for a review.
     var ref: String = ""
@@ -85,6 +86,7 @@ struct Activity: Codable, Equatable, Identifiable {
         case .comment: return "comment_\(ref)"
         case .follow: return "follow_\(from)_\(to)"
         case .review: return "review_\(ref)_\(from)"
+        case .tag: return "tag_\(postId)_\(to)"
         }
     }
 
@@ -97,6 +99,7 @@ struct Activity: Codable, Equatable, Identifiable {
         case .review:
             let what = stars.map { "a \($0)-star review" } ?? "a review"
             return "left you \(what)" + (text.isEmpty ? "" : ": \(text)")
+        case .tag: return text.isEmpty ? "tagged you in a post" : "tagged you in a post: \(text)"
         }
     }
 
@@ -106,6 +109,7 @@ struct Activity: Codable, Equatable, Identifiable {
         case .comment: return "bubble.right.fill"
         case .follow: return "person.badge.plus"
         case .review: return "star.fill"
+        case .tag: return "person.crop.square.fill"
         }
     }
 }

@@ -313,16 +313,43 @@ struct ServiceEditor: View {
     }
 }
 
-/// An artist's public profile. Venues see a Request booking button.
+/// The buttons under your own profile's header: Edit profile and New post (like Instagram's).
+struct OwnProfileButtons: View {
+    let editTitle: String
+    let listed: Bool
+    let listedText: (on: String, off: String)
+    var onEdit: () -> Void
+    var onCompose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button(action: onEdit) { Text(editTitle).frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+                Button(action: onCompose) { Label("New post", systemImage: "plus").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+            }
+            Label(listed ? listedText.on : listedText.off, systemImage: listed ? "eye" : "eye.slash")
+                .font(.caption)
+                .foregroundStyle(listed ? Color.green : Color.orange)
+        }
+    }
+}
+
+/// An artist's profile, laid out like Instagram: posts grid, tagged grid, reviews and services.
+/// Venues see a Request booking button. `onEdit` is set on your own profile in the Profile tab.
 struct ArtistProfileView: View {
     let artist: ArtistProfile
+    var onEdit: (() -> Void)?
     @EnvironmentObject private var session: Session
     @StateObject private var stats: ProfileSocial
     @State private var requesting: Service?
     @State private var requestingAny = false
+    @State private var composing = false
 
-    init(artist: ArtistProfile) {
+    init(artist: ArtistProfile, onEdit: (() -> Void)? = nil) {
         self.artist = artist
+        self.onEdit = onEdit
         _stats = StateObject(wrappedValue: ProfileSocial(uid: artist.id))
     }
 
@@ -330,22 +357,18 @@ struct ArtistProfileView: View {
     private var canBook: Bool { session.role == .venue && !isMine }
 
     var body: some View {
-        List {
-            Section {
-                HStack(spacing: 16) {
-                    Avatar(url: artist.photoURL, name: artist.name, size: 84)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(artist.name).font(.title2.bold())
-                        Text([artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .foregroundStyle(.secondary)
-                        if artist.minPrice > 0 {
-                            Text("From \(money(artist.minPrice))").font(.subheadline.bold())
-                        }
-                    }
+        ProfilePage(identity: artist.identity,
+                    subtitle: [artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "),
+                    headline: artist.minPrice > 0 ? "From \(money(artist.minPrice))" : "",
+                    bio: artist.bio, genres: artist.genres, work: artist.work, workTitle: "Work", stats: stats) {
+            if isMine {
+                if let onEdit {
+                    OwnProfileButtons(editTitle: "Edit profile", listed: artist.published,
+                                      listedText: ("Listed in venue searches", "Hidden from venue searches"),
+                                      onEdit: onEdit, onCompose: { composing = true })
                 }
-                if !artist.genres.isEmpty { GenreTags(genres: artist.genres) }
-                if !artist.bio.isEmpty { Text(artist.bio) }
-                SocialStats(stats: stats, target: artist.identity)
+            } else {
+                FollowButtons(stats: stats, target: artist.identity)
                 if canBook {
                     Button {
                         requestingAny = true
@@ -355,40 +378,8 @@ struct ArtistProfileView: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
-            if !artist.work.isEmpty {
-                Section("Work") {
-                    PortfolioStrip(items: artist.work)
-                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 0))
-                }
-            }
-            if !artist.services.isEmpty {
-                Section("Services") {
-                    ForEach(artist.services) { s in
-                        Button {
-                            if canBook { requesting = s }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(s.name).font(.headline).foregroundStyle(.primary)
-                                    Spacer()
-                                    Text(priceText(s.price)).monospacedDigit().foregroundStyle(.primary)
-                                }
-                                if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(.secondary) }
-                                if !s.details.isEmpty { Text(s.details).font(.subheadline).foregroundStyle(.secondary) }
-                            }
-                        }
-                        .disabled(!canBook)
-                    }
-                }
-            }
-            Section("Listen and follow") {
-                LinkRow(title: "Instagram", icon: "camera", url: Links.instagram(artist.instagram))
-                LinkRow(title: "SoundCloud", icon: "waveform", url: Links.url(artist.soundcloud))
-                LinkRow(title: "Spotify", icon: "music.note", url: Links.url(artist.spotify))
-                LinkRow(title: "YouTube", icon: "play.rectangle", url: Links.url(artist.youtube))
-                LinkRow(title: "Website", icon: "globe", url: Links.url(artist.website))
-            }
-            ProfileActivity(stats: stats)
+        } about: {
+            about
         }
         .navigationTitle(artist.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -408,6 +399,55 @@ struct ArtistProfileView: View {
         }
         .sheet(isPresented: $requestingAny) {
             NavigationStack { BookingRequestForm(artist: artist, service: artist.services.first) }
+        }
+        .sheet(isPresented: $composing) {
+            NavigationStack {
+                ComposeView { posted in
+                    stats.added(posted)
+                    stats.tab = .posts
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var about: some View {
+        if !artist.services.isEmpty {
+            AboutSection(canBook ? "Services (tap one to book it)" : "Services") {
+                ForEach(artist.services) { s in
+                    Button {
+                        if canBook { requesting = s }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(s.name).font(.headline).foregroundStyle(.primary)
+                                Spacer()
+                                Text(priceText(s.price)).monospacedDigit().foregroundStyle(.primary)
+                            }
+                            if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(.secondary) }
+                            if !s.details.isEmpty { Text(s.details).font(.subheadline).foregroundStyle(.secondary) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canBook)
+                    if s.id != artist.services.last?.id { Divider() }
+                }
+            }
+        }
+        let links = [Links.instagram(artist.instagram), Links.url(artist.soundcloud), Links.url(artist.spotify),
+                     Links.url(artist.youtube), Links.url(artist.website)]
+        if links.contains(where: { $0 != nil }) {
+            AboutSection("Listen and follow") {
+                LinkRow(title: "Instagram", icon: "camera", url: links[0])
+                LinkRow(title: "SoundCloud", icon: "waveform", url: links[1])
+                LinkRow(title: "Spotify", icon: "music.note", url: links[2])
+                LinkRow(title: "YouTube", icon: "play.rectangle", url: links[3])
+                LinkRow(title: "Website", icon: "globe", url: links[4])
+            }
+        }
+        if artist.services.isEmpty && !links.contains(where: { $0 != nil }) {
+            Text("Nothing here yet.").foregroundStyle(.secondary)
         }
     }
 }
@@ -545,33 +585,37 @@ struct VenueProfileEditor: View {
     }
 }
 
-/// A venue's public page, with its contact details and location.
+/// A venue's page, laid out like Instagram, with its contact details and location under About.
+/// `onEdit` is set on your own page in the Profile tab.
 struct VenueProfileView: View {
     let venue: VenueProfile
+    var onEdit: (() -> Void)?
     @EnvironmentObject private var session: Session
     @StateObject private var stats: ProfileSocial
     @State private var pitching = false
+    @State private var composing = false
 
-    init(venue: VenueProfile) {
+    init(venue: VenueProfile, onEdit: (() -> Void)? = nil) {
         self.venue = venue
+        self.onEdit = onEdit
         _stats = StateObject(wrappedValue: ProfileSocial(uid: venue.id))
     }
 
+    private var isMine: Bool { session.uid == venue.id }
+
     var body: some View {
-        List {
-            Section {
-                HStack(spacing: 16) {
-                    Avatar(url: venue.photoURL, name: venue.name, size: 84)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(venue.name).font(.title2.bold())
-                        Text([venue.kind.label, venue.city].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .foregroundStyle(.secondary)
-                        if venue.capacity > 0 { Text("Capacity \(venue.capacity)").font(.subheadline) }
-                    }
+        ProfilePage(identity: venue.identity,
+                    subtitle: [venue.kind.label, venue.city].filter { !$0.isEmpty }.joined(separator: " · "),
+                    headline: venue.capacity > 0 ? "Capacity \(venue.capacity)" : "",
+                    bio: venue.about, genres: venue.genres, work: venue.work, workTitle: "The room", stats: stats) {
+            if isMine {
+                if let onEdit {
+                    OwnProfileButtons(editTitle: "Edit venue", listed: venue.published,
+                                      listedText: ("Visible to artists", "Hidden from artists"),
+                                      onEdit: onEdit, onCompose: { composing = true })
                 }
-                if !venue.genres.isEmpty { GenreTags(genres: venue.genres) }
-                if !venue.about.isEmpty { Text(venue.about) }
-                SocialStats(stats: stats, target: venue.identity)
+            } else {
+                FollowButtons(stats: stats, target: venue.identity)
                 if session.role == .artist {
                     Button {
                         pitching = true
@@ -581,52 +625,13 @@ struct VenueProfileView: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
-            if !venue.work.isEmpty {
-                Section("The room") {
-                    PortfolioStrip(items: venue.work)
-                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 0))
-                }
-            }
-            if let lat = venue.latitude, let lon = venue.longitude {
-                Section {
-                    let c = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-                    Map(initialPosition: .region(MKCoordinateRegion(center: c, latitudinalMeters: 800, longitudinalMeters: 800))) {
-                        Marker(venue.name, coordinate: c)
-                    }
-                    .frame(height: 160)
-                    .listRowInsets(EdgeInsets())
-                    Text(venue.address).font(.subheadline)
-                }
-            } else if !venue.address.isEmpty {
-                Section { Text(venue.address) }
-            }
-            let details: [(String, String)] = [
-                ("Stage", venue.stage), ("Sound system", venue.soundSystem), ("Backline", venue.backline),
-                ("Music nights", venue.hours), ("Typical pay", venue.typicalPay),
-            ].filter { !$0.1.isEmpty }
-            if !details.isEmpty {
-                Section("Details") {
-                    ForEach(details.indices, id: \.self) { i in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(details[i].0).font(.caption).foregroundStyle(.secondary)
-                            Text(details[i].1)
-                        }
-                    }
-                }
-            }
-            Section("Contact") {
-                if !venue.contactName.isEmpty { LabeledContent("Booking", value: venue.contactName) }
-                LinkRow(title: venue.phone, icon: "phone", url: GigPlan.phoneURL(venue.phone))
-                LinkRow(title: venue.email, icon: "envelope", url: GigPlan.emailURL(venue.email))
-                LinkRow(title: "Website", icon: "globe", url: Links.url(venue.website))
-                LinkRow(title: "Instagram", icon: "camera", url: Links.instagram(venue.instagram))
-            }
-            ProfileActivity(stats: stats)
+        } about: {
+            about
         }
         .navigationTitle(venue.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if session.uid != venue.id { ReportBlockMenu(target: venue.id, kind: "venue", name: venue.name) }
+            if !isMine { ReportBlockMenu(target: venue.id, kind: "venue", name: venue.name) }
         }
         .task { await stats.load(blocked: session.blocked) }
         .refreshable { await stats.load(blocked: session.blocked) }
@@ -638,6 +643,45 @@ struct VenueProfileView: View {
         }
         .sheet(isPresented: $pitching) {
             NavigationStack { PitchForm(venue: venue) }
+        }
+        .sheet(isPresented: $composing) {
+            NavigationStack {
+                ComposeView { posted in
+                    stats.added(posted)
+                    stats.tab = .posts
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var about: some View {
+        if let place = PostPlace(venue: venue) {
+            AboutSection("Where") {
+                PlaceMapCard(place: place)
+            }
+        } else if !venue.address.isEmpty {
+            AboutSection("Where") { Text(venue.address) }
+        }
+        let details: [(String, String)] = [
+            ("Stage", venue.stage), ("Sound system", venue.soundSystem), ("Backline", venue.backline),
+            ("Music nights", venue.hours), ("Typical pay", venue.typicalPay),
+        ].filter { !$0.1.isEmpty }
+        if !details.isEmpty {
+            AboutSection("Details") {
+                ForEach(details.indices, id: \.self) { i in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(details[i].0).font(.caption).foregroundStyle(.secondary)
+                        Text(details[i].1)
+                    }
+                }
+            }
+        }
+        AboutSection("Contact") {
+            if !venue.contactName.isEmpty { LabeledContent("Booking", value: venue.contactName) }
+            LinkRow(title: venue.phone, icon: "phone", url: GigPlan.phoneURL(venue.phone))
+            LinkRow(title: venue.email, icon: "envelope", url: GigPlan.emailURL(venue.email))
+            LinkRow(title: "Website", icon: "globe", url: Links.url(venue.website))
+            LinkRow(title: "Instagram", icon: "camera", url: Links.instagram(venue.instagram))
         }
     }
 }

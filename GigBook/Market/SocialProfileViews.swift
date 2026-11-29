@@ -1,67 +1,6 @@
 import SwiftUI
 
-// MARK: Followers, following, rating and the Follow button
-
-struct SocialStats: View {
-    @ObservedObject var stats: ProfileSocial
-    let target: Identity
-    @EnvironmentObject private var session: Session
-    @EnvironmentObject private var social: SocialModel
-    @State private var working = false
-    @State private var error: String?
-
-    private var isFollowing: Bool { social.following.contains(target.uid) }
-
-    var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 0) {
-                Button { stats.showing = .followers } label: { stat("\(stats.followers)", stats.followers == 1 ? "Follower" : "Followers") }
-                Button { stats.showing = .following } label: { stat("\(stats.followingCount)", "Following") }
-                let r = stats.rating
-                stat(r.count == 0 ? "–" : "\(r.short) ★", r.count == 1 ? "1 review" : "\(r.count) reviews")
-            }
-            .buttonStyle(.borderless)
-            if session.uid != target.uid {
-                HStack {
-                    if isFollowing {
-                        Button { Task { await toggle() } } label: { Text("Following").frame(maxWidth: .infinity) }
-                            .buttonStyle(.bordered)
-                            .disabled(working)
-                    } else {
-                        Button { Task { await toggle() } } label: { Label("Follow", systemImage: "plus").frame(maxWidth: .infinity) }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(working)
-                    }
-                    MessageButton(stats: stats)
-                }
-            }
-        }
-        .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(error ?? "")
-        }
-    }
-
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.headline).monospacedDigit().foregroundStyle(.primary)
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func toggle() async {
-        working = true
-        defer { working = false }
-        do {
-            let now = try await social.toggleFollow(target)
-            stats.followers = max(0, stats.followers + (now ? 1 : -1))
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-}
+// MARK: Followers and following (the header counts and Follow button are in ProfileGrid.swift)
 
 struct FollowList: View {
     enum Mode: String, Hashable, Identifiable {
@@ -110,39 +49,7 @@ struct FollowList: View {
     }
 }
 
-// MARK: Posts and reviews on a profile
-
-/// The Posts and Reviews sections at the bottom of a profile's List.
-struct ProfileActivity: View {
-    @ObservedObject var stats: ProfileSocial
-    @EnvironmentObject private var session: Session
-
-    var body: some View {
-        let posts = stats.posts.filter { !session.blocked.contains($0.authorId) }
-        Section("Posts") {
-            if posts.isEmpty {
-                Text(stats.loaded ? "No posts yet." : "Loading...").foregroundStyle(.secondary)
-            }
-            ForEach(posts) { p in
-                NavigationLink {
-                    PostDetail(post: p)
-                } label: {
-                    PostCard(post: p, style: .compact)
-                }
-            }
-        }
-        Section {
-            if stats.reviews.isEmpty {
-                Text(stats.loaded ? "No reviews yet. Reviews come from artists and venues after a gig booked on Giga." : "Loading...")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(stats.reviews) { ReviewRow(review: $0) }
-        } header: {
-            let r = stats.rating
-            Text(r.count == 0 ? "Reviews" : "Reviews · \(r.short) ★ from \(r.count)")
-        }
-    }
-}
+// MARK: Reviews (the profile's Reviews tab is in ProfileGrid.swift)
 
 struct Stars: View {
     let value: Int

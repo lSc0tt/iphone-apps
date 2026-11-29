@@ -46,6 +46,7 @@ final class ConnectTests: XCTestCase {
         XCTAssertEqual(Activity.docId(.comment, from: "u", to: "t", postId: "p", ref: "c"), "comment_c")
         XCTAssertEqual(Activity.docId(.follow, from: "u", to: "t"), "follow_u_t")
         XCTAssertEqual(Activity.docId(.review, from: "u", to: "t", ref: "b"), "review_b_u")
+        XCTAssertEqual(Activity.docId(.tag, from: "u", to: "t", postId: "p"), "tag_p_t")
     }
 
     func testActivitySummaries() {
@@ -59,6 +60,8 @@ final class ConnectTests: XCTestCase {
         XCTAssertEqual(a(.review, stars: 5).summary, "left you a 5-star review")
         XCTAssertEqual(a(.review, text: "Great night", stars: 4).summary, "left you a 4-star review: Great night")
         XCTAssertEqual(a(.review).summary, "left you a review")
+        XCTAssertEqual(a(.tag).summary, "tagged you in a post")
+        XCTAssertEqual(a(.tag, text: "Last night").summary, "tagged you in a post: Last night")
     }
 
     func testNewActivityCountSkipsSeenAndBlocked() {

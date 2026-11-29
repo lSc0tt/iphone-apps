@@ -100,11 +100,16 @@ enum Portfolio {
     /// Letters and digits only, as storage.rules requires for file names.
     static func newId() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 
-    static func path(_ uid: String, _ item: PortfolioItem) -> String {
-        "portfolio/\(uid)/\(item.id).\(item.kind == .video ? "mp4" : "jpg")"
+    /// Profile work goes in portfolio/{uid}/; photos and videos on posts in posts/{uid}/.
+    static let folder = "portfolio"
+
+    static func path(_ uid: String, _ item: PortfolioItem, in folder: String = folder) -> String {
+        "\(folder)/\(uid)/\(item.id).\(item.kind == .video ? "mp4" : "jpg")"
     }
 
-    static func thumbPath(_ uid: String, _ item: PortfolioItem) -> String { "portfolio/\(uid)/\(item.id)_thumb.jpg" }
+    static func thumbPath(_ uid: String, _ item: PortfolioItem, in folder: String = folder) -> String {
+        "\(folder)/\(uid)/\(item.id)_thumb.jpg"
+    }
 
     /// Items in `old` that aren't in `kept`: their files can be deleted once the profile is saved.
     static func removed(from old: [PortfolioItem], kept: [PortfolioItem]) -> [PortfolioItem] {
@@ -114,10 +119,11 @@ enum Portfolio {
     }
 
     /// Clipped to the sizes the database rules allow; nil (not saved at all) when empty.
-    static func prepared(_ work: [PortfolioItem]) -> [PortfolioItem]? {
-        let items = work.filter { !$0.url.isEmpty }.prefix(maxItems).map { w in
+    /// Posts have no per-item captions (`captions: false`); the post's text is the caption.
+    static func prepared(_ work: [PortfolioItem], limit: Int = maxItems, captions: Bool = true) -> [PortfolioItem]? {
+        let items = work.filter { !$0.url.isEmpty }.prefix(limit).map { w in
             var w = w
-            w.caption = w.caption.clipped(captionLength)
+            w.caption = captions ? w.caption.clipped(captionLength) : ""
             w.seconds = w.kind == .video ? max(0, min(w.seconds, maxVideoSeconds)) : 0
             if w.kind == .photo { w.thumbURL = "" }
             return w

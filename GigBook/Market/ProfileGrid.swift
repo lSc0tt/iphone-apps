@@ -1,0 +1,383 @@
+import SwiftUI
+
+// An Instagram-style profile page: photo and counts, name and bio, the buttons, the Work strip,
+// then tabs: a grid of posts, a grid of posts the profile is tagged in, reviews, and the details.
+
+struct ProfilePage<Actions: View, About: View>: View {
+    let identity: Identity
+    /// "DJ · Washington"
+    let subtitle: String
+    /// "From $300" or "Capacity 250".
+    var headline: String = ""
+    let bio: String
+    let genres: [String]
+    let work: [PortfolioItem]
+    let workTitle: String
+    @ObservedObject var stats: ProfileSocial
+    let actions: Actions
+    let about: About
+    @EnvironmentObject private var session: Session
+    @State private var bioExpanded = false
+
+    init(identity: Identity, subtitle: String, headline: String = "", bio: String, genres: [String],
+         work: [PortfolioItem], workTitle: String, stats: ProfileSocial,
+         @ViewBuilder actions: () -> Actions, @ViewBuilder about: () -> About) {
+        self.identity = identity
+        self.subtitle = subtitle
+        self.headline = headline
+        self.bio = bio
+        self.genres = genres
+        self.work = work
+        self.workTitle = workTitle
+        _stats = ObservedObject(wrappedValue: stats)
+        self.actions = actions()
+        self.about = about()
+    }
+
+    private var isMine: Bool { session.uid == identity.uid }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                details
+                actions
+                if !work.isEmpty { workStrip }
+            }
+            .padding(.horizontal)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+
+            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    content
+                } header: {
+                    tabBar
+                }
+            }
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 16) {
+            Avatar(url: identity.photoURL, name: identity.name, size: 86)
+            HStack(spacing: 0) {
+                count(stats.postCount, one: "post", many: "posts") { stats.tab = .posts }
+                count(stats.followers, one: "follower", many: "followers") { stats.showing = .followers }
+                count(stats.followingCount, one: "following", many: "following") { stats.showing = .following }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func count(_ n: Int, one: String, many: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Text(stats.loaded ? "\(n)" : "–").font(.headline).monospacedDigit()
+                Text(n == 1 ? one : many).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("\(n) \(n == 1 ? one : many)")
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(identity.name).font(.headline)
+            if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
+            let r = stats.rating
+            if r.count > 0 {
+                Button {
+                    stats.tab = .reviews
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "star.fill").foregroundStyle(.yellow)
+                        Text("\(r.short) · \(r.count == 1 ? "1 review" : "\(r.count) reviews")")
+                    }
+                    .font(.subheadline)
+                }
+                .buttonStyle(.plain)
+            }
+            if !headline.isEmpty { Text(headline).font(.subheadline.bold()) }
+            if !bio.isEmpty {
+                Text(bio)
+                    .font(.subheadline)
+                    .lineLimit(bioExpanded ? nil : 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onTapGesture { bioExpanded.toggle() }
+            }
+            if !genres.isEmpty { GenreTags(genres: genres).padding(.top, 2) }
+        }
+    }
+
+    private var workStrip: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(workTitle).font(.subheadline.bold())
+            PortfolioStrip(items: work)
+        }
+    }
+
+    // MARK: Tabs
+
+    private var tabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(ProfileTab.allCases, id: \.self) { t in
+                let on = stats.tab == t
+                Button {
+                    stats.tab = t
+                } label: {
+                    VStack(spacing: 0) {
+                        Image(systemName: on ? "\(t.icon).fill" : t.icon)
+                            .font(.title3)
+                            .foregroundStyle(on ? Color.primary : Color.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                        Rectangle()
+                            .fill(on ? Color.primary : Color.clear)
+                            .frame(height: 1.5)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(t.label)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch stats.tab {
+        case .posts:
+            PostGrid(posts: stats.posts, loaded: stats.loaded,
+                     emptyTitle: isMine ? "Share your first post" : "No posts yet",
+                     emptyDetail: isMine ? "Photos and videos you post show up here, like a grid on Instagram. Tap the pencil to post." : "When \(identity.name) posts, it shows up here.",
+                     emptyIcon: "camera") { stats.removed($0) }
+        case .tagged:
+            PostGrid(posts: stats.tagged, loaded: stats.loaded,
+                     emptyTitle: isMine ? "Photos and videos of you" : "No tagged posts",
+                     emptyDetail: isMine ? "When an artist or venue tags you in a post, it shows up here, with where it was." : "When people tag \(identity.name) in a post, it shows up here.",
+                     emptyIcon: "person.crop.square") { stats.removed($0) }
+        case .reviews:
+            reviews
+        case .about:
+            VStack(alignment: .leading, spacing: 16) { about }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+        }
+    }
+
+    @ViewBuilder private var reviews: some View {
+        if stats.reviews.isEmpty {
+            ContentUnavailableView(stats.loaded ? "No reviews yet" : "Loading…", systemImage: "star",
+                                   description: Text("Reviews come from artists and venues after a gig booked on Giga."))
+                .padding(.top, 20)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                let r = stats.rating
+                Text("\(r.short) ★ from \(r.count) \(r.count == 1 ? "review" : "reviews")")
+                    .font(.headline)
+                    .padding()
+                ForEach(stats.reviews) { review in
+                    ReviewRow(review: review)
+                        .padding(.horizontal)
+                        .padding(.vertical, 10)
+                    Divider().padding(.leading)
+                }
+            }
+        }
+    }
+}
+
+// MARK: The grid
+
+struct PostGrid: View {
+    let posts: [Post]
+    let loaded: Bool
+    let emptyTitle: String
+    let emptyDetail: String
+    let emptyIcon: String
+    var onRemoved: (String) -> Void = { _ in }
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
+
+    var body: some View {
+        if posts.isEmpty {
+            if loaded {
+                ContentUnavailableView(emptyTitle, systemImage: emptyIcon, description: Text(emptyDetail))
+                    .padding(.top, 20)
+            } else {
+                ProgressView().padding(.top, 40)
+            }
+        } else {
+            LazyVGrid(columns: columns, spacing: 2) {
+                ForEach(posts) { p in
+                    NavigationLink {
+                        PostDetail(post: p) { onRemoved(p.id) }
+                    } label: {
+                        PostTile(post: p)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+/// One square in the grid: the first photo or video still, or the text or gig for posts without one.
+struct PostTile: View {
+    let post: Post
+
+    var body: some View {
+        let media = post.mediaItems
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay { face(media) }
+            .clipped()
+            .overlay(alignment: .topTrailing) { badge(media) }
+            .overlay(alignment: .bottomLeading) {
+                if let place = post.place {
+                    Label(place.name, systemImage: "mappin")
+                        .font(.caption2.bold())
+                        .lineLimit(1)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(4)
+                }
+            }
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibility(media))
+    }
+
+    @ViewBuilder private func face(_ media: [PortfolioItem]) -> some View {
+        if let first = media.first {
+            AsyncImage(url: URL(string: first.previewURL)) { img in
+                img.resizable().scaledToFill()
+            } placeholder: {
+                Color.purple.opacity(0.1)
+            }
+        } else if post.isDated {
+            ZStack {
+                LinearGradient(colors: [.purple, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+                VStack(spacing: 4) {
+                    Image(systemName: post.kind.icon).font(.title3)
+                    Text(post.kind.label.uppercased()).font(.caption2.bold())
+                    if let d = post.gigDate {
+                        Text(d.formatted(.dateTime.month(.abbreviated).day())).font(.headline)
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(6)
+            }
+        } else {
+            ZStack {
+                Color.purple.opacity(0.12)
+                Text(post.text.isEmpty ? post.link : post.text)
+                    .font(.caption)
+                    .lineLimit(6)
+                    .multilineTextAlignment(.leading)
+                    .padding(8)
+            }
+        }
+    }
+
+    @ViewBuilder private func badge(_ media: [PortfolioItem]) -> some View {
+        let icon: String? = media.count > 1 ? "square.fill.on.square.fill"
+            : media.first?.kind == .video ? "play.fill"
+            : nil
+        HStack(spacing: 4) {
+            if post.isDated && !media.isEmpty { Image(systemName: post.kind.icon) }
+            if let icon { Image(systemName: icon) }
+        }
+        .font(.caption.bold())
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.5), radius: 2)
+        .padding(6)
+    }
+
+    private func accessibility(_ media: [PortfolioItem]) -> String {
+        var parts: [String] = []
+        if post.isDated { parts.append(post.kind.label) }
+        if media.count > 1 {
+            parts.append("\(media.count) photos and videos")
+        } else if let m = media.first {
+            parts.append(m.kind == .video ? "Video" : "Photo")
+        }
+        if !post.text.isEmpty { parts.append(String(post.text.prefix(80))) }
+        if let place = post.place { parts.append("at \(place.name)") }
+        parts.append("by \(post.authorName)")
+        return parts.joined(separator: ", ")
+    }
+}
+
+// MARK: Pieces for the header and the About tab
+
+/// Follow and Message, under someone else's profile header.
+struct FollowButtons: View {
+    @ObservedObject var stats: ProfileSocial
+    let target: Identity
+    @EnvironmentObject private var social: SocialModel
+    @State private var working = false
+    @State private var error: String?
+
+    private var isFollowing: Bool { social.following.contains(target.uid) }
+
+    var body: some View {
+        HStack {
+            if isFollowing {
+                Button { Task { await toggle() } } label: { Text("Following").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+                    .disabled(working)
+            } else {
+                Button { Task { await toggle() } } label: { Label("Follow", systemImage: "plus").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(working)
+            }
+            MessageButton(stats: stats)
+        }
+        .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func toggle() async {
+        working = true
+        defer { working = false }
+        do {
+            let now = try await social.toggleFollow(target)
+            stats.followers = max(0, stats.followers + (now ? 1 : -1))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// A titled card on the About tab.
+struct AboutSection<Content: View>: View {
+    let title: String
+    let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.subheadline.bold()).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 12) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}

@@ -8,20 +8,21 @@ import UIKit
 extension Market {
     private static func ref(_ path: String) -> StorageReference { Storage.storage().reference().child(path) }
 
-    /// Shrinks the photo to 1600 px and uploads it.
-    static func uploadPortfolioPhoto(_ data: Data, uid: String) async throws -> PortfolioItem {
+    /// Shrinks the photo to 1600 px and uploads it. `folder`: "portfolio", or "posts" for a post.
+    static func uploadPortfolioPhoto(_ data: Data, uid: String, folder: String = Portfolio.folder) async throws -> PortfolioItem {
         var item = PortfolioItem(kind: .photo)
-        item.url = try await uploadJPEG(data, path: Portfolio.path(uid, item), maxSide: 1600)
+        item.url = try await uploadJPEG(data, path: Portfolio.path(uid, item, in: folder), maxSide: 1600)
         return item
     }
 
     /// Checks the length, shrinks the video to 720p, and uploads it with a still for the thumbnail.
-    /// `file` is a temporary copy, deleted afterwards. `onProgress` gets 0...1 while the video uploads.
-    static func uploadPortfolioVideo(_ file: URL, uid: String,
+    /// `file` is a temporary copy, deleted afterwards unless `keepSource` (a post draft keeps it so
+    /// posting can be retried). `onProgress` gets 0...1 while the video uploads.
+    static func uploadPortfolioVideo(_ file: URL, uid: String, folder: String = Portfolio.folder, keepSource: Bool = false,
                                      onProgress: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> PortfolioItem {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("\(Portfolio.newId()).mp4")
         defer {
-            try? FileManager.default.removeItem(at: file)
+            if !keepSource { try? FileManager.default.removeItem(at: file) }
             try? FileManager.default.removeItem(at: out)
         }
         let asset = AVURLAsset(url: file)
@@ -39,7 +40,7 @@ extension Market {
         let still = try await still(of: asset, seconds: seconds)
 
         do {
-            let video = ref(Portfolio.path(uid, item))
+            let video = ref(Portfolio.path(uid, item, in: folder))
             let meta = StorageMetadata()
             meta.contentType = "video/mp4"
             _ = try await video.putFileAsync(from: out, metadata: meta) { progress in
@@ -47,12 +48,25 @@ extension Market {
                 Task { @MainActor in onProgress(f) }
             }
             item.url = try await video.downloadURL().absoluteString
-            item.thumbURL = try await uploadJPEG(still, path: Portfolio.thumbPath(uid, item))
+            item.thumbURL = try await uploadJPEG(still, path: Portfolio.thumbPath(uid, item, in: folder))
             return item
         } catch {
-            await deletePortfolioFiles([item], uid: uid)
+            await deletePortfolioFiles([item], uid: uid, folder: folder)
             throw error
         }
+    }
+
+    /// How long a picked video is, so a too-long one is turned away before posting.
+    static func videoSeconds(_ file: URL) async throws -> Double {
+        try await AVURLAsset(url: file).load(.duration).seconds
+    }
+
+    /// A still from a picked video, for the draft's thumbnail.
+    static func videoStill(_ file: URL) async -> UIImage? {
+        let asset = AVURLAsset(url: file)
+        guard let seconds = try? await asset.load(.duration).seconds,
+              let jpeg = try? await still(of: asset, seconds: seconds) else { return nil }
+        return UIImage(data: jpeg)
     }
 
     /// H.264 at up to 1280×720, which plays everywhere and keeps a minute around 20-40 MB.
@@ -82,10 +96,10 @@ extension Market {
     }
 
     /// Deletes the files behind these items (for items removed from the profile, or never saved).
-    static func deletePortfolioFiles(_ items: [PortfolioItem], uid: String) async {
+    static func deletePortfolioFiles(_ items: [PortfolioItem], uid: String, folder: String = Portfolio.folder) async {
         for item in items {
-            try? await ref(Portfolio.path(uid, item)).delete()
-            if item.kind == .video { try? await ref(Portfolio.thumbPath(uid, item)).delete() }
+            try? await ref(Portfolio.path(uid, item, in: folder)).delete()
+            if item.kind == .video { try? await ref(Portfolio.thumbPath(uid, item, in: folder)).delete() }
         }
     }
 

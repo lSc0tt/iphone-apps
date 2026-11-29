@@ -256,7 +256,7 @@ struct ActivityView: View {
                 ContentUnavailableView {
                     Label("Nothing yet", systemImage: "bell")
                 } description: {
-                    Text("Likes, comments, new followers and reviews show up here. Post a clip or a gig to get things going.")
+                    Text("Likes, comments, tags, new followers and reviews show up here. Post a clip or a gig to get things going.")
                 }
             }
         }
@@ -269,7 +269,7 @@ struct ActivityView: View {
 
     @ViewBuilder private func destination(_ a: Activity) -> some View {
         switch a.kind {
-        case .like, .comment: PostLoader(id: a.postId)
+        case .like, .comment, .tag: PostLoader(id: a.postId)
         case .follow, .review: ProfileScreen(uid: a.from, role: a.fromRole)
         }
     }
@@ -309,6 +309,7 @@ struct ActivityRow: View {
         case .comment: return .blue
         case .follow: return .purple
         case .review: return .orange
+        case .tag: return .green
         }
     }
 }

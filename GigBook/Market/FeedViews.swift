@@ -2,6 +2,7 @@ import FirebaseFirestore
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 // MARK: The feed (Home tab)
 
@@ -171,23 +172,23 @@ struct PostCard: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if post.isDated { gigBox }
+            let media = post.mediaItems
+            if !media.isEmpty {
+                PostMediaView(items: media, height: style == .compact ? 140 : 340)
+            }
             if !post.text.isEmpty {
                 Text(post.text)
                     .lineLimit(style == .compact ? 3 : nil)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let u = URL(string: post.photoURL), !post.photoURL.isEmpty {
-                AsyncImage(url: u) { img in
-                    img.resizable().scaledToFill()
-                } placeholder: {
-                    Color.purple.opacity(0.08)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: style == .compact ? 140 : 280)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+            if !post.tagList.isEmpty {
+                TagLine(tags: post.tagList, linked: style != .compact)
             }
             if let link = Links.url(post.link), style != .compact {
                 LinkCard(url: link)
+            }
+            if style == .detail, let place = post.place {
+                PlaceMapCard(place: place)
             }
             if style == .compact {
                 Label("\(post.likeCount)   \(post.commentCount) comments", systemImage: "heart")
@@ -243,23 +244,34 @@ struct PostCard: View {
     }
 
     @ViewBuilder private var header: some View {
-        let label = HStack(spacing: 10) {
-            Avatar(url: post.authorPhotoURL, name: post.authorName, size: 40)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(post.authorName).font(.subheadline.bold()).foregroundStyle(.primary)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
-            }
+        let byline = VStack(alignment: .leading, spacing: 1) {
+            Text(post.authorName).font(.subheadline.bold()).foregroundStyle(.primary)
+            Text(subtitle).font(.caption).foregroundStyle(.secondary)
         }
-        HStack {
+        HStack(spacing: 10) {
             if style == .compact {
-                label
+                Avatar(url: post.authorPhotoURL, name: post.authorName, size: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    byline
+                    if let place = post.place { PlaceLine(place: place, tappable: false) }
+                }
             } else {
                 NavigationLink {
                     ProfileScreen(uid: post.authorId, role: post.authorRole)
                 } label: {
-                    label
+                    Avatar(url: post.authorPhotoURL, name: post.authorName, size: 40)
                 }
                 .buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 1) {
+                    NavigationLink {
+                        ProfileScreen(uid: post.authorId, role: post.authorRole)
+                    } label: {
+                        byline
+                    }
+                    .buttonStyle(.plain)
+                    // Like Instagram, the location sits under the name; tap it for the map.
+                    if let place = post.place { PlaceLine(place: place) }
+                }
             }
             Spacer()
             if style != .compact { menu }
@@ -271,6 +283,18 @@ struct PostCard: View {
             if mine {
                 Button("Delete post", systemImage: "trash", role: .destructive) { confirmDelete = true }
             } else {
+                if let me = session.uid, post.isTagged(me) {
+                    Button("Remove me from this post", systemImage: "person.crop.square.badge.minus") {
+                        Task {
+                            do {
+                                try await Social.untag(post.id, uid: me)
+                                notice = "You're no longer tagged in this post. It won't show on your profile."
+                            } catch {
+                                notice = "Couldn't remove the tag: \(error.localizedDescription)"
+                            }
+                        }
+                    }
+                }
                 Button("Report post", systemImage: "flag") { reporting = true }
                 Button("Block \(post.authorName)", systemImage: "hand.raised", role: .destructive) {
                     Task {
@@ -361,8 +385,11 @@ struct PostCard: View {
     private var shareText: String {
         var s = "\(post.authorName) on Giga"
         if let d = post.gigDate { s += " · \(post.kind.label): \(d.formatted(date: .abbreviated, time: .omitted))" }
+        if let place = post.place { s += "\n📍 \(place.label)" }
         if !post.text.isEmpty { s += "\n\n\(post.text)" }
+        if !post.tagList.isEmpty { s += "\nWith " + post.tagList.map(\.name).joined(separator: ", ") }
         if !post.link.isEmpty { s += "\n\(post.link)" }
+        if let place = post.place, let maps = place.mapsURL { s += "\n\(maps.absoluteString)" }
         return s
     }
 
@@ -458,6 +485,8 @@ struct ProfileScreen: View {
 
 struct PostDetail: View {
     let post: Post
+    /// Called when the post is deleted (or its author blocked), before going back.
+    var onGone: () -> Void = {}
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var social: SocialModel
     @Environment(\.dismiss) private var dismiss
@@ -473,7 +502,10 @@ struct PostDetail: View {
         let shown = comments.filter { !session.blocked.contains($0.from) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                PostCard(post: post, style: .detail) { dismiss() }
+                PostCard(post: post, style: .detail) {
+                    onGone()
+                    dismiss()
+                }
                 Divider()
                 if shown.isEmpty {
                     Text("No comments yet.").foregroundStyle(.secondary).padding()
@@ -595,12 +627,22 @@ struct ComposeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = Post()
     @State private var date = GigsView.nextShowTime()
-    @State private var photoItem: PhotosPickerItem?
-    @State private var photo: Data?
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var media: [DraftMedia] = []
+    @State private var loadingMedia = false
+    @State private var pickingPlace = false
+    /// Places offered with one tap: your own venue, and venues you've tagged.
+    @State private var suggestedPlaces: [PostPlace] = []
     @State private var posting = false
+    @State private var status: String?
+    @State private var progress: Double?
     @State private var error: String?
 
     private var role: Role { session.role ?? .artist }
+
+    private var tags: Binding<[PostTag]> {
+        Binding(get: { draft.tags ?? [] }, set: { draft.tags = $0.isEmpty ? nil : $0 })
+    }
     private var currency: String { Locale.current.currency?.identifier ?? "USD" }
 
     private var prompt: String {
@@ -621,6 +663,14 @@ struct ComposeView: View {
 
     var body: some View {
         Form {
+            if let status {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(status).font(.subheadline)
+                        if let progress { ProgressView(value: progress) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                }
+            }
             Section {
                 Picker("Kind", selection: $draft.kind) {
                     ForEach(PostKind.allowed(for: role), id: \.self) { Text($0.label).tag($0) }
@@ -631,6 +681,10 @@ struct ComposeView: View {
             } footer: {
                 Text(help)
             }
+            if Market.photosEnabled {
+                mediaSection
+            }
+            peopleAndPlaceSection
             if draft.isDated {
                 Section(draft.kind == .opening ? "The gig" : "The date") {
                     if draft.kind == .opening {
@@ -654,27 +708,28 @@ struct ComposeView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                if Market.photosEnabled {
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label(photo == nil ? "Add a photo" : "Change photo", systemImage: "photo")
-                    }
-                    if let photo, let img = UIImage(data: photo) {
-                        Image(uiImage: img).resizable().scaledToFit().frame(maxHeight: 220)
-                    }
-                }
             }
         }
+        .disabled(posting)
         .navigationTitle("New post")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cancel() }.disabled(posting) }
             ToolbarItem(placement: .confirmationAction) {
-                if posting { ProgressView() } else { Button("Post") { Task { await post() } } }
+                if posting { ProgressView() } else { Button("Post") { Task { await post() } }.disabled(loadingMedia) }
             }
         }
-        .onChange(of: photoItem) { _, item in
-            Task { photo = try? await item?.loadTransferable(type: Data.self) }
+        // Swiping the sheet away would lose the picked photos and videos without cleaning up.
+        .interactiveDismissDisabled(posting || !media.isEmpty)
+        .onChange(of: picks) { _, picked in
+            guard !picked.isEmpty else { return }
+            picks = []
+            Task { await add(picked) }
         }
+        .sheet(isPresented: $pickingPlace) {
+            PlacePicker(prompt: "Add a location") { draft.place = PostPlace($0) }
+        }
+        .task { await loadMyPlace() }
         .alert("Almost there", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -682,20 +737,191 @@ struct ComposeView: View {
         }
     }
 
+    private var mediaSection: some View {
+        Section {
+            if !media.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(media) { m in draftThumb(m) }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            if loadingMedia {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Adding…").foregroundStyle(.secondary)
+                }
+            } else if media.count < Post.maxMedia {
+                PhotosPicker(selection: $picks, maxSelectionCount: Post.maxMedia - media.count,
+                             matching: .any(of: [.images, .videos])) {
+                    Label(media.isEmpty ? "Add photos or videos" : "Add more", systemImage: "photo.on.rectangle.angled")
+                }
+            }
+        } footer: {
+            Text("Up to \(Post.maxMedia). Swipe through them on the post. Videos can be up to \(Portfolio.maxVideoSeconds) seconds and are shrunk to 720p.")
+        }
+    }
+
+    private func draftThumb(_ m: DraftMedia) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Group {
+                if let img = m.thumb {
+                    Image(uiImage: img).resizable().scaledToFill()
+                } else {
+                    Color.purple.opacity(0.15)
+                }
+            }
+            .frame(width: 84, height: 84)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(alignment: .bottomLeading) {
+                if m.isVideo {
+                    Label(Portfolio.durationLabel(m.seconds), systemImage: "play.fill")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(.black.opacity(0.6), in: Capsule())
+                        .padding(4)
+                }
+            }
+            Button {
+                m.discard()
+                media.removeAll { $0.id == m.id }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .black.opacity(0.6))
+            }
+            .buttonStyle(.borderless)
+            .padding(2)
+            .accessibilityLabel(m.isVideo ? "Remove video" : "Remove photo")
+        }
+    }
+
+    private var peopleAndPlaceSection: some View {
+        Section {
+            NavigationLink {
+                TagPicker(tags: tags) { v in
+                    if let p = PostPlace(venue: v), !suggestedPlaces.contains(p) { suggestedPlaces.append(p) }
+                }
+            } label: {
+                LabeledContent {
+                    Text(draft.tagList.isEmpty ? "" : draft.tagList.map(\.name).joined(separator: ", ")).lineLimit(1)
+                } label: {
+                    Label("Tag people", systemImage: "person.crop.square")
+                }
+            }
+            if let place = draft.place {
+                HStack {
+                    Label {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(place.name)
+                            if !place.address.isEmpty { Text(place.address).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        }
+                    } icon: {
+                        Image(systemName: "mappin.and.ellipse").foregroundStyle(.purple)
+                    }
+                    Spacer()
+                    Button {
+                        draft.place = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove location")
+                }
+            } else {
+                Button {
+                    pickingPlace = true
+                } label: {
+                    Label("Add location", systemImage: "mappin.and.ellipse")
+                }
+                ForEach(suggestedPlaces, id: \.self) { p in
+                    Button {
+                        draft.place = p
+                    } label: {
+                        Label("At \(p.name)", systemImage: "mappin")
+                    }
+                }
+            }
+        } footer: {
+            Text("Tagged artists and venues are told, and the post shows on their profile under Tagged. You pick the location on Apple Maps; Giga never reads your phone's location.")
+        }
+    }
+
+    /// A venue can put its own address on a post in one tap.
+    private func loadMyPlace() async {
+        guard role == .venue, let uid = session.uid, suggestedPlaces.isEmpty,
+              let v = try? await Market.venue(uid), let p = PostPlace(venue: v) else { return }
+        suggestedPlaces.insert(p, at: 0)
+    }
+
+    /// Loads picked photos and videos into the draft. Videos over a minute are turned away here,
+    /// before anything uploads.
+    private func add(_ picked: [PhotosPickerItem]) async {
+        loadingMedia = true
+        defer { loadingMedia = false }
+        var problems: [String] = []
+        for pick in picked {
+            guard media.count < Post.maxMedia else { break }
+            let isVideo = pick.supportedContentTypes.contains { $0.conforms(to: .movie) }
+            do {
+                if isVideo {
+                    guard let movie = try await pick.loadTransferable(type: PickedMovie.self) else { continue }
+                    let seconds = try await Market.videoSeconds(movie.url)
+                    if let problem = Portfolio.videoProblem(seconds: seconds) {
+                        try? FileManager.default.removeItem(at: movie.url)
+                        problems.append(problem)
+                        continue
+                    }
+                    let still = await Market.videoStill(movie.url)
+                    media.append(DraftMedia(source: .video(movie.url), thumb: still, seconds: Int(seconds.rounded())))
+                } else {
+                    guard let data = try await pick.loadTransferable(type: Data.self) else { continue }
+                    guard let img = UIImage(data: data) else {
+                        problems.append("One of those isn't a photo Giga can read.")
+                        continue
+                    }
+                    let thumb = await img.byPreparingThumbnail(ofSize: CGSize(width: 240, height: 240))
+                    media.append(DraftMedia(source: .photo(data), thumb: thumb ?? img))
+                }
+            } catch {
+                problems.append(error.localizedDescription)
+            }
+        }
+        if !problems.isEmpty { error = problems.joined(separator: "\n\n") }
+    }
+
+    private func cancel() {
+        media.forEach { $0.discard() }
+        dismiss()
+    }
+
     private func post() async {
         guard let uid = session.uid else { return }
         var p = draft
         p.authorRole = role
         p.gigDate = p.isDated ? date : nil
-        let problems = p.problems(hasPhoto: photo != nil)
+        let problems = p.problems(hasPhoto: !media.isEmpty)
         if !problems.isEmpty {
             error = problems.joined(separator: "\n")
             return
         }
         posting = true
-        defer { posting = false }
+        defer {
+            posting = false
+            status = nil
+            progress = nil
+        }
         do {
-            let posted = try await Social.publish(p, photo: photo, uid: uid, role: role)
+            let posted = try await Social.publish(p, media: media, uid: uid, role: role) { line, fraction in
+                status = line
+                progress = fraction
+            }
+            media.forEach { $0.discard() }
+            media = []
             onPosted(posted)
             dismiss()
         } catch {
