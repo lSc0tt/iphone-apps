@@ -207,7 +207,7 @@ final class SocialTests: XCTestCase {
 
         var tags: [PostTag] = []
         XCTAssertTrue(Tagging.toggle(found[0], in: &tags))
-        XCTAssertEqual(tags.map(\.uid), ["V1"])
+        XCTAssertEqual(tags.map(\.uid), ["A2"])
         XCTAssertTrue(Tagging.toggle(found[0], in: &tags))
         XCTAssertEqual(tags, [])
         tags = (0..<Post.maxTags).map { PostTag(uid: "u\($0)", role: .artist, name: "N") }
