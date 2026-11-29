@@ -37,9 +37,45 @@ service cloud.firestore {
         && str(s.details, 500);
     }
 
+    // A download URL for a file in the artist's own portfolio/{uid}/ folder in Cloud Storage.
+    function portfolioURL(u, uid) {
+      return u is string && u.size() <= 500
+        && u.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[a-z0-9.-]+/o/portfolio%2F' + uid
+                     + '%2F[A-Za-z0-9_]+[.](jpg|mp4)[?].*');
+    }
+
+    // PortfolioItem in Market.swift.
+    function validWork(w, uid) {
+      return w.keys().hasOnly(['id', 'kind', 'url', 'thumbURL', 'caption', 'seconds'])
+        && str(w.id, 64) && w.kind in ['photo', 'video']
+        && portfolioURL(w.url, uid)
+        && ((w.kind == 'photo' && w.thumbURL == '') || (w.kind == 'video' && portfolioURL(w.thumbURL, uid)))
+        && str(w.caption, 140)
+        && w.seconds is int && w.seconds >= 0 && w.seconds <= 60;
+    }
+
+    // Up to 12 (Portfolio.maxItems). Rules can't loop, so each slot is checked.
+    function validPortfolio(d, uid) {
+      return !('portfolio' in d) || (d.portfolio is list && d.portfolio.size() <= 12
+        && (d.portfolio.size() < 1 || validWork(d.portfolio[0], uid))
+        && (d.portfolio.size() < 2 || validWork(d.portfolio[1], uid))
+        && (d.portfolio.size() < 3 || validWork(d.portfolio[2], uid))
+        && (d.portfolio.size() < 4 || validWork(d.portfolio[3], uid))
+        && (d.portfolio.size() < 5 || validWork(d.portfolio[4], uid))
+        && (d.portfolio.size() < 6 || validWork(d.portfolio[5], uid))
+        && (d.portfolio.size() < 7 || validWork(d.portfolio[6], uid))
+        && (d.portfolio.size() < 8 || validWork(d.portfolio[7], uid))
+        && (d.portfolio.size() < 9 || validWork(d.portfolio[8], uid))
+        && (d.portfolio.size() < 10 || validWork(d.portfolio[9], uid))
+        && (d.portfolio.size() < 11 || validWork(d.portfolio[10], uid))
+        && (d.portfolio.size() < 12 || validWork(d.portfolio[11], uid)));
+    }
+
     function validArtist(d, uid) {
-      return d.keys().hasOnly(['id', 'name', 'kind', 'bio', 'city', 'genres', 'services', 'photoURL', 'instagram',
-                               'soundcloud', 'spotify', 'youtube', 'website', 'minPrice', 'published', 'updatedAt'])
+      return d.keys().hasOnly(['id', 'name', 'kind', 'bio', 'city', 'genres', 'services', 'photoURL', 'portfolio',
+                               'instagram', 'soundcloud', 'spotify', 'youtube', 'website', 'minPrice', 'published',
+                               'updatedAt'])
+        && validPortfolio(d, uid)
         && d.id == uid
         && str(d.name, 80) && d.name.size() > 0
         && d.kind in ['dj', 'band', 'solo', 'duo', 'mc', 'producer', 'other']
@@ -58,7 +94,9 @@ service cloud.firestore {
     function validVenue(d, uid) {
       return d.keys().hasOnly(['id', 'name', 'kind', 'about', 'address', 'city', 'latitude', 'longitude', 'capacity',
                                'genres', 'stage', 'soundSystem', 'backline', 'hours', 'typicalPay', 'photoURL',
-                               'contactName', 'phone', 'email', 'website', 'instagram', 'published', 'updatedAt'])
+                               'portfolio', 'contactName', 'phone', 'email', 'website', 'instagram', 'published',
+                               'updatedAt'])
+        && validPortfolio(d, uid)
         && d.id == uid
         && str(d.name, 80) && d.name.size() > 0
         && d.kind in ['bar', 'club', 'restaurant', 'brewery', 'theater', 'eventSpace', 'hotel', 'privateEvents', 'other']

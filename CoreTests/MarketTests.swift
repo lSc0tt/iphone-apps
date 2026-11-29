@@ -122,6 +122,77 @@ final class MarketTests: XCTestCase {
         XCTAssertNil(Links.url(""))
     }
 
+    // MARK: Portfolio
+
+    func testOldProfilesWithoutAPortfolioStillDecode() throws {
+        let json = """
+        {"id":"A1","name":"Lo","kind":"dj","bio":"","city":"DC","genres":[],"services":[],"photoURL":"",
+         "instagram":"","soundcloud":"","spotify":"","youtube":"","website":"","minPrice":0,"published":true,
+         "updatedAt":0}
+        """
+        let a = try JSONDecoder().decode(ArtistProfile.self, from: Data(json.utf8))
+        XCTAssertEqual(a.work, [])
+    }
+
+    func testPortfolioIsCappedAndCleaned() {
+        var a = ArtistProfile()
+        a.work = (0..<15).map { i in
+            PortfolioItem(kind: i == 0 ? .video : .photo, url: "https://x/\(i)", thumbURL: "https://t/\(i)",
+                          caption: String(repeating: "c", count: 300), seconds: 999)
+        }
+        a.work.append(PortfolioItem(url: ""))
+        let p = a.prepared(uid: "A1")
+        XCTAssertEqual(p.work.count, Portfolio.maxItems)
+        XCTAssertEqual(p.work[0].seconds, Portfolio.maxVideoSeconds)
+        XCTAssertEqual(p.work[0].thumbURL, "https://t/0")
+        XCTAssertEqual(p.work[1].seconds, 0)
+        XCTAssertEqual(p.work[1].thumbURL, "", "photos don't keep a thumbnail")
+        XCTAssertEqual(p.work[1].caption.count, Portfolio.captionLength)
+
+        var empty = ArtistProfile()
+        empty.work = [PortfolioItem(url: "")]
+        XCTAssertNil(empty.prepared(uid: "A1").portfolio, "an empty portfolio isn't saved at all")
+    }
+
+    func testVenuesKeepAPortfolioToo() {
+        var v = VenueProfile()
+        v.work = [PortfolioItem(kind: .photo, url: "https://x/1", caption: String(repeating: "c", count: 300)), PortfolioItem(url: "")]
+        let p = v.prepared(uid: "V1")
+        XCTAssertEqual(p.work.count, 1)
+        XCTAssertEqual(p.work[0].caption.count, Portfolio.captionLength)
+        XCTAssertNil(VenueProfile().prepared(uid: "V1").portfolio)
+    }
+
+    func testPortfolioIdsAndPathsMatchTheStorageRules() {
+        let photo = PortfolioItem(kind: .photo)
+        let video = PortfolioItem(kind: .video)
+        XCTAssertTrue(photo.id.allSatisfy { $0.isLetter || $0.isNumber })
+        XCTAssertNotEqual(photo.id, video.id)
+        XCTAssertEqual(Portfolio.path("A1", photo), "portfolio/A1/\(photo.id).jpg")
+        XCTAssertEqual(Portfolio.path("A1", video), "portfolio/A1/\(video.id).mp4")
+        XCTAssertEqual(Portfolio.thumbPath("A1", video), "portfolio/A1/\(video.id)_thumb.jpg")
+    }
+
+    func testRemovedItemsAreTheOnesNoLongerKept() {
+        let a = PortfolioItem(), b = PortfolioItem(), c = PortfolioItem()
+        XCTAssertEqual(Portfolio.removed(from: [a, b] + [c, c], kept: [b]), [a, c])
+        XCTAssertEqual(Portfolio.removed(from: [a], kept: [a]), [])
+    }
+
+    func testVideoLengthLimit() {
+        XCTAssertNil(Portfolio.videoProblem(seconds: 59.9))
+        XCTAssertNil(Portfolio.videoProblem(seconds: 60.4))
+        XCTAssertNotNil(Portfolio.videoProblem(seconds: 75))
+        XCTAssertNotNil(Portfolio.videoProblem(seconds: .nan))
+        XCTAssertEqual(Portfolio.durationLabel(42), "0:42")
+        XCTAssertEqual(Portfolio.durationLabel(60), "1:00")
+    }
+
+    func testPreviewIsTheStillForVideos() {
+        XCTAssertEqual(PortfolioItem(kind: .video, url: "v", thumbURL: "t").previewURL, "t")
+        XCTAssertEqual(PortfolioItem(kind: .photo, url: "p").previewURL, "p")
+    }
+
     func testSearchKeyIgnoresCaseAndAccents() {
         XCTAssertEqual("  Café ".searchKey, "cafe")
     }

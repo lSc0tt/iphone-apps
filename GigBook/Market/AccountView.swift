@@ -112,7 +112,7 @@ struct AccountView: View {
                     }
                 }
                 NavigationLink("Your profile, posts and reviews") { ArtistProfileView(artist: artist) }
-                Button("Edit profile, services and prices") { editing = true }
+                Button("Edit profile, work and prices") { editing = true }
             }
             followSection(artist.id)
         } else if let venue {
@@ -126,7 +126,7 @@ struct AccountView: View {
                     }
                 }
                 NavigationLink("Your page, posts and reviews") { VenueProfileView(venue: venue) }
-                Button("Edit venue details") { editing = true }
+                Button("Edit venue details, photos and videos") { editing = true }
             }
             followSection(venue.id)
         } else {

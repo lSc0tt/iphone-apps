@@ -171,6 +171,7 @@ final class Session: ObservableObject {
         }
         if Market.photosEnabled {
             try? await Storage.storage().reference().child(Market.photoPath(uid)).delete()
+            await Market.deleteAllPortfolioFiles(uid: uid)
         }
         // Posts, comments, likes, follows and reviews go too.
         await Social.deleteEverything(of: uid)
@@ -215,9 +216,8 @@ enum Nonce {
 enum Market {
     private static var db: Firestore { Backend.db }
 
-    /// Photo uploads use Cloud Storage, which new Firebase projects only get on the Blaze plan.
-    /// Turn on after upgrading and deploying firebase/storage.rules.
-    static let photosEnabled = false
+    /// Photo and video uploads use Cloud Storage (Blaze plan, firebase/storage.rules deployed).
+    static let photosEnabled = true
 
     static func photoPath(_ uid: String) -> String { "profiles/\(uid)/photo.jpg" }
 
@@ -258,10 +258,10 @@ enum Market {
         try await uploadJPEG(data, path: photoPath(uid))
     }
 
-    /// Shrinks a photo to 1024 px, uploads it as a JPEG to `path`, and returns its download URL.
-    static func uploadJPEG(_ data: Data, path: String) async throws -> String {
+    /// Shrinks a photo to `maxSide` px, uploads it as a JPEG to `path`, and returns its download URL.
+    static func uploadJPEG(_ data: Data, path: String, maxSide: CGFloat = 1024) async throws -> String {
         guard let image = UIImage(data: data) else { throw MarketError(message: "That file isn't a photo Giga can read.") }
-        let scale = min(1, 1024 / max(image.size.width, image.size.height))
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
         guard let jpeg = small.jpegData(compressionQuality: 0.8) else { throw MarketError(message: "Couldn't prepare the photo.") }

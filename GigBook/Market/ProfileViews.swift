@@ -182,6 +182,11 @@ struct ArtistProfileEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var error: String?
+    /// The portfolio as it was saved, and what's been uploaded since this editor opened: the files
+    /// to clean up after saving (removed items) or cancelling (new uploads).
+    @State private var savedWork: [PortfolioItem]?
+    @State private var uploaded: [PortfolioItem] = []
+    @State private var uploading = false
 
     var body: some View {
         Form {
@@ -197,6 +202,9 @@ struct ArtistProfileEditor: View {
             }
             Section("About") {
                 TextEditor(text: $profile.bio).frame(minHeight: 100)
+            }
+            if Market.photosEnabled {
+                PortfolioEditorSection(items: $profile.work, busy: $uploading, uid: uid) { uploaded.append($0) }
             }
             Section {
                 ForEach($profile.services) { $s in
@@ -239,11 +247,14 @@ struct ArtistProfileEditor: View {
         .navigationTitle("Your artist profile")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cancel() } }
             ToolbarItem(placement: .confirmationAction) {
-                if saving { ProgressView() } else { Button("Save") { Task { await save() } } }
+                if saving { ProgressView() } else { Button("Save") { Task { await save() } }.disabled(uploading) }
             }
         }
+        // Swiping the sheet away would skip the clean-up in cancel().
+        .interactiveDismissDisabled(uploading || !uploaded.isEmpty)
+        .onAppear { if savedWork == nil { savedWork = profile.work } }
         .alert("Almost there", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -259,12 +270,22 @@ struct ArtistProfileEditor: View {
         saving = true
         defer { saving = false }
         do {
+            let saved = profile.prepared(uid: uid)
             try await Market.save(profile, uid: uid)
-            onSaved(profile.prepared(uid: uid))
+            let gone = Portfolio.removed(from: (savedWork ?? []) + uploaded, kept: saved.work)
+            Task { await Market.deletePortfolioFiles(gone, uid: uid) }
+            onSaved(saved)
             dismiss()
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// Uploads that were never saved are deleted; the saved portfolio stays as it was.
+    private func cancel() {
+        let unsaved = uploaded, owner = uid
+        if !unsaved.isEmpty { Task { await Market.deletePortfolioFiles(unsaved, uid: owner) } }
+        dismiss()
     }
 }
 
@@ -334,6 +355,12 @@ struct ArtistProfileView: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
+            if !artist.work.isEmpty {
+                Section("Work") {
+                    PortfolioStrip(items: artist.work)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 0))
+                }
+            }
             if !artist.services.isEmpty {
                 Section("Services") {
                     ForEach(artist.services) { s in
@@ -395,6 +422,10 @@ struct VenueProfileEditor: View {
     @State private var saving = false
     @State private var error: String?
     @State private var pickingPlace = false
+    /// As in ArtistProfileEditor: the saved portfolio and this session's uploads, for clean-up.
+    @State private var savedWork: [PortfolioItem]?
+    @State private var uploaded: [PortfolioItem] = []
+    @State private var uploading = false
 
     var body: some View {
         Form {
@@ -422,6 +453,9 @@ struct VenueProfileEditor: View {
             }
             Section("About the room") {
                 TextEditor(text: $profile.about).frame(minHeight: 80)
+            }
+            if Market.photosEnabled {
+                PortfolioEditorSection(items: $profile.work, busy: $uploading, uid: uid, role: .venue) { uploaded.append($0) }
             }
             Section("Stage and gear") {
                 TextField("Stage (size, riser, DJ booth...)", text: $profile.stage, axis: .vertical)
@@ -462,11 +496,13 @@ struct VenueProfileEditor: View {
         .navigationTitle("Your venue")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cancel() } }
             ToolbarItem(placement: .confirmationAction) {
-                if saving { ProgressView() } else { Button("Save") { Task { await save() } } }
+                if saving { ProgressView() } else { Button("Save") { Task { await save() } }.disabled(uploading) }
             }
         }
+        .interactiveDismissDisabled(uploading || !uploaded.isEmpty)
+        .onAppear { if savedWork == nil { savedWork = profile.work } }
         .sheet(isPresented: $pickingPlace) {
             PlacePicker(prompt: "Find your venue") { p in
                 if profile.name.isEmpty { profile.name = p.name }
@@ -491,12 +527,21 @@ struct VenueProfileEditor: View {
         saving = true
         defer { saving = false }
         do {
+            let saved = profile.prepared(uid: uid)
             try await Market.save(profile, uid: uid)
-            onSaved(profile.prepared(uid: uid))
+            let gone = Portfolio.removed(from: (savedWork ?? []) + uploaded, kept: saved.work)
+            Task { await Market.deletePortfolioFiles(gone, uid: uid) }
+            onSaved(saved)
             dismiss()
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    private func cancel() {
+        let unsaved = uploaded, owner = uid
+        if !unsaved.isEmpty { Task { await Market.deletePortfolioFiles(unsaved, uid: owner) } }
+        dismiss()
     }
 }
 
@@ -534,6 +579,12 @@ struct VenueProfileView: View {
                         Label("Ask to play here", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                }
+            }
+            if !venue.work.isEmpty {
+                Section("The room") {
+                    PortfolioStrip(items: venue.work)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 0))
                 }
             }
             if let lat = venue.latitude, let lon = venue.longitude {

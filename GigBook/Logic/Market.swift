@@ -70,6 +70,77 @@ struct Service: Codable, Equatable, Hashable, Identifiable {
     var details: String = ""
 }
 
+/// A photo or short video of an artist's work, shown on their profile. The files are in Cloud
+/// Storage under portfolio/{uid}/ (see `Portfolio.path`); firebase/firestore.rules only accepts
+/// URLs pointing there.
+struct PortfolioItem: Codable, Equatable, Hashable, Identifiable {
+    enum Kind: String, Codable { case photo, video }
+
+    var id: String = Portfolio.newId()
+    var kind: Kind = .photo
+    /// The photo, or the video file.
+    var url: String = ""
+    /// A still from the video, for the thumbnail. Empty for photos.
+    var thumbURL: String = ""
+    var caption: String = ""
+    /// The video's length, for the badge on the thumbnail.
+    var seconds: Int = 0
+
+    /// What to show as the thumbnail.
+    var previewURL: String { kind == .video && !thumbURL.isEmpty ? thumbURL : url }
+}
+
+enum Portfolio {
+    static let maxItems = 12
+    static let maxVideoSeconds = 60
+    /// After shrinking to 720p a minute is usually 20-40 MB. storage.rules allows up to 50 MB.
+    static let maxVideoBytes = 50 * 1024 * 1024
+    static let captionLength = 140
+
+    /// Letters and digits only, as storage.rules requires for file names.
+    static func newId() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
+
+    static func path(_ uid: String, _ item: PortfolioItem) -> String {
+        "portfolio/\(uid)/\(item.id).\(item.kind == .video ? "mp4" : "jpg")"
+    }
+
+    static func thumbPath(_ uid: String, _ item: PortfolioItem) -> String { "portfolio/\(uid)/\(item.id)_thumb.jpg" }
+
+    /// Items in `old` that aren't in `kept`: their files can be deleted once the profile is saved.
+    static func removed(from old: [PortfolioItem], kept: [PortfolioItem]) -> [PortfolioItem] {
+        let ids = Set(kept.map(\.id))
+        var seen = Set<String>()
+        return old.filter { !ids.contains($0.id) && seen.insert($0.id).inserted }
+    }
+
+    /// Clipped to the sizes the database rules allow; nil (not saved at all) when empty.
+    static func prepared(_ work: [PortfolioItem]) -> [PortfolioItem]? {
+        let items = work.filter { !$0.url.isEmpty }.prefix(maxItems).map { w in
+            var w = w
+            w.caption = w.caption.clipped(captionLength)
+            w.seconds = w.kind == .video ? max(0, min(w.seconds, maxVideoSeconds)) : 0
+            if w.kind == .photo { w.thumbURL = "" }
+            return w
+        }
+        return items.isEmpty ? nil : Array(items)
+    }
+
+    /// Why a video can't be added, or nil if it's fine.
+    static func videoProblem(seconds: Double) -> String? {
+        guard seconds.isFinite, seconds > 0 else { return "That video couldn't be read." }
+        if seconds > Double(maxVideoSeconds) + 0.5 {
+            return "Videos can be up to \(maxVideoSeconds) seconds, and that one is \(durationLabel(Int(seconds.rounded()))). Trim it in Photos (Edit) and add it again."
+        }
+        return nil
+    }
+
+    /// 0:42, 1:00
+    static func durationLabel(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        return "\(s / 60):\(String(format: "%02d", s % 60))"
+    }
+}
+
 struct ArtistProfile: Codable, Equatable, Identifiable {
     /// The owner's user ID (also the document ID).
     var id: String = ""
@@ -80,6 +151,8 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
     var genres: [String] = []
     var services: [Service] = []
     var photoURL: String = ""
+    /// Optional so profiles saved before portfolios existed still load. Use `work`.
+    var portfolio: [PortfolioItem]?
     var instagram: String = ""
     var soundcloud: String = ""
     var spotify: String = ""
@@ -90,6 +163,12 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
     /// Shown in venue search only when true.
     var published: Bool = true
     var updatedAt: Date = Date()
+
+    /// Photos and videos of the artist's work, in the order they're shown.
+    var work: [PortfolioItem] {
+        get { portfolio ?? [] }
+        set { portfolio = newValue }
+    }
 
     /// What has to be fixed before saving.
     var problems: [String] {
@@ -123,6 +202,7 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
             a[keyPath: k] = a[keyPath: k].clipped(300)
         }
         a.minPrice = a.services.map(\.price).filter { $0 > 0 }.min() ?? 0
+        a.portfolio = Portfolio.prepared(work)
         return a
     }
 }
@@ -145,6 +225,8 @@ struct VenueProfile: Codable, Equatable, Identifiable {
     /// What the venue usually pays, in their own words ("$200-400 + bar tab").
     var typicalPay: String = ""
     var photoURL: String = ""
+    /// Photos and videos of the room, stage and gear. Optional so older profiles still load. Use `work`.
+    var portfolio: [PortfolioItem]?
     var contactName: String = ""
     var phone: String = ""
     var email: String = ""
@@ -152,6 +234,11 @@ struct VenueProfile: Codable, Equatable, Identifiable {
     var instagram: String = ""
     var published: Bool = true
     var updatedAt: Date = Date()
+
+    var work: [PortfolioItem] {
+        get { portfolio ?? [] }
+        set { portfolio = newValue }
+    }
 
     var problems: [String] {
         var p: [String] = []
@@ -181,6 +268,7 @@ struct VenueProfile: Codable, Equatable, Identifiable {
         v.about = about.clipped(2000)
         v.genres = Array(genres.prefix(8))
         v.capacity = max(0, min(capacity, 1_000_000))
+        v.portfolio = Portfolio.prepared(work)
         return v
     }
 }
