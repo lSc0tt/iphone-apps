@@ -1,4 +1,4 @@
-// Giga's Cloud Functions: push notifications, plus payments (payments.js).
+// Artist Sphere's Cloud Functions: push notifications, plus payments (payments.js).
 //
 // Each push function runs when the app writes a message, a notice in activity/, or a booking
 // change, and sends a push to the other person's phones.
@@ -82,7 +82,7 @@ exports.onActivity = onDocumentCreated("activity/{aid}", async (event) => {
     review: a.stars ? `left you a ${a.stars}-star review` : "left you a review",
   }[a.kind];
   if (!what) return;
-  await push(a.to, a.from, "Giga", `${name} ${what}`, { type: "activity", kind: a.kind, postId: a.postId || "", from: a.from });
+  await push(a.to, a.from, "Artist Sphere", `${name} ${what}`, { type: "activity", kind: a.kind, postId: a.postId || "", from: a.from });
 });
 
 // A new booking request (a venue asking an artist) or pitch (an artist asking a venue).

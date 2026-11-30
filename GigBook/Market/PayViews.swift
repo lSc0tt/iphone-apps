@@ -37,7 +37,7 @@ struct PayView: View {
                          : "Pay a venue you've booked or messaged, by card or Apple Pay. They get the full amount; the card fee is added on top.")
                 }
                 if t.received > 0 || t.sent > 0 {
-                    Section("\(String(year)) through Giga") {
+                    Section("\(String(year)) through Artist Sphere") {
                         LabeledContent("Received", value: PayMath.format(t.received))
                         LabeledContent("Sent", value: PayMath.format(t.sent))
                     }
@@ -71,7 +71,7 @@ struct PayView: View {
             .sheet(item: $paying) { p in
                 NavigationStack { PayForm(person: p) }
             }
-            .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(error ?? "")
@@ -106,7 +106,7 @@ struct PayView: View {
         } footer: {
             switch pay.stage {
             case .none:
-                Text("Payments go through Stripe. You'll give Stripe your name, the last four of your SSN (or your business's EIN) and a bank account, once. Giga never sees them.")
+                Text("Payments go through Stripe. You'll give Stripe your name, the last four of your SSN (or your business's EIN) and a bank account, once. Artist Sphere never sees them.")
             case .unfinished:
                 Text(pay.payout?.detailsSubmitted == true
                      ? "Stripe sometimes needs a day to check. Tap to see if it needs anything else."
@@ -122,13 +122,13 @@ struct PayView: View {
         defer { working = false }
         do {
             let url = try await Pay.setupLink()
-            // Stripe's form opens in a browser sheet and comes back on giga://payouts/...
-            let back = try? await webAuth.authenticate(using: url, callbackURLScheme: "giga")
+            // Stripe's form opens in a browser sheet and comes back on artistsphere://payouts/...
+            let back = try? await webAuth.authenticate(using: url, callbackURLScheme: "artistsphere")
             let account = try await Pay.refreshPayouts()
             if back?.lastPathComponent == "refresh", !account.ready {
                 // The link expired before they finished: open a fresh one.
                 if let again = try? await Pay.setupLink() {
-                    _ = try? await webAuth.authenticate(using: again, callbackURLScheme: "giga")
+                    _ = try? await webAuth.authenticate(using: again, callbackURLScheme: "artistsphere")
                     try await Pay.refreshPayouts()
                 }
             }
@@ -226,7 +226,7 @@ struct PayPersonPicker: View {
         List {
             if people.isEmpty {
                 ContentUnavailableView("Nobody to pay yet", systemImage: "person.2",
-                                       description: Text("You can pay anyone you've had a booking with or messaged on Giga."))
+                                       description: Text("You can pay anyone you've had a booking with or messaged on Artist Sphere."))
             }
             ForEach(people) { p in
                 Button {

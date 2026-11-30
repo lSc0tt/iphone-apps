@@ -15,9 +15,9 @@ enum Backend {
 
     static func configure() {
         guard isConfigured, FirebaseApp.app() == nil else { return }
-        // App Check proves requests come from the real Giga app on a real iPhone (App Attest),
+        // App Check proves requests come from the real Artist Sphere app on a real iPhone (App Attest),
         // so nobody can hit the Firebase project with a script. Must be set before configure().
-        AppCheck.setAppCheckProviderFactory(GigaAppCheckFactory())
+        AppCheck.setAppCheckProviderFactory(ArtistSphereAppCheckFactory())
         FirebaseApp.configure()
     }
 
@@ -26,7 +26,7 @@ enum Backend {
 
 /// App Attest on devices. The simulator can't attest, so it uses the debug provider (its token
 /// is printed in the Xcode console and can be added under App Check → Manage debug tokens).
-final class GigaAppCheckFactory: NSObject, AppCheckProviderFactory {
+final class ArtistSphereAppCheckFactory: NSObject, AppCheckProviderFactory {
     func createProvider(with app: FirebaseApp) -> AppCheckProvider? {
         #if targetEnvironment(simulator)
         return AppCheckDebugProvider(app: app)
@@ -39,7 +39,7 @@ final class GigaAppCheckFactory: NSObject, AppCheckProviderFactory {
 struct MarketError: LocalizedError {
     var message: String
     var errorDescription: String? { message }
-    static let notConfigured = MarketError(message: "Giga's online features aren't set up in this build yet.")
+    static let notConfigured = MarketError(message: "Artist Sphere's online features aren't set up in this build yet.")
 }
 
 /// Who's signed in, and as what.
@@ -100,7 +100,7 @@ final class Session: ObservableObject {
             let snap = try await ref.getDocument()
             if let raw = snap.data()?["role"] as? String, let role = Role(rawValue: raw) {
                 if let chosen = chosenRole, chosen != role {
-                    notice = "This is a \(role.label.lowercased()) account, so Giga opened the \(role.label.lowercased()) side. Use a different Apple ID or email for a separate \(chosen.label.lowercased()) account."
+                    notice = "This is a \(role.label.lowercased()) account, so Artist Sphere opened the \(role.label.lowercased()) side. Use a different Apple ID or email for a separate \(chosen.label.lowercased()) account."
                 }
                 blocked = Set(snap.data()?["blocked"] as? [String] ?? [])
                 chosenRole = role
@@ -260,7 +260,7 @@ enum Market {
 
     /// Shrinks a photo to `maxSide` px, uploads it as a JPEG to `path`, and returns its download URL.
     static func uploadJPEG(_ data: Data, path: String, maxSide: CGFloat = 1024) async throws -> String {
-        guard let image = UIImage(data: data) else { throw MarketError(message: "That file isn't a photo Giga can read.") }
+        guard let image = UIImage(data: data) else { throw MarketError(message: "That file isn't a photo Artist Sphere can read.") }
         let scale = min(1, maxSide / max(image.size.width, image.size.height))
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }

@@ -165,7 +165,7 @@ struct ReportBlockMenu: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Giga", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil } })) {
+        .alert("Artist Sphere", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(done ?? "")
@@ -527,7 +527,7 @@ struct VenueProfileEditor: View {
             } header: {
                 Text("Contact")
             } footer: {
-                Text("Shown to artists on Giga.")
+                Text("Shown to artists on Artist Sphere.")
             }
             Section {
                 Toggle("Show the venue to artists", isOn: $profile.published)

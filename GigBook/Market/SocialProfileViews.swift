@@ -265,7 +265,7 @@ struct PitchForm: View {
             }
             // The venue's details as they are now; the database rules check they match its profile.
             guard let v = try await Market.venue(venue.id) else {
-                error = "\(venue.name) isn't on Giga anymore."
+                error = "\(venue.name) isn't on Artist Sphere anymore."
                 return
             }
             let service = a.services.first { $0.id == serviceID }

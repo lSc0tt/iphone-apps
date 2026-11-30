@@ -92,9 +92,9 @@ enum Pay {
         }
 
         var config = PaymentSheet.Configuration()
-        config.merchantDisplayName = "Giga"
+        config.merchantDisplayName = "Artist Sphere"
         config.apiClient = STPAPIClient(publishableKey: key)
-        config.returnURL = "giga://stripe-redirect"
+        config.returnURL = "artistsphere://stripe-redirect"
         config.allowsDelayedPaymentMethods = false
         if let merchant = applePayMerchantId {
             config.applePay = .init(merchantId: merchant, merchantCountryCode: "US")
@@ -128,7 +128,7 @@ enum Pay {
             }
     }
 
-    /// Links back from Stripe: giga://payouts/done, giga://payouts/refresh, giga://stripe-redirect.
+    /// Links back from Stripe: artistsphere://payouts/done, artistsphere://payouts/refresh, artistsphere://stripe-redirect.
     static func handle(_ url: URL) -> Bool {
         StripeAPI.handleURLCallback(with: url)
     }

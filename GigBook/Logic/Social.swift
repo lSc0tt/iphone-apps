@@ -1,6 +1,6 @@
 import Foundation
 
-// The social side of Giga: posts, comments, follows and reviews. Plain Foundation so the tests can
+// The social side of Artist Sphere: posts, comments, follows and reviews. Plain Foundation so the tests can
 // run it on macOS; the Firebase code is in GigBook/Market/SocialBackend.swift.
 //
 // Firestore layout (firebase/firestore.rules enforces the same limits):

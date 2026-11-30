@@ -532,7 +532,7 @@ service cloud.firestore {
     // functions/payments.js, with the Admin SDK, which skips these rules); the app just reads.
     // payouts/{uid}: whether someone can be paid. Any signed-in user may read it, so the Pay
     // screen can say up front that someone hasn't set up payouts. The Stripe account ID in it
-    // is useless without Giga's secret key.
+    // is useless without Artist Sphere's secret key.
     match /payouts/{uid} {
       allow read: if signedIn();
       allow write: if false;

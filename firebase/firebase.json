@@ -6,11 +6,20 @@
   "storage": {
     "rules": "storage.rules"
   },
-  "hosting": {
-    "public": "site",
-    "cleanUrls": true,
-    "ignore": ["firebase.json", "**/.*"]
-  },
+  "hosting": [
+    {
+      "site": "artistsphere",
+      "public": "site",
+      "cleanUrls": true,
+      "ignore": ["firebase.json", "**/.*"]
+    },
+    {
+      "site": "giga-451c3",
+      "public": "site",
+      "ignore": ["firebase.json", "**/.*"],
+      "redirects": [{ "regex": "^/(?P<path>.*)$", "destination": "https://artistsphere.web.app/:path", "type": 301 }]
+    }
+  ],
   "functions": {
     "source": "functions",
     "runtime": "nodejs22"

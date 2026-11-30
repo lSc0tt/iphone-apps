@@ -174,7 +174,7 @@ struct ProfilePage<Actions: View, About: View>: View {
     @ViewBuilder private var reviews: some View {
         if stats.reviews.isEmpty {
             ContentUnavailableView(stats.loaded ? "No reviews yet" : "Loading…", systemImage: "star",
-                                   description: Text("Reviews come from artists and venues after a gig booked on Giga."))
+                                   description: Text("Reviews come from artists and venues after a gig booked on Artist Sphere."))
                 .padding(.top, 20)
         } else {
             VStack(alignment: .leading, spacing: 0) {
@@ -342,7 +342,7 @@ struct FollowButtons: View {
             }
             MessageButton(stats: stats)
         }
-        .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(error ?? "")

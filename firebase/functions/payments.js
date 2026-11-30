@@ -1,8 +1,8 @@
-// Giga payments: artists and venues pay each other through Stripe Connect.
+// Artist Sphere payments: artists and venues pay each other through Stripe Connect.
 //
 // Each user who wants to get paid has a Stripe Express account (payouts/{uid}). A payment is a
-// Stripe "destination charge": the payer's card is charged on Giga's Stripe account, `amount` goes
-// to the recipient's account, and the rest (`fee`) stays with Giga to cover Stripe's card fee.
+// Stripe "destination charge": the payer's card is charged on Artist Sphere's Stripe account, `amount` goes
+// to the recipient's account, and the rest (`fee`) stays with Artist Sphere to cover Stripe's card fee.
 // Stripe pays the recipient out to their bank on its normal schedule.
 //
 // The Stripe secret key never leaves this server. It's in Secret Manager:
@@ -34,14 +34,14 @@ const STRIPE_PUBLISHABLE_KEY = defineString("STRIPE_PUBLISHABLE_KEY", {
 // Same numbers as PayMath in GigBook/Logic/Payments.swift.
 const CARD_PERMILLE = 29; // 2.9%
 const CARD_FIXED_CENTS = 30;
-const GIGA_PERCENT = 0;
+const PLATFORM_PERCENT = 0;
 const MIN_CENTS = 100;
 const MAX_CENTS = 1000000;
 const NOTE_LENGTH = 200;
 
 function quote(amount) {
-  const giga = Math.floor((amount * GIGA_PERCENT + 50) / 100);
-  const net = amount + giga + CARD_FIXED_CENTS;
+  const platform = Math.floor((amount * PLATFORM_PERCENT + 50) / 100);
+  const net = amount + platform + CARD_FIXED_CENTS;
   const total = Math.floor((net * 1000 + (1000 - CARD_PERMILLE) - 1) / (1000 - CARD_PERMILLE));
   return { amount, fee: total - amount, total };
 }
@@ -156,7 +156,7 @@ module.exports = ({ db, push }) => {
     const uid = requireUser(req);
     await limitBoth(req, uid, "payoutsSetup", 10, 30);
     const user = await userDoc(uid);
-    if (!user) throw new HttpsError("failed-precondition", "Finish setting up your Giga account first.");
+    if (!user) throw new HttpsError("failed-precondition", "Finish setting up your Artist Sphere account first.");
 
     const existing = await db.doc(`payouts/${uid}`).get();
     let accountId = existing.exists ? existing.get("accountId") : "";
@@ -172,12 +172,12 @@ module.exports = ({ db, push }) => {
             // 7929: bands, orchestras and other entertainers. Venues can change it in Stripe's form.
             mcc: user.role === "artist" ? "7929" : undefined,
             name: name || undefined,
-            product_description: user.role === "artist" ? "Live music performances booked on Giga" : "Music venue paying and booking artists on Giga",
+            product_description: user.role === "artist" ? "Live music performances booked on Artist Sphere" : "Music venue paying and booking artists on Artist Sphere",
           },
           metadata: { uid, role: user.role },
         },
         // Two quick taps make one account, not two.
-        { idempotencyKey: `giga-account-${uid}` },
+        { idempotencyKey: `artistsphere-account-${uid}` },
       );
       accountId = acct.id;
       await saveAccount(uid, acct);
@@ -238,7 +238,7 @@ module.exports = ({ db, push }) => {
     await limitBoth(req, uid, "paymentsCreate", 20, 60);
 
     const [me, them] = await Promise.all([userDoc(uid), userDoc(to)]);
-    if (!me || !them) throw new HttpsError("not-found", "That account isn't on Giga anymore.");
+    if (!me || !them) throw new HttpsError("not-found", "That account isn't on Artist Sphere anymore.");
     if ((me.blocked || []).includes(to) || (them.blocked || []).includes(uid)) {
       throw new HttpsError("permission-denied", "You can't pay this account.");
     }
@@ -257,7 +257,7 @@ module.exports = ({ db, push }) => {
     const acct = destination ? await stripe().accounts.retrieve(destination) : null;
     if (acct) await saveAccount(to, acct);
     if (!isReady(acct)) {
-      throw new HttpsError("failed-precondition", "They can't take payments on Giga yet. Ask them to open Pay and set up payouts.");
+      throw new HttpsError("failed-precondition", "They can't take payments on Artist Sphere yet. Ask them to open Pay and set up payouts.");
     }
 
     const [fromName, toName] = await Promise.all([profileName(uid, me.role), profileName(to, them.role)]);
@@ -268,7 +268,7 @@ module.exports = ({ db, push }) => {
       automatic_payment_methods: { enabled: true },
       application_fee_amount: q.fee,
       transfer_data: { destination },
-      description: `Giga: ${fromName || "Giga user"} to ${toName || "Giga user"}${note ? ` (${note.slice(0, 100)})` : ""}`,
+      description: `Artist Sphere: ${fromName || "Artist Sphere user"} to ${toName || "Artist Sphere user"}${note ? ` (${note.slice(0, 100)})` : ""}`,
       metadata: { from: uid, to, bookingId, amount: String(amount) },
     });
 
@@ -363,7 +363,7 @@ module.exports = ({ db, push }) => {
   /** Where Stripe's sign-up form sends people when they finish or the link expires: back into the app. */
   const stripeReturn = onRequest({ cors: false, maxInstances: 3 }, (req, res) => {
     const to = req.query.to === "refresh" ? "refresh" : "done";
-    res.redirect(302, `giga://payouts/${to}`);
+    res.redirect(302, `artistsphere://payouts/${to}`);
   });
 
   return { payoutsSetup, payoutsStatus, payoutsDashboard, paymentsCreate, paymentsConfirm, stripeWebhook, stripeReturn };

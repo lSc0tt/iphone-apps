@@ -1,19 +1,19 @@
-# Giga: App Store Connect listing
+# Artist Sphere: App Store Connect listing
 
-Copy these into App Store Connect → Giga. Character limits are Apple's.
+Copy these into App Store Connect → Artist Sphere. Character limits are Apple's.
 
 ## App information
 
 | Field | Value |
 |---|---|
-| Name (30) | `Giga: Book Gigs & Get Paid` ("Giga" alone is taken; the home-screen name stays Giga). Backup: `Giga for Artists & Venues` |
-| Subtitle (30) | `The network for artists & venues` is 32, too long; use `Where artists and venues meet` |
+| Name (30) | `Artist Sphere` (no App Store app uses it as of Nov 29, 2026). Backup if Apple says it's reserved: `Artist Sphere: Book Gigs` |
+| Subtitle (30) | `Where artists and venues meet` |
 | Bundle ID | `com.loganscott.gigbook` |
 | Primary category | Music |
 | Secondary category | Business |
-| Privacy policy URL | https://giga-451c3.web.app/privacy |
-| Support URL | https://giga-451c3.web.app/support |
-| Marketing URL (optional) | https://giga-451c3.web.app |
+| Privacy policy URL | https://artistsphere.web.app/privacy |
+| Support URL | https://artistsphere.web.app/support |
+| Marketing URL (optional) | https://artistsphere.web.app |
 | Copyright | `2026 Logan Scott` |
 | Price | Free |
 
@@ -23,7 +23,7 @@ The network for DJs, bands and the venues that book them. Post your work, get bo
 
 ## Description
 
-Giga connects artists and venues.
+Artist Sphere connects artists and venues.
 
 FOR ARTISTS
 • A profile that shows your work: photos, videos, genres, services and prices, links and reviews.
@@ -47,7 +47,7 @@ FOR EVERYONE
 • Star reviews after every booked gig.
 • Report and block tools on every profile, post, comment, review and conversation.
 
-Payments are processed by Stripe. Giga never sees your card or bank details.
+Payments are processed by Stripe. Artist Sphere never sees your card or bank details.
 
 ## Keywords (100)
 
@@ -79,7 +79,7 @@ Data collected, all **linked to the user**, used **only for App Functionality**,
 | Identifiers | User ID |
 
 Matches `GigBook/PrivacyInfo.xcprivacy`. Card and bank details go to Stripe and aren't collected by
-Giga. The gig tracker stays on the phone. Locations are picked on Apple Maps, not read from GPS, so
+Artist Sphere. The gig tracker stays on the phone. Locations are picked on Apple Maps, not read from GPS, so
 no Location data.
 
 ## Export compliance
@@ -91,13 +91,13 @@ documentation is needed.
 
 Sign-in required: **Yes**. Use the artist account in the "Sign-in information" fields and paste
 the venue account into Notes. The accounts and password are in
-`C:\Users\Logan Scott\giga-review-accounts.txt` (not in the repo). Refresh them any time with
+`C:\Users\Logan Scott\artistsphere-review-accounts.txt` (not in the repo). Refresh them any time with
 `tools/make-demo-accounts.mjs`.
 
 Notes (paste, then fill in the venue login):
 
 ```
-Giga connects musicians/DJs ("artists") with bars and clubs ("venues"). Each side has its own account.
+Artist Sphere connects musicians/DJs ("artists") with bars and clubs ("venues"). Each side has its own account.
 
 Demo artist: in the sign-in fields above (choose "An artist", then sign in with email).
 Demo venue: <venue email> / same password (choose "A venue", then sign in with email).
@@ -109,7 +109,7 @@ Things to try:
 
 Payments (Pay tab): artists and venues pay each other for real-world performance services (gigs),
 processed by Stripe Connect, under guideline 3.1.3(e). No digital content or app features are sold,
-so In-App Purchase doesn't apply. Giga never sees card or bank details.
+so In-App Purchase doesn't apply. Artist Sphere never sees card or bank details.
 
 The app doesn't read the phone's location; places are picked on Apple Maps.
 ```

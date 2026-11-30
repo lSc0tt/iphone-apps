@@ -26,7 +26,7 @@ struct GigBookApp: App {
                 .environmentObject(connect)
                 .environmentObject(pay)
                 .tint(.purple)
-                // Card checks (3D Secure) and bank redirects come back on giga://.
+                // Card checks (3D Secure) and bank redirects come back on artistsphere://.
                 .onOpenURL { _ = Pay.handle($0) }
         }
         .modelContainer(for: Gig.self)
@@ -65,7 +65,7 @@ struct RootView: View {
                 pay.stop()
             }
         }
-        .alert("Giga", isPresented: Binding(get: { session.notice != nil }, set: { if !$0 { session.notice = nil } })) {
+        .alert("Artist Sphere", isPresented: Binding(get: { session.notice != nil }, set: { if !$0 { session.notice = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(session.notice ?? "")
@@ -99,7 +99,7 @@ struct ArtistTabs: View {
         .onChange(of: pay.payments, initial: true) { _, list in markPaidGigs(list) }
     }
 
-    /// A booked gig paid in full through Giga is marked paid in the tracker.
+    /// A booked gig paid in full through Artist Sphere is marked paid in the tracker.
     private func markPaidGigs(_ list: [Payment]) {
         guard let me = session.uid else { return }
         let booked = Set(list.filter { $0.to == me && $0.status == .succeeded && !$0.bookingId.isEmpty }.map(\.bookingId))
@@ -109,13 +109,13 @@ struct ArtistTabs: View {
             let received = PaymentList.paidCents(list, booking: id, to: me)
             if received >= PayMath.cents(g.pay) {
                 g.paid = true
-                if g.paymentMethod.trimmed.isEmpty { g.paymentMethod = "Giga" }
+                if g.paymentMethod.trimmed.isEmpty { g.paymentMethod = "Artist Sphere" }
                 Reminders.update(g)
             }
         }
     }
 
-    /// Accepted bookings become gigs in the artist's Giga; cancelled ones are marked cancelled.
+    /// Accepted bookings become gigs in the artist's gig tracker; cancelled ones are marked cancelled.
     private func syncGigs(_ list: [Booking]) {
         guard let me = session.uid else { return }
         for b in list where b.artistId == me && (b.status == .accepted || b.status == .cancelled) {
@@ -159,7 +159,7 @@ enum Pro {
     /// Everything is free for now. Set to true to bring back the 10-gig limit and paid CSV export
     /// (the product is com.loganscott.gigbook.pro in App Store Connect).
     static let enabled = false
-    static let appName = "Giga"
+    static let appName = "Artist Sphere"
     static let freeGigs = 10
     static let features = [
         "Unlimited gigs (free keeps \(freeGigs))",

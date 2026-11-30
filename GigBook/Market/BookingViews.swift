@@ -374,7 +374,7 @@ struct BookingDetail: View {
                     Text("Payment")
                 } footer: {
                     Text(session.role == .venue
-                         ? "Pay the artist through Giga by card or Apple Pay. They get the full amount, and the gig is marked paid in their tracker."
+                         ? "Pay the artist through Artist Sphere by card or Apple Pay. They get the full amount, and the gig is marked paid in their tracker."
                          : "Venues usually pay you, but you can pay them too (a room fee or a deposit back).")
                 }
             }
@@ -476,7 +476,7 @@ struct BookingDetail: View {
                 Text(booking.status == .accepted ? "Cancel a confirmed gig? Let them know why in a message." : "Withdraw your offer?")
             }
         }
-        .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(error ?? "")

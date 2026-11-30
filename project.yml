@@ -22,11 +22,11 @@ settings:
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
 packages:
-  # Giga's marketplace (accounts, profiles, bookings). Only the GigBook target links it.
+  # Artist Sphere's marketplace (accounts, profiles, bookings). Only the GigBook target links it.
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk
     from: 12.0.0
-  # Giga's payments: Stripe's payment sheet (cards, Apple Pay). Only GigBook links it.
+  # Artist Sphere's payments: Stripe's payment sheet (cards, Apple Pay). Only GigBook links it.
   Stripe:
     url: https://github.com/stripe/stripe-ios-spm
     from: 26.0.0
@@ -112,13 +112,13 @@ targets:
     info:
       path: GigBook/Info.plist
       properties:
-        CFBundleDisplayName: Giga
+        CFBundleDisplayName: Artist Sphere
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
-        # giga:// brings people back from Stripe's payout sign-up and from bank/card checks.
+        # artistsphere:// brings people back from Stripe's payout sign-up and from bank/card checks.
         CFBundleURLTypes:
           - CFBundleURLName: com.loganscott.gigbook
-            CFBundleURLSchemes: [giga]
+            CFBundleURLSchemes: [artistsphere]
         # The Artist Sphere logo on black while the app opens (tools/artistsphere-logo.mjs).
         UILaunchScreen:
           UIImageName: Logo

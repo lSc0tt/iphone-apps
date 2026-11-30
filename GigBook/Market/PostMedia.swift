@@ -289,7 +289,7 @@ struct TagPicker: View {
                 ProgressView()
             } else if found.isEmpty && tags.isEmpty {
                 ContentUnavailableView(text.isEmpty ? "Nobody to tag yet" : "No one called \"\(text)\"", systemImage: "person.crop.square",
-                                       description: Text(error ?? "Only artists and venues on Giga can be tagged."))
+                                       description: Text(error ?? "Only artists and venues on Artist Sphere can be tagged."))
             }
         }
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search artists and venues")

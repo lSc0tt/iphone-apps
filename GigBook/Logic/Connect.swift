@@ -8,7 +8,7 @@ import Foundation
 //   chats/{id}/messages/{id}      Message   (same shape as booking messages)
 //   activity/{id}                 Activity  read by `to`; written by `from` right after the like etc.
 
-/// A one-to-one conversation between any two people on Giga.
+/// A one-to-one conversation between any two people on Artist Sphere.
 struct Chat: Codable, Equatable, Identifiable {
     var id: String = ""
     /// The two user IDs, sorted.

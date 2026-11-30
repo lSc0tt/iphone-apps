@@ -53,7 +53,7 @@ struct GigsView: View {
                     }
                 }
             }
-            .navigationTitle("Giga")
+            .navigationTitle("Artist Sphere")
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 if let g = gigs.first(where: { $0.persistentModelID == id }) { GigEditor(gig: g, isNew: false) }
             }

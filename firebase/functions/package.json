@@ -1,7 +1,7 @@
 {
-  "name": "giga-functions",
+  "name": "artistsphere-functions",
   "private": true,
-  "description": "Giga push notifications and payments",
+  "description": "Artist Sphere push notifications and payments",
   "main": "index.js",
   "engines": {
     "node": "22"

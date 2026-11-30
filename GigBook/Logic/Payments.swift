@@ -17,8 +17,8 @@ enum PayMath {
     /// Stripe's US card rate: 2.9% + 30¢.
     static let cardPermille = 29
     static let cardFixedCents = 30
-    /// Giga's own cut, in percent. 0 for now.
-    static let gigaPercent = 0
+    /// Artist Sphere's own cut, in percent. 0 for now.
+    static let platformPercent = 0
 
     static let minCents = 100            // $1
     static let maxCents = 1_000_000      // $10,000
@@ -26,16 +26,16 @@ enum PayMath {
     struct Quote: Equatable {
         /// What the recipient gets.
         var amount: Int
-        /// Card processing plus Giga's cut.
+        /// Card processing plus Artist Sphere's cut.
         var fee: Int
         /// What the payer is charged.
         var total: Int
     }
 
-    /// The total is the smallest charge that still leaves `amount` (plus Giga's cut) after Stripe's fee.
+    /// The total is the smallest charge that still leaves `amount` (plus Artist Sphere's cut) after Stripe's fee.
     static func quote(_ amount: Int) -> Quote {
-        let giga = (amount * gigaPercent + 50) / 100
-        let net = amount + giga + cardFixedCents
+        let platform = (amount * platformPercent + 50) / 100
+        let net = amount + platform + cardFixedCents
         // ceil(net / (1 - 0.029)) in whole cents.
         let total = (net * 1000 + (1000 - cardPermille) - 1) / (1000 - cardPermille)
         return Quote(amount: amount, fee: total - amount, total: total)
@@ -121,7 +121,7 @@ enum PaymentList {
         .sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// Cents received through Giga for one booking.
+    /// Cents received through Artist Sphere for one booking.
     static func paidCents(_ list: [Payment], booking: String, to me: String) -> Int {
         guard !booking.isEmpty else { return 0 }
         return list.filter { $0.bookingId == booking && $0.to == me && $0.status == .succeeded }.reduce(0) { $0 + $1.amount }

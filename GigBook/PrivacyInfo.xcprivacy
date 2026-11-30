@@ -72,7 +72,7 @@
 			</array>
 		</dict>
 		<!-- Payments: who paid whom, how much and when (payments/ in Firestore). Card numbers go
-		     straight to Stripe, whose SDK ships its own privacy manifest; Giga never sees them. -->
+		     straight to Stripe, whose SDK ships its own privacy manifest; Artist Sphere never sees them. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypePurchaseHistory</string>

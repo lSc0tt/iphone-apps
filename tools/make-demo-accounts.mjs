@@ -1,11 +1,11 @@
-// Makes (or refreshes) the two App Review demo accounts for Giga: one artist, one venue, each with
+// Makes (or refreshes) the two App Review demo accounts for Artist Sphere: one artist, one venue, each with
 // a filled-in, published profile, so the reviewer can try search, a booking request and messages.
 // It signs up through Firebase Auth and writes the profiles as that user, so firebase/firestore.rules
 // check them exactly as they check the app. Nothing secret is stored here: pass the passwords in.
 //
 // Usage (PowerShell):
 //   $env:DEMO_PASSWORD = '<a long random password>'; node tools/make-demo-accounts.mjs
-// Emails default to Gmail "+" aliases of DEMO_EMAIL_BASE (user@gmail.com -> user+giga-artist@gmail.com).
+// Emails default to Gmail "+" aliases of DEMO_EMAIL_BASE (user@gmail.com -> user+artistsphere-artist@gmail.com).
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -68,7 +68,7 @@ async function makeDemo(role, email, profile) {
   console.log(`${role}: ${email} (uid ${uid})`)
 }
 
-await makeDemo('artist', alias('giga-artist'), {
+await makeDemo('artist', alias('artistsphere-artist'), {
   name: 'Neon Avenue (Demo)', kind: 'dj',
   bio: 'Demo account for App Review. Open-format DJ playing house, disco and Top 40 for bars, clubs and private events.',
   city: 'Miami', genres: ['House', 'Disco', 'Open format', 'Top 40'],
@@ -79,13 +79,13 @@ await makeDemo('artist', alias('giga-artist'), {
   photoURL: '', instagram: '', soundcloud: '', spotify: '', youtube: '', website: '',
   minPrice: 300, published: true,
 })
-await makeDemo('venue', alias('giga-venue'), {
+await makeDemo('venue', alias('artistsphere-venue'), {
   name: 'The Lantern Room (Demo)', kind: 'bar',
   about: 'Demo account for App Review. A cocktail bar with live DJs Thursday to Saturday.',
   address: '100 Biscayne Blvd, Miami, FL 33132', city: 'Miami', latitude: 25.7743, longitude: -80.1863,
   capacity: 150, genres: ['House', 'Disco', 'R&B'],
   stage: 'DJ booth by the bar', soundSystem: 'Two QSC K12.2 tops and a KS118 sub', backline: 'Pioneer DJM-900 mixer, two CDJ-3000s',
   hours: 'Thu-Sat 8 pm - 2 am', typicalPay: '$250-400 per night', photoURL: '',
-  contactName: 'Demo Booker', phone: '', email: alias('giga-venue'), website: '', instagram: '', published: true,
+  contactName: 'Demo Booker', phone: '', email: alias('artistsphere-venue'), website: '', instagram: '', published: true,
 })
 console.log('Done. Both profiles are published and can find each other in Discover.')

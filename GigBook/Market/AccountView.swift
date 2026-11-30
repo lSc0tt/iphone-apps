@@ -55,7 +55,7 @@ struct AccountView: View {
                     }
                 }
             }
-            .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(error ?? "")
@@ -143,7 +143,7 @@ struct AccountSettingsView: View {
         .sheet(isPresented: $appleDelete) {
             VStack(spacing: 20) {
                 Text("Confirm with Apple").font(.title2.bold())
-                Text("Sign in once more to delete your Giga account.").foregroundStyle(.secondary)
+                Text("Sign in once more to delete your Artist Sphere account.").foregroundStyle(.secondary)
                 SignInWithAppleButton(.continue) { req in
                     nonce = Nonce.random()
                     req.nonce = Nonce.sha256(nonce)
@@ -160,7 +160,7 @@ struct AccountSettingsView: View {
             .padding()
             .presentationDetents([.medium])
         }
-        .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(error ?? "")
@@ -188,7 +188,7 @@ struct BlockedView: View {
             }
             ForEach(session.blocked.sorted(), id: \.self) { id in
                 HStack {
-                    Text(names[id] ?? "Giga user")
+                    Text(names[id] ?? "Artist Sphere user")
                     Spacer()
                     Button("Unblock") { Task { try? await session.unblock(id) } }
                         .buttonStyle(.borderless)

@@ -53,7 +53,7 @@ struct FeedView: View {
                     Task { await load() }
                 }
             }
-            .navigationTitle("Giga")
+            .navigationTitle("Artist Sphere")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     NavigationLink {
@@ -84,7 +84,7 @@ struct FeedView: View {
                     }
                 }
             }
-            .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(error ?? "")
@@ -223,7 +223,7 @@ struct PostCard: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Giga", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+        .alert("Artist Sphere", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(notice ?? "")
@@ -383,7 +383,7 @@ struct PostCard: View {
     }
 
     private var shareText: String {
-        var s = "\(post.authorName) on Giga"
+        var s = "\(post.authorName) on Artist Sphere"
         if let d = post.gigDate { s += " · \(post.kind.label): \(d.formatted(date: .abbreviated, time: .omitted))" }
         if let place = post.place { s += "\n📍 \(place.label)" }
         if !post.text.isEmpty { s += "\n\n\(post.text)" }
@@ -408,7 +408,7 @@ struct PostCard: View {
         defer { opening = false }
         if post.kind == .opening {
             pitchVenue = try? await Market.venue(post.authorId)
-            if pitchVenue == nil { notice = "This venue isn't on Giga anymore." }
+            if pitchVenue == nil { notice = "This venue isn't on Artist Sphere anymore." }
         } else {
             bookArtist = try? await Market.artist(post.authorId)
             if bookArtist == nil { notice = "This artist's profile is hidden right now." }
@@ -543,7 +543,7 @@ struct PostDetail: View {
             listener?.remove()
             listener = nil
         }
-        .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(error ?? "")
@@ -847,7 +847,7 @@ struct ComposeView: View {
                 }
             }
         } footer: {
-            Text("Tagged artists and venues are told, and the post shows on their profile under Tagged. You pick the location on Apple Maps; Giga never reads your phone's location.")
+            Text("Tagged artists and venues are told, and the post shows on their profile under Tagged. You pick the location on Apple Maps; Artist Sphere never reads your phone's location.")
         }
     }
 
@@ -881,7 +881,7 @@ struct ComposeView: View {
                 } else {
                     guard let data = try await pick.loadTransferable(type: Data.self) else { continue }
                     guard let img = UIImage(data: data) else {
-                        problems.append("One of those isn't a photo Giga can read.")
+                        problems.append("One of those isn't a photo Artist Sphere can read.")
                         continue
                     }
                     let thumb = await img.byPreparingThumbnail(ofSize: CGSize(width: 240, height: 240))

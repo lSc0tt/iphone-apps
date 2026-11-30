@@ -15,9 +15,9 @@ struct WelcomeView: View {
                     .scaledToFit()
                     .frame(width: 120, height: 120)
                     .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
-                    .accessibilityLabel("Giga logo")
+                    .accessibilityLabel("Artist Sphere logo")
                 VStack(spacing: 8) {
-                    Text("Giga").font(.largeTitle.bold())
+                    Text("Artist Sphere").font(.largeTitle.bold())
                     Text("The network for artists and venues. Post, follow, get booked, and track every gig.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
@@ -143,7 +143,7 @@ struct SignInView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { session.chosenRole = role }
         .sheet(isPresented: $showTerms) { TermsView() }
-        .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(error ?? "")
@@ -175,11 +175,11 @@ struct SignInView: View {
     }
 }
 
-/// Giga's web pages (Firebase Hosting, `firebase/site/`). App Store Connect uses the same URLs.
+/// Artist Sphere's web pages (Firebase Hosting, `firebase/site/`). App Store Connect uses the same URLs.
 enum Legal {
-    static let privacy = URL(string: "https://giga-451c3.web.app/privacy")!
-    static let terms = URL(string: "https://giga-451c3.web.app/terms")!
-    static let support = URL(string: "https://giga-451c3.web.app/support")!
+    static let privacy = URL(string: "https://artistsphere.web.app/privacy")!
+    static let terms = URL(string: "https://artistsphere.web.app/terms")!
+    static let support = URL(string: "https://artistsphere.web.app/support")!
 }
 
 /// The rules App Review expects for apps where people post profiles and message each other.
@@ -190,15 +190,15 @@ struct TermsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Using Giga").font(.title2.bold())
-                    Text("Giga connects artists and venues. By making an account you agree that:")
+                    Text("Using Artist Sphere").font(.title2.bold())
+                    Text("Artist Sphere connects artists and venues. By making an account you agree that:")
                     Label("You'll be honest about who you are, what you offer and what you pay.", systemImage: "checkmark.circle")
                     Label("No hateful, harassing, sexual, violent, illegal or spam content, in profiles, posts, comments, reviews, photos or messages. There's no tolerance for it.", systemImage: "checkmark.circle")
                     Label("Reviews are honest and about a gig that actually happened.", systemImage: "checkmark.circle")
-                    Label("Bookings are agreements between the artist and the venue; Giga isn't a party to them. Payments in the Pay tab are processed by Stripe, and Giga never sees card or bank details.", systemImage: "checkmark.circle")
+                    Label("Bookings are agreements between the artist and the venue; Artist Sphere isn't a party to them. Payments in the Pay tab are processed by Stripe, and Artist Sphere never sees card or bank details.", systemImage: "checkmark.circle")
                     Label("You're at least 18.", systemImage: "checkmark.circle")
                     Label("Anyone can report or block a profile, post, comment, review or conversation. Reports are reviewed within 24 hours, and content or accounts that break these rules are removed.", systemImage: "checkmark.circle")
-                    Label("Your profile, posts, comments, reviews and who you follow are public to other Giga users. Your gig tracker (gigs, money, miles) stays on your iPhone.", systemImage: "checkmark.circle")
+                    Label("Your profile, posts, comments, reviews and who you follow are public to other Artist Sphere users. Your gig tracker (gigs, money, miles) stays on your iPhone.", systemImage: "checkmark.circle")
                     Label("You can delete your account at any time in the Profile tab. Your profile, posts, comments, likes, follows and reviews are deleted with it.", systemImage: "checkmark.circle")
                     Divider()
                     Link("Full terms of use", destination: Legal.terms)
