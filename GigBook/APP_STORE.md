@@ -6,8 +6,8 @@ Copy these into App Store Connect → Giga. Character limits are Apple's.
 
 | Field | Value |
 |---|---|
-| Name (30) | `Giga` (if taken: `Giga: Book Gigs`) |
-| Subtitle (30) | `Book gigs. Get paid. Track it` |
+| Name (30) | `Giga: Book Gigs & Get Paid` ("Giga" alone is taken; the home-screen name stays Giga). Backup: `Giga for Artists & Venues` |
+| Subtitle (30) | `The network for artists & venues` is 32, too long; use `Where artists and venues meet` |
 | Bundle ID | `com.loganscott.gigbook` |
 | Primary category | Music |
 | Secondary category | Business |
