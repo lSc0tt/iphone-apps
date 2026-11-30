@@ -165,10 +165,13 @@ delete and reinstall the app, then tap **Restore purchase**.
   (`Core/Store/PrivacyInfo.xcprivacy`). **Giga** collects, linked to the account and only for
   app functionality: email, name, phone number, photos, other user content (profiles, messages)
   and user ID. See `GigBook/PrivacyInfo.xcprivacy`, and answer the same in App Store Connect.
-- **Giga review notes**: give the reviewer a demo artist login and a demo venue login (email
-  and password), each with a filled-in profile, so they can try search, a request and messages.
-- **Privacy policy URL**: required. A one-paragraph page saying no data is collected is enough
-  (a GitHub Pages page works).
+- **Giga listing**: the name, description, keywords, age rating, privacy answers and review notes
+  are ready to paste from `GigBook/APP_STORE.md`.
+- **Giga review notes**: give the reviewer a demo artist login and a demo venue login, each with
+  a filled-in profile. `tools/make-demo-accounts.mjs` makes or refreshes them (see its header).
+- **Privacy policy URL**: required. Giga's privacy policy, terms and support pages are in
+  `firebase/site/` and live at https://giga-451c3.web.app (`firebase deploy --only hosting`).
+  For LUFS Meter and Noise Log a one-paragraph page saying no data is collected is enough.
 - **Noise Log review notes**: say it keeps the microphone on in the background on purpose, to
   log noise levels overnight; levels only, no audio is recorded. This explains the `audio`
   background mode to the reviewer.
