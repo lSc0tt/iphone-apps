@@ -101,8 +101,8 @@ With destination charges, Giga's Stripe account is also on the hook for refunds 
 recipient can't cover, so watch Stripe → Disputes. Refunds are done from the Stripe dashboard (or
 by the recipient from theirs). The webhook marks the payment refunded in the app.
 
-**Rate limits** are stored in `limits/`. In the Firebase console → Firestore → TTL, add a policy on
-`limits` → `expiresAt` so old counters clean themselves up.
+**Rate limits** are stored in `limits/`. A TTL policy on `limits` → `expiresAt` (in
+`firebase/firestore.indexes.json`, deployed with the indexes) deletes old counters automatically.
 
 **Moderation.** Apple requires report and block for apps where people post profiles and message
 each other, and expects reports to be handled within 24 hours. Reports land in Firestore under
