@@ -38,7 +38,7 @@ jobs:
   build:
     needs: test
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -121,6 +121,15 @@ jobs:
             -archivePath "build/$APP.xcarchive" -exportOptionsPlist ExportOptions.plist -exportPath build/export \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      # Waits for Apple to process the build, then adds it to the internal TestFlight groups so it
+      # shows up in the TestFlight app (tools/testflight-distribute.py).
+      - name: Send to TestFlight testers
+        if: ${{ inputs.upload }}
+        run: |
+          export BUNDLE_ID="com.loganscott.$(echo "$APP" | tr '[:upper:]' '[:lower:]')"
+          export BUILD_NUMBER="${{ github.run_number }}"
+          python3 tools/testflight-distribute.py
 
       - name: Remove the key
         if: always()
