@@ -230,7 +230,16 @@ struct BookingRequestForm: View {
 
 // MARK: Inbox
 
+/// The venues' Requests tab.
 struct BookingsInbox: View {
+    var body: some View {
+        NavigationStack { BookingsList() }
+    }
+}
+
+/// Every booking, grouped by who has to answer. Its own tab for venues; at the top of Gigs for
+/// artists (pushed inside the Gigs tab's navigation stack).
+struct BookingsList: View {
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var model: BookingsModel
 
@@ -241,23 +250,21 @@ struct BookingsInbox: View {
         let open = list.filter { $0.status.isOpen && !$0.waitingOn(me) }
         let booked = list.filter { $0.status == .accepted && $0.date >= Calendar.current.startOfDay(for: Date()) }
         let rest = list.filter { !$0.status.isOpen && !booked.contains($0) }
-        NavigationStack {
-            List {
-                if model.loaded && list.isEmpty {
-                    ContentUnavailableView("No booking requests yet", systemImage: "tray",
-                                           description: Text(session.role == .artist
-                                               ? "Pitch a venue from Discover, answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
-                                               : "Find an artist and tap Request a booking, or post a gig opening and let artists come to you."))
-                }
-                section("Waiting on you", waiting)
-                section("Waiting on them", open)
-                section("Booked", booked)
-                section("Past and closed", rest)
+        List {
+            if model.loaded && list.isEmpty {
+                ContentUnavailableView("No booking requests yet", systemImage: "tray",
+                                       description: Text(session.role == .artist
+                                           ? "Pitch a venue from Discover, answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+                                           : "Find an artist and tap Request a booking, or post a gig opening and let artists come to you."))
             }
-            .navigationTitle("Requests")
-            .navigationDestination(for: String.self) { id in
-                if let b = model.all.first(where: { $0.id == id }) { BookingDetail(booking: b) }
-            }
+            section("Waiting on you", waiting)
+            section("Waiting on them", open)
+            section("Booked", booked)
+            section("Past and closed", rest)
+        }
+        .navigationTitle("Requests")
+        .navigationDestination(for: BookingLink.self) { link in
+            if let b = model.all.first(where: { $0.id == link.id }) { BookingDetail(booking: b) }
         }
     }
 
@@ -265,11 +272,16 @@ struct BookingsInbox: View {
         if !items.isEmpty {
             Section(title) {
                 ForEach(items) { b in
-                    NavigationLink(value: b.id) { BookingRow(booking: b, me: session.uid ?? "") }
+                    NavigationLink(value: BookingLink(id: b.id)) { BookingRow(booking: b, me: session.uid ?? "") }
                 }
             }
         }
     }
+}
+
+/// Its own type, so it can't clash with other String links in the stack it's pushed into.
+struct BookingLink: Hashable {
+    var id: String
 }
 
 struct BookingRow: View {
@@ -311,6 +323,8 @@ struct BookingDetail: View {
     @State private var myReview: Review?
     @State private var reviewChecked = false
     @State private var reviewing = false
+    @State private var paying = false
+    @EnvironmentObject private var pay: PayModel
 
     private var me: String { session.uid ?? "" }
 
@@ -346,6 +360,22 @@ struct BookingDetail: View {
                     if session.role == .artist && actions.contains(.accept) {
                         Text("Accepting adds the gig to your Gigs tab with the venue, pay, contact and times filled in.")
                     }
+                }
+            }
+
+            if booking.status == .accepted {
+                let paid = pay.forBooking(booking.id)
+                Section {
+                    ForEach(paid) { p in
+                        NavigationLink { PaymentDetail(payment: p) } label: { PaymentRow(payment: p, me: me) }
+                    }
+                    Button("Pay \(booking.otherName(of: me))", systemImage: "dollarsign.circle") { paying = true }
+                } header: {
+                    Text("Payment")
+                } footer: {
+                    Text(session.role == .venue
+                         ? "Pay the artist through Giga by card or Apple Pay. They get the full amount, and the gig is marked paid in their tracker."
+                         : "Venues usually pay you, but you can pay them too (a room fee or a deposit back).")
                 }
             }
 
@@ -419,6 +449,18 @@ struct BookingDetail: View {
         }
         .sheet(isPresented: $reviewing) {
             NavigationStack { ReviewForm(booking: booking) { myReview = $0 } }
+        }
+        .sheet(isPresented: $paying) {
+            let other = PayPerson(uid: booking.otherParty(of: me), name: booking.otherName(of: me),
+                                  role: me == booking.venueId ? .artist : .venue)
+            // A venue paying is offered the agreed fee less what it has already sent; an artist starts blank.
+            let sent = pay.forBooking(booking.id).filter { $0.from == me && $0.status == .succeeded }.reduce(0) { $0 + $1.amount }
+            let left = max(0, PayMath.cents(booking.offer) - sent)
+            NavigationStack {
+                PayForm(person: other, amount: me == booking.venueId ? PayMath.dollars(left) : 0, bookingId: booking.id,
+                        note: booking.serviceName.isEmpty ? "Gig on \(booking.date.formatted(date: .abbreviated, time: .omitted))"
+                                                          : "\(booking.serviceName), \(booking.date.formatted(date: .abbreviated, time: .omitted))")
+            }
         }
         .confirmationDialog(confirm?.label ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             titleVisibility: .visible) {

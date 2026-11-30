@@ -528,6 +528,22 @@ service cloud.firestore {
       allow delete: if signedIn() && (resource.data.to == me() || resource.data.from == me());
     }
 
+    // Payments (GigBook/Logic/Payments.swift). Only the Cloud Functions write these (firebase/
+    // functions/payments.js, with the Admin SDK, which skips these rules); the app just reads.
+    // payouts/{uid}: whether someone can be paid. Any signed-in user may read it, so the Pay
+    // screen can say up front that someone hasn't set up payouts. The Stripe account ID in it
+    // is useless without Giga's secret key.
+    match /payouts/{uid} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    // payments/{id}: the payer and the recipient only.
+    match /payments/{pid} {
+      allow read: if signedIn() && me() in resource.data.participants;
+      allow write: if false;
+    }
+    // Rate-limit counters for the Cloud Functions. No app access (nothing matches limits/).
+
     // Reports go to the Firebase console (Firestore → reports); nobody can read them from the app.
     match /reports/{rid} {
       allow create: if signedIn()

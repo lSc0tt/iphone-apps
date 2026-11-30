@@ -1,0 +1,342 @@
+import AuthenticationServices
+import SwiftUI
+
+/// The Pay tab: set up payouts (to get paid), pay someone you've booked or messaged, and every
+/// payment in and out.
+struct PayView: View {
+    @EnvironmentObject private var session: Session
+    @EnvironmentObject private var pay: PayModel
+    @EnvironmentObject private var bookings: BookingsModel
+    @EnvironmentObject private var connect: ConnectModel
+    @Environment(\.webAuthenticationSession) private var webAuth
+    @Environment(\.openURL) private var openURL
+    @State private var paying: PayPerson?
+    @State private var picked: PayPerson?
+    @State private var choosing = false
+    @State private var working = false
+    @State private var error: String?
+
+    private var me: String { session.uid ?? "" }
+
+    var body: some View {
+        let list = pay.visible(blocked: session.blocked)
+        let year = Calendar.current.component(.year, from: Date())
+        let t = PaymentList.totals(pay.payments, me: me, year: year)
+        NavigationStack {
+            List {
+                payoutsSection
+                Section {
+                    Button {
+                        choosing = true
+                    } label: {
+                        Label("Pay someone", systemImage: "paperplane.fill").font(.headline)
+                    }
+                } footer: {
+                    Text(session.role == .venue
+                         ? "Pay an artist you've booked or messaged, by card or Apple Pay. They get the full amount; the card fee is added on top."
+                         : "Pay a venue you've booked or messaged, by card or Apple Pay. They get the full amount; the card fee is added on top.")
+                }
+                if t.received > 0 || t.sent > 0 {
+                    Section("\(String(year)) through Giga") {
+                        LabeledContent("Received", value: PayMath.format(t.received))
+                        LabeledContent("Sent", value: PayMath.format(t.sent))
+                    }
+                }
+                Section("Payments") {
+                    if pay.loaded && list.isEmpty {
+                        Text("No payments yet.").foregroundStyle(.secondary)
+                    }
+                    ForEach(list) { p in
+                        NavigationLink { PaymentDetail(payment: p) } label: { PaymentRow(payment: p, me: me) }
+                    }
+                }
+            }
+            .navigationTitle("Pay")
+            .refreshable { await refresh() }
+            // Stripe may have finished checking someone's details since the last visit.
+            .task(id: me) { await refresh() }
+            // The form opens once the picker has gone (two sheets can't overlap).
+            .sheet(isPresented: $choosing, onDismiss: {
+                paying = picked
+                picked = nil
+            }) {
+                NavigationStack {
+                    PayPersonPicker(people: PayPeople.from(bookings: bookings.all, chats: connect.chats, me: me,
+                                                           myRole: session.role ?? .artist, blocked: session.blocked)) { p in
+                        picked = p
+                        choosing = false
+                    }
+                }
+            }
+            .sheet(item: $paying) { p in
+                NavigationStack { PayForm(person: p) }
+            }
+            .alert("Giga", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(error ?? "")
+            }
+        }
+    }
+
+    @ViewBuilder private var payoutsSection: some View {
+        Section {
+            switch pay.stage {
+            case .none:
+                Button { Task { await setUp() } } label: {
+                    Label("Set up payouts", systemImage: "building.columns")
+                }
+                .disabled(working)
+            case .unfinished:
+                Button { Task { await setUp() } } label: {
+                    Label(pay.payout?.detailsSubmitted == true ? "Stripe is checking your details" : "Finish setting up payouts",
+                          systemImage: "exclamationmark.circle")
+                }
+                .disabled(working)
+            case .ready:
+                Label("You can get paid", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                Button { Task { await openDashboard() } } label: {
+                    Label("Balance, payouts and bank", systemImage: "arrow.up.right.square")
+                }
+                .disabled(working)
+            }
+            if working { ProgressView().frame(maxWidth: .infinity) }
+        } header: {
+            Text("Getting paid")
+        } footer: {
+            switch pay.stage {
+            case .none:
+                Text("Payments go through Stripe. You'll give Stripe your name, the last four of your SSN (or your business's EIN) and a bank account, once. Giga never sees them.")
+            case .unfinished:
+                Text(pay.payout?.detailsSubmitted == true
+                     ? "Stripe sometimes needs a day to check. Tap to see if it needs anything else."
+                     : "Stripe still needs a few details before people can pay you.")
+            case .ready:
+                Text("Money people send you lands in your bank, usually within 2 business days.")
+            }
+        }
+    }
+
+    private func setUp() async {
+        working = true
+        defer { working = false }
+        do {
+            let url = try await Pay.setupLink()
+            // Stripe's form opens in a browser sheet and comes back on giga://payouts/...
+            let back = try? await webAuth.authenticate(using: url, callbackURLScheme: "giga")
+            let account = try await Pay.refreshPayouts()
+            if back?.lastPathComponent == "refresh", !account.ready {
+                // The link expired before they finished: open a fresh one.
+                if let again = try? await Pay.setupLink() {
+                    _ = try? await webAuth.authenticate(using: again, callbackURLScheme: "giga")
+                    try await Pay.refreshPayouts()
+                }
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func openDashboard() async {
+        working = true
+        defer { working = false }
+        do { openURL(try await Pay.dashboardLink()) } catch { self.error = error.localizedDescription }
+    }
+
+    private func refresh() async {
+        _ = try? await Pay.refreshPayouts()
+    }
+}
+
+struct PaymentRow: View {
+    let payment: Payment
+    let me: String
+
+    var body: some View {
+        let sent = payment.sent(by: me)
+        HStack {
+            Image(systemName: sent ? "arrow.up.right.circle.fill" : "arrow.down.left.circle.fill")
+                .font(.title2)
+                .foregroundStyle(sent ? Color.purple : Color.green)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(sent ? "To \(payment.otherName(of: me))" : "From \(payment.otherName(of: me))").font(.headline)
+                Text(payment.note.isEmpty ? payment.createdAt.formatted(date: .abbreviated, time: .shortened) : payment.note)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text((sent ? "−" : "+") + PayMath.format(payment.amount)).monospacedDigit()
+                if payment.status != .succeeded {
+                    Text(payment.status.label).font(.caption2.bold()).foregroundStyle(payment.status == .pending ? Color.secondary : Color.orange)
+                }
+            }
+        }
+    }
+}
+
+struct PaymentDetail: View {
+    let payment: Payment
+    @EnvironmentObject private var session: Session
+
+    var body: some View {
+        let me = session.uid ?? ""
+        let sent = payment.sent(by: me)
+        List {
+            Section {
+                LabeledContent(sent ? "To" : "From", value: payment.otherName(of: me))
+                LabeledContent("Amount", value: PayMath.format(payment.amount))
+                if sent {
+                    LabeledContent("Card fee", value: PayMath.format(payment.fee))
+                    LabeledContent("You were charged", value: PayMath.format(payment.total))
+                }
+                LabeledContent("Status", value: payment.status.label)
+                LabeledContent("Date", value: payment.createdAt.formatted(date: .abbreviated, time: .shortened))
+                if !payment.note.isEmpty { LabeledContent("Note", value: payment.note) }
+            }
+            Section {
+                Text(help(sent: sent)).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle(sent ? "Sent" : "Received")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func help(sent: Bool) -> String {
+        switch payment.status {
+        case .pending: return "This payment wasn't finished, so no money moved."
+        case .failed: return "The card was declined, so no money moved. Try again with another card."
+        case .refunded: return "This payment was refunded."
+        case .disputed: return "The card holder disputed this payment with their bank. Stripe emails the recipient about what happens next."
+        case .canceled: return "Canceled. No money moved."
+        case .succeeded:
+            return sent
+                ? "Paid. To ask for a refund, message \(payment.otherName(of: session.uid ?? "")); they can refund it from their Stripe dashboard."
+                : "Paid. It goes to your bank on Stripe's payout schedule (Pay → Balance, payouts and bank)."
+        }
+    }
+}
+
+/// Who to pay: the people you've booked or messaged.
+struct PayPersonPicker: View {
+    let people: [PayPerson]
+    let pick: (PayPerson) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            if people.isEmpty {
+                ContentUnavailableView("Nobody to pay yet", systemImage: "person.2",
+                                       description: Text("You can pay anyone you've had a booking with or messaged on Giga."))
+            }
+            ForEach(people) { p in
+                Button {
+                    pick(p)
+                } label: {
+                    HStack(spacing: 12) {
+                        Avatar(url: p.photoURL, name: p.name, size: 40)
+                        VStack(alignment: .leading) {
+                            Text(p.name).font(.headline).foregroundStyle(.primary)
+                            Text(p.role.label).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Pay who?")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+    }
+}
+
+/// How much, and a note; then Stripe's payment sheet.
+struct PayForm: View {
+    let person: PayPerson
+    var bookingId: String = ""
+    @Environment(\.dismiss) private var dismiss
+    @State private var dollars: Double
+    @State private var note: String
+    @State private var payable: Bool?
+    @State private var working = false
+    @State private var done = false
+    @State private var error: String?
+
+    init(person: PayPerson, amount: Double = 0, bookingId: String = "", note: String = "") {
+        self.person = person
+        self.bookingId = bookingId
+        _dollars = State(initialValue: amount)
+        _note = State(initialValue: note)
+    }
+
+    var body: some View {
+        let cents = PayMath.cents(dollars)
+        let q = PayMath.quote(cents)
+        let problem = cents > 0 ? PayMath.problem(cents) : nil
+        Form {
+            Section {
+                LabeledContent("Amount") {
+                    TextField("0", value: $dollars, format: .currency(code: "USD"))
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                }
+                TextField("What's it for? (optional)", text: $note)
+                    .onChange(of: note) { _, v in if v.count > Payment.noteLength { note = String(v.prefix(Payment.noteLength)) } }
+            } header: {
+                Text("Pay \(person.name)")
+            } footer: {
+                if let problem { Text(problem).foregroundStyle(.red) }
+            }
+            if cents >= PayMath.minCents && problem == nil {
+                Section {
+                    LabeledContent("\(person.name) gets", value: PayMath.format(q.amount))
+                    LabeledContent("Card fee", value: PayMath.format(q.fee))
+                    LabeledContent("You pay", value: PayMath.format(q.total)).bold()
+                } footer: {
+                    Text("The card fee is what Stripe charges to process the card.")
+                }
+            }
+            if payable == false {
+                Section {
+                    Label("\(person.name) hasn't set up payouts yet. Ask them to open the Pay tab and tap Set up payouts.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                }
+            }
+            Section {
+                Button {
+                    Task { await send(cents) }
+                } label: {
+                    HStack {
+                        Spacer()
+                        if working { ProgressView() } else { Text(cents > 0 ? "Pay \(PayMath.format(q.total))" : "Pay").bold() }
+                        Spacer()
+                    }
+                }
+                .disabled(working || payable == false || cents < PayMath.minCents || problem != nil)
+            }
+        }
+        .navigationTitle("Pay")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        .task { payable = await Pay.canBePaid(person.uid) }
+        .alert("Paid", isPresented: $done) {
+            Button("Done") { dismiss() }
+        } message: {
+            Text("\(person.name) got \(PayMath.format(cents)).")
+        }
+        .alert("Couldn't pay", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func send(_ cents: Int) async {
+        working = true
+        defer { working = false }
+        do {
+            done = try await Pay.pay(to: person.uid, cents: cents, note: note, bookingId: bookingId)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

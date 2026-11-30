@@ -26,6 +26,10 @@ packages:
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk
     from: 12.0.0
+  # Giga's payments: Stripe's payment sheet (cards, Apple Pay). Only GigBook links it.
+  Stripe:
+    url: https://github.com/stripe/stripe-ios-spm
+    from: 26.0.0
 
 targetTemplates:
   iPhoneApp:
@@ -94,6 +98,11 @@ targets:
         product: FirebaseStorage
       - package: Firebase
         product: FirebaseAppCheck
+      # Calls the payment Cloud Functions (sends the App Check token with each call).
+      - package: Firebase
+        product: FirebaseFunctions
+      - package: Stripe
+        product: StripePaymentSheet
     entitlements:
       path: GigBook/GigBook.entitlements
       properties:
@@ -106,7 +115,15 @@ targets:
         CFBundleDisplayName: Giga
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
-        UILaunchScreen: {}
+        # giga:// brings people back from Stripe's payout sign-up and from bank/card checks.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.loganscott.gigbook
+            CFBundleURLSchemes: [giga]
+        # The Artist Sphere logo on black while the app opens (tools/artistsphere-logo.mjs).
+        UILaunchScreen:
+          UIImageName: Logo
+          UIColorName: LaunchBackground
+          UIImageRespectsSafeAreaInsets: true
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false

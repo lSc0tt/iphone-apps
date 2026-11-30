@@ -10,6 +10,10 @@ phone: no servers, no API keys, no costs that grow with users.
 | **Noise Log** (`NoiseLog/`) | Logs A-weighted sound levels all night with the screen locked, finds every time noise stayed over your limit, and lets you add notes. | Logging, charts, stats | PDF reports for landlords, HOAs or the city · suggest **$4.99** | `com.loganscott.noiselog.pro` |
 | **Giga** (`GigBook/`, bundle ID `com.loganscott.gigbook`) | A social network for artists and venues, plus a gig tracker. On first launch you pick **artist** or **venue** (separate accounts, Sign in with Apple or email). **Home** is a feed (Following / Everyone / Gigs) of posts with links, likes, comments, up to 10 swipeable photos and videos (a minute each, shrunk to 720p), a **location** picked on Apple Maps (shown under the poster's name, tap for a map; the app never reads the phone's GPS) and **tagged people** (artists or venues; they get a notice and can remove themselves). **Profiles look like Instagram's**: photo with post/follower/following counts, bio, Follow/Message (or Edit profile/New post on your own), the Work strip, then tabs for a **grid of posts**, a **Tagged** grid (other people's posts you're in, with where they were), **Reviews** and **About** (services, links, contact, map). The Profile tab opens straight onto your own profile; account settings are behind the gear; venues post **gig openings** (artists tap *I'm interested*), artists post **open dates** (venues tap *Book*). People follow each other, and after a booked gig each side can leave a **star review** that shows on the other's profile. **Discover**: venues search artists; artists search venues and **pitch** them (*Ask to play here*). Artists list their services and prices and show their **work** (a portfolio of up to 12 photos and videos up to a minute long, shrunk to 720p on the phone, in a full-screen swipe viewer); venues list their room, gear and contact info, with the same kind of photo and video gallery of the room, stage and sound. Either side can start a booking; the other accepts, counters or declines, and they message each other. Accepted bookings land in the artist's gig tracker: gigs with venue (Apple Maps search), hold/confirmed/cancelled, load-in and set times, booker contact (call/text/email), pay, paid/owed and how, expenses, setlist, and driving miles from home. Reminders before load-in and the day after an unpaid gig; a shareable day sheet for bandmates. Yearly totals with the IRS mileage deduction. | Everything, for now | Off (`Pro.enabled = false`). Was: unlimited gigs + CSV export · $9.99 | `com.loganscott.gigbook.pro` |
 
+<img src="branding/artistsphere-logo-1024.png" width="120" alt="Giga (Artist Sphere) logo">
+
+Giga's logo (app icon, launch screen, welcome screen) comes from `node tools/artistsphere-logo.mjs`.
+
 Venue search and driving distance use **Apple Maps (MapKit)**, which is free and needs no API
 key. Google Places would cost money per search and need a Firebase proxy.
 
@@ -17,8 +21,17 @@ Giga is the exception to "runs entirely on the phone": its network (accounts, pr
 comments, likes, follows, reviews, bookings, messages, photos) runs on **Firebase**. The gig tracker
 itself (gigs, money, miles) still stays on the phone.
 
-Giga's tabs: artists get Home · Discover · Requests · Gigs · Profile (Money and the map are at the
-top of Gigs); venues get Home · Discover · Requests · Profile.
+Giga's tabs: artists get Home · Discover · Gigs · Pay · Profile (booking requests, Money and the
+map are at the top of Gigs, because iPhone tab bars fit five); venues get Home · Discover ·
+Requests · Pay · Profile.
+
+**Pay** lets artists and venues pay each other by card (Apple Pay once it's set up), through
+**Stripe Connect**. To get paid, you tap *Set up payouts* once. Stripe's own form collects your
+ID and bank details, and Giga never sees them. Anyone you've booked or messaged can then pay you
+from the Pay tab, or from *Pay* on a booked gig. The payer covers the card fee, so the recipient
+gets the full amount. A booked gig paid in full through Giga is marked paid in the artist's
+tracker. Apple doesn't allow in-app purchase for real-world services like gigs, so Stripe is
+allowed here (App Review guideline 3.1.3(e)).
 
 ## Giga: Firebase setup (one time)
 
@@ -44,6 +57,52 @@ top of Gigs); venues get Home · Discover · Requests · Profile.
    with App Attest, then enforce it for Firestore and Storage. The app side is in
    (`GigaAppCheckFactory` in `GigBook/Market/Backend.swift`). Watch the App Check metrics for a
    few days of TestFlight use before enforcing; enforcing too early locks out older builds.
+
+### Giga: Payments setup (one time)
+
+The Stripe secret key lives only in Firebase Secret Manager. The Cloud Functions in
+`firebase/functions/payments.js` are the only code that talks to Stripe with it. Every function
+requires sign-in and App Check, checks its input and is rate-limited per user and per IP. Payment
+records (`payments/`) and payout status (`payouts/`) are written only by the functions; the rules
+make them read-only to the app.
+
+1. **dashboard.stripe.com**: make an account. Under **Connect → Get started**, choose
+   *Platform/marketplace*, with Express accounts, US. Fill in the platform profile.
+   Start in **test mode**, where test keys and card `4242 4242 4242 4242` move no real money.
+2. **Secrets** (from `firebase/`):
+   `firebase functions:secrets:set STRIPE_SECRET_KEY` (the `sk_test_…` key, `sk_live_…` later).
+3. **Webhook**: Stripe → Developers → Webhooks → **Add endpoint**. Use *Your account* events,
+   not Connect events. The URL is
+   `https://us-central1-giga-451c3.cloudfunctions.net/stripeWebhook`. Add the events
+   `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`,
+   `payment_intent.processing`, `charge.refunded` and `charge.dispute.created`. Copy its signing
+   secret: `firebase functions:secrets:set STRIPE_WEBHOOK_SECRET`.
+4. **Deploy**: `cd firebase/functions && npm install`, then from `firebase/` run
+   `firebase deploy --only functions,firestore`. The first deploy asks for
+   `STRIPE_PUBLISHABLE_KEY` (`pk_test_…`). That key isn't secret; the app gets it from the
+   function, so nothing is built into the app. `npm test` in `functions/` checks the fee math.
+5. **Going live**: swap in the live keys (`secrets:set` again, and edit
+   `functions/.env.giga-451c3`), add the same webhook in live mode with its own secret, and
+   redeploy.
+6. **Apple Pay (optional)**: developer.apple.com → Identifiers → **Merchant IDs** → +
+   (`merchant.com.loganscott.gigbook`). In Stripe → Settings → Payment methods → Apple Pay, add
+   an iOS certificate for that ID. Tick Apple Pay on the app ID. Then add
+   `com.apple.developer.in-app-payments: [merchant.com.loganscott.gigbook]` to GigBook's
+   entitlements in `project.yml`, and set `Pay.applePayMerchantId` in
+   `GigBook/Market/PayBackend.swift`.
+
+**Fees.** The payer is charged the amount plus Stripe's card fee (2.9% + 30¢). Giga takes nothing
+(`gigaPercent = 0`). The fee math is in `PayMath` (`GigBook/Logic/Payments.swift`) and in
+`quote()` (`functions/payments.js`); change both together. Stripe also bills the platform (you)
+for Express accounts: about **$2 a month for each account that gets paid that month, plus
+0.25% + 25¢ per payout**. International and Amex cards cost a little more than 2.9%. That
+difference comes out of Giga's Stripe balance. If it adds up, raise `gigaPercent` to cover it.
+With destination charges, Giga's Stripe account is also on the hook for refunds and chargebacks a
+recipient can't cover, so watch Stripe → Disputes. Refunds are done from the Stripe dashboard (or
+by the recipient from theirs). The webhook marks the payment refunded in the app.
+
+**Rate limits** are stored in `limits/`. In the Firebase console → Firestore → TTL, add a policy on
+`limits` → `expiresAt` so old counters clean themselves up.
 
 **Moderation.** Apple requires report and block for apps where people post profiles and message
 each other, and expects reports to be handled within 24 hours. Reports land in Firestore under

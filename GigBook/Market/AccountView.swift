@@ -113,6 +113,8 @@ struct AccountSettingsView: View {
                 if let email = Auth.auth().currentUser?.email { LabeledContent("Signed in as", value: email) }
                 NavigationLink("Blocked accounts") { BlockedView() }
                 Button("Terms") { showTerms = true }
+                Link("Privacy policy", destination: Legal.privacy)
+                Link("Help and contact", destination: Legal.support)
                 Button("Sign out") { session.signOut() }
             }
             Section {

@@ -18,26 +18,6 @@ const inRoundRect = (x, y, x0, y0, x1, y1, r) => {
 }
 const vertical = (top, bottom) => (x, y) => mix(hex(top), hex(bottom), y / S)
 
-// The eighth note's flag, stamped once as discs along a curve at supersampled resolution.
-let flag
-function flagMask() {
-  if (flag) return flag
-  const N = S * SS
-  flag = new Uint8Array(N * N)
-  const p0 = [550, 232], p1 = [800, 360], p2 = [700, 560]
-  for (let i = 0; i <= 800; i++) {
-    const t = i / 800, u = 1 - t
-    const bx = u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0]
-    const by = u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1]
-    const r = (44 - 30 * t) * SS
-    const cx = bx * SS, cy = by * SS
-    for (let yy = Math.floor(cy - r); yy <= cy + r; yy++)
-      for (let xx = Math.floor(cx - r); xx <= cx + r; xx++)
-        if ((xx - cx) ** 2 + (yy - cy) ** 2 <= r * r && xx >= 528 * SS && yy >= 230 * SS && xx < N && yy < N) flag[yy * N + xx] = 1
-  }
-  return flag
-}
-
 const icons = {
   // Loudness bars rising to an orange target line.
   LufsMeter(x, y) {
@@ -74,21 +54,7 @@ const icons = {
     }
     return c
   },
-  // A white eighth note on purple.
-  GigBook(x, y) {
-    let c = mix(hex('#8e44ff'), hex('#4a12b8'), clamp((x + y) / (2 * S)))
-    const white = [255, 255, 255]
-    // Note head: a tilted ellipse.
-    const hx = 420, hy = 720, a = -0.45
-    const dx = x - hx, dy = y - hy
-    const u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a)
-    if ((u / 150) ** 2 + (v / 105) ** 2 <= 1) c = white
-    // Stem.
-    if (x >= 528 && x <= 572 && y >= 230 && y <= 690) c = white
-    // Flag: a tapering curve off the top of the stem.
-    if (flagMask()[Math.floor(y * SS) * S * SS + Math.floor(x * SS)]) c = white
-    return c
-  },
+  // GigBook (Artist Sphere) has its own script: tools/artistsphere-logo.mjs.
 }
 
 function png(width, height, rgb) {

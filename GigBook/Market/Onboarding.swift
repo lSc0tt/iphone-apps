@@ -10,9 +10,12 @@ struct WelcomeView: View {
         NavigationStack {
             VStack(spacing: 24) {
                 Spacer()
-                Image(systemName: "music.mic")
-                    .font(.system(size: 56, weight: .semibold))
-                    .foregroundStyle(.purple)
+                Image("Logo") // the Artist Sphere logo, same art as the app icon
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 120, height: 120)
+                    .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
+                    .accessibilityLabel("Giga logo")
                 VStack(spacing: 8) {
                     Text("Giga").font(.largeTitle.bold())
                     Text("The network for artists and venues. Post, follow, get booked, and track every gig.")
@@ -172,6 +175,13 @@ struct SignInView: View {
     }
 }
 
+/// Giga's web pages (Firebase Hosting, `firebase/site/`). App Store Connect uses the same URLs.
+enum Legal {
+    static let privacy = URL(string: "https://giga-451c3.web.app/privacy")!
+    static let terms = URL(string: "https://giga-451c3.web.app/terms")!
+    static let support = URL(string: "https://giga-451c3.web.app/support")!
+}
+
 /// The rules App Review expects for apps where people post profiles and message each other.
 struct TermsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -185,10 +195,15 @@ struct TermsView: View {
                     Label("You'll be honest about who you are, what you offer and what you pay.", systemImage: "checkmark.circle")
                     Label("No hateful, harassing, sexual, violent, illegal or spam content, in profiles, posts, comments, reviews, photos or messages. There's no tolerance for it.", systemImage: "checkmark.circle")
                     Label("Reviews are honest and about a gig that actually happened.", systemImage: "checkmark.circle")
-                    Label("Bookings and payments are between the artist and the venue. Giga isn't a party to them and doesn't handle money.", systemImage: "checkmark.circle")
+                    Label("Bookings are agreements between the artist and the venue; Giga isn't a party to them. Payments in the Pay tab are processed by Stripe, and Giga never sees card or bank details.", systemImage: "checkmark.circle")
+                    Label("You're at least 18.", systemImage: "checkmark.circle")
                     Label("Anyone can report or block a profile, post, comment, review or conversation. Reports are reviewed within 24 hours, and content or accounts that break these rules are removed.", systemImage: "checkmark.circle")
                     Label("Your profile, posts, comments, reviews and who you follow are public to other Giga users. Your gig tracker (gigs, money, miles) stays on your iPhone.", systemImage: "checkmark.circle")
                     Label("You can delete your account at any time in the Profile tab. Your profile, posts, comments, likes, follows and reviews are deleted with it.", systemImage: "checkmark.circle")
+                    Divider()
+                    Link("Full terms of use", destination: Legal.terms)
+                    Link("Privacy policy", destination: Legal.privacy)
+                    Link("Help and contact", destination: Legal.support)
                 }
                 .padding()
             }

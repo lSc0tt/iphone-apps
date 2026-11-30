@@ -1,0 +1,4 @@
+node_modules/
+# Written by `firebase deploy` (holds the Stripe publishable key, which isn't secret, but it's per project).
+.env.*
+.secret.local

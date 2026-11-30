@@ -9,6 +9,7 @@ struct GigBookApp: App {
     @StateObject private var bookings = BookingsModel()
     @StateObject private var social = SocialModel()
     @StateObject private var connect = ConnectModel()
+    @StateObject private var pay = PayModel()
 
     init() {
         Backend.configure()
@@ -23,7 +24,10 @@ struct GigBookApp: App {
                 .environmentObject(bookings)
                 .environmentObject(social)
                 .environmentObject(connect)
+                .environmentObject(pay)
                 .tint(.purple)
+                // Card checks (3D Secure) and bank redirects come back on giga://.
+                .onOpenURL { _ = Pay.handle($0) }
         }
         .modelContainer(for: Gig.self)
     }
@@ -35,6 +39,7 @@ struct RootView: View {
     @EnvironmentObject private var bookings: BookingsModel
     @EnvironmentObject private var social: SocialModel
     @EnvironmentObject private var connect: ConnectModel
+    @EnvironmentObject private var pay: PayModel
 
     var body: some View {
         Group {
@@ -52,10 +57,12 @@ struct RootView: View {
                 bookings.start(uid: uid, role: role)
                 social.start(uid: uid, role: role)
                 connect.start(uid: uid)
+                pay.start(uid: uid)
             } else {
                 bookings.stop()
                 social.stop()
                 connect.stop()
+                pay.stop()
             }
         }
         .alert("Giga", isPresented: Binding(get: { session.notice != nil }, set: { if !$0 { session.notice = nil } })) {
@@ -69,24 +76,43 @@ struct RootView: View {
 struct ArtistTabs: View {
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var bookings: BookingsModel
+    @EnvironmentObject private var pay: PayModel
     @Environment(\.modelContext) private var context
 
     var body: some View {
-        // Money and the map are at the top of the Gigs tab.
+        // iPhone tab bars fit five, so artists' booking requests are at the top of Gigs (with
+        // Money and the map), and the waiting count is on the Gigs tab.
         TabView {
             FeedView()
                 .tabItem { Label("Home", systemImage: "house") }
             DiscoverView()
                 .tabItem { Label("Discover", systemImage: "magnifyingglass") }
-            BookingsInbox()
-                .tabItem { Label("Requests", systemImage: "tray") }
-                .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
             GigsView()
                 .tabItem { Label("Gigs", systemImage: "music.mic") }
+                .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
+            PayView()
+                .tabItem { Label("Pay", systemImage: "dollarsign.circle") }
             AccountView()
                 .tabItem { Label("Profile", systemImage: "person.crop.circle") }
         }
         .onChange(of: bookings.all, initial: true) { _, list in syncGigs(list) }
+        .onChange(of: pay.payments, initial: true) { _, list in markPaidGigs(list) }
+    }
+
+    /// A booked gig paid in full through Giga is marked paid in the tracker.
+    private func markPaidGigs(_ list: [Payment]) {
+        guard let me = session.uid else { return }
+        let booked = Set(list.filter { $0.to == me && $0.status == .succeeded && !$0.bookingId.isEmpty }.map(\.bookingId))
+        for id in booked {
+            guard let g = (try? context.fetch(FetchDescriptor<Gig>(predicate: #Predicate { $0.bookingId == id })))?.first,
+                  !g.paid else { continue }
+            let received = PaymentList.paidCents(list, booking: id, to: me)
+            if received >= PayMath.cents(g.pay) {
+                g.paid = true
+                if g.paymentMethod.trimmed.isEmpty { g.paymentMethod = "Giga" }
+                Reminders.update(g)
+            }
+        }
     }
 
     /// Accepted bookings become gigs in the artist's Giga; cancelled ones are marked cancelled.
@@ -121,6 +147,8 @@ struct VenueTabs: View {
             BookingsInbox()
                 .tabItem { Label("Requests", systemImage: "tray") }
                 .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
+            PayView()
+                .tabItem { Label("Pay", systemImage: "dollarsign.circle") }
             AccountView()
                 .tabItem { Label("Profile", systemImage: "building.2") }
         }

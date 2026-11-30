@@ -4,6 +4,8 @@ import SwiftUI
 struct GigsView: View {
     @Environment(\.modelContext) private var context
     @EnvironmentObject private var store: ProStore
+    @EnvironmentObject private var session: Session
+    @EnvironmentObject private var bookings: BookingsModel
     @Query(sort: \Gig.date, order: .reverse) private var gigs: [Gig]
     @State private var newGig: Gig?
     @State private var showPro = false
@@ -15,8 +17,18 @@ struct GigsView: View {
         let upcoming = gigs.filter { $0.date >= today }.reversed()
         let past = gigs.filter { $0.date < today }
         let owed = past.filter { !$0.paid && $0.status.counts }.reduce(0.0) { $0 + $1.pay }
+        let waiting = bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked)
         NavigationStack {
             List {
+                // Booking requests live here for artists (the tab bar is full).
+                Section {
+                    NavigationLink {
+                        BookingsList()
+                    } label: {
+                        Label("Booking requests", systemImage: "tray")
+                    }
+                    .badge(waiting)
+                }
                 moneyCard
                 if gigs.isEmpty {
                     ContentUnavailableView("No gigs yet", systemImage: "music.mic",
