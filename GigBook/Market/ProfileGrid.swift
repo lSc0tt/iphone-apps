@@ -1,9 +1,10 @@
 import SwiftUI
 
 // An Instagram-style profile page: photo and counts, name and bio, the buttons, the Work strip,
-// then tabs: a grid of posts, a grid of posts the profile is tagged in, reviews, and the details.
+// then tabs: a grid of posts, services (artists only), reviews, a grid of posts the profile is
+// tagged in, and the details.
 
-struct ProfilePage<Actions: View, About: View>: View {
+struct ProfilePage<Actions: View, Services: View, About: View>: View {
     let identity: Identity
     /// "DJ · Washington"
     let subtitle: String
@@ -15,13 +16,24 @@ struct ProfilePage<Actions: View, About: View>: View {
     let workTitle: String
     @ObservedObject var stats: ProfileSocial
     let actions: Actions
+    /// The Services tab's content. Venue pages have none, so they don't show the tab.
+    let services: Services?
     let about: About
     @EnvironmentObject private var session: Session
     @State private var bioExpanded = false
 
     init(identity: Identity, subtitle: String, headline: String = "", bio: String, genres: [String],
          work: [PortfolioItem], workTitle: String, stats: ProfileSocial,
-         @ViewBuilder actions: () -> Actions, @ViewBuilder about: () -> About) {
+         @ViewBuilder actions: () -> Actions, @ViewBuilder services: () -> Services,
+         @ViewBuilder about: () -> About) {
+        self.init(identity: identity, subtitle: subtitle, headline: headline, bio: bio, genres: genres,
+                  work: work, workTitle: workTitle, stats: stats, actions: actions(),
+                  services: services(), about: about())
+    }
+
+    fileprivate init(identity: Identity, subtitle: String, headline: String, bio: String, genres: [String],
+                 work: [PortfolioItem], workTitle: String, stats: ProfileSocial,
+                 actions: Actions, services: Services?, about: About) {
         self.identity = identity
         self.subtitle = subtitle
         self.headline = headline
@@ -30,11 +42,13 @@ struct ProfilePage<Actions: View, About: View>: View {
         self.work = work
         self.workTitle = workTitle
         _stats = ObservedObject(wrappedValue: stats)
-        self.actions = actions()
-        self.about = about()
+        self.actions = actions
+        self.services = services
+        self.about = about
     }
 
     private var isMine: Bool { session.uid == identity.uid }
+    private var tabs: [ProfileTab] { ProfileTab.shown(hasServices: services != nil) }
 
     var body: some View {
         ScrollView {
@@ -124,7 +138,7 @@ struct ProfilePage<Actions: View, About: View>: View {
 
     private var tabBar: some View {
         HStack(spacing: 0) {
-            ForEach(ProfileTab.allCases, id: \.self) { t in
+            ForEach(tabs, id: \.self) { t in
                 let on = stats.tab == t
                 Button {
                     stats.tab = t
@@ -162,6 +176,12 @@ struct ProfilePage<Actions: View, About: View>: View {
                      emptyTitle: isMine ? "Photos and videos of you" : "No tagged posts",
                      emptyDetail: isMine ? "When an artist or venue tags you in a post, it shows up here, with where it was." : "When people tag \(identity.name) in a post, it shows up here.",
                      emptyIcon: "person.crop.square") { stats.removed($0) }
+        case .services:
+            if let services {
+                VStack(alignment: .leading, spacing: 16) { services }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
         case .reviews:
             reviews
         case .about:
@@ -190,6 +210,17 @@ struct ProfilePage<Actions: View, About: View>: View {
                 }
             }
         }
+    }
+}
+
+extension ProfilePage where Services == EmptyView {
+    /// A page without a Services tab (venues).
+    init(identity: Identity, subtitle: String, headline: String = "", bio: String, genres: [String],
+         work: [PortfolioItem], workTitle: String, stats: ProfileSocial,
+         @ViewBuilder actions: () -> Actions, @ViewBuilder about: () -> About) {
+        self.init(identity: identity, subtitle: subtitle, headline: headline, bio: bio, genres: genres,
+                  work: work, workTitle: workTitle, stats: stats, actions: actions(),
+                  services: nil, about: about())
     }
 }
 

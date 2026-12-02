@@ -27,6 +27,17 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blocked'])
         && request.resource.data.blocked is list
         && request.resource.data.blocked.size() <= 500;
+
+      // Phones that get this account's push notifications, keyed by their Firebase Messaging token
+      // (GigBook/Market/Push.swift). The Cloud Functions read them to send.
+      match /devices/{token} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid
+          && token.size() <= 400
+          && request.resource.data.keys().hasOnly(['platform', 'updatedAt'])
+          && request.resource.data.platform == 'ios'
+          && request.resource.data.updatedAt == request.time;
+      }
     }
 
     function validService(s) {

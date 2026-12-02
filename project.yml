@@ -101,6 +101,9 @@ targets:
       # Calls the payment Cloud Functions (sends the App Check token with each call).
       - package: Firebase
         product: FirebaseFunctions
+      # Push notifications (GigBook/Market/Push.swift).
+      - package: Firebase
+        product: FirebaseMessaging
       - package: Stripe
         product: StripePaymentSheet
     entitlements:
@@ -109,6 +112,9 @@ targets:
         com.apple.developer.applesignin: [Default]
         # App Check (App Attest). "production" works for TestFlight and App Store builds.
         com.apple.developer.devicecheck.appattest-environment: production
+        # Push notifications. Automatic signing turns on the capability for the App ID.
+        # "production" is right for TestFlight and App Store builds.
+        aps-environment: production
     info:
       path: GigBook/Info.plist
       properties:

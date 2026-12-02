@@ -336,7 +336,7 @@ struct OwnProfileButtons: View {
     }
 }
 
-/// An artist's profile, laid out like Instagram: posts grid, tagged grid, reviews and services.
+/// An artist's profile, laid out like Instagram: posts grid, services, reviews, tagged grid, links.
 /// Venues see a Request booking button. `onEdit` is set on your own profile in the Profile tab.
 struct ArtistProfileView: View {
     let artist: ArtistProfile
@@ -378,6 +378,8 @@ struct ArtistProfileView: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
+        } services: {
+            services
         } about: {
             about
         }
@@ -410,9 +412,14 @@ struct ArtistProfileView: View {
         }
     }
 
-    @ViewBuilder private var about: some View {
-        if !artist.services.isEmpty {
-            AboutSection(canBook ? "Services (tap one to book it)" : "Services") {
+    @ViewBuilder private var services: some View {
+        if artist.services.isEmpty {
+            ContentUnavailableView(isMine ? "List your services" : "No services listed", systemImage: "tag",
+                                   description: Text(isMine ? "Add what you offer and your prices in Edit profile. Venues can tap one to book it."
+                                                            : "\(artist.name) hasn't listed services and prices yet."))
+                .padding(.top, 4)
+        } else {
+            AboutSection(canBook ? "Tap one to book it" : "Services and prices") {
                 ForEach(artist.services) { s in
                     Button {
                         if canBook { requesting = s }
@@ -435,7 +442,10 @@ struct ArtistProfileView: View {
                 }
             }
         }
-        let links = [Links.instagram(artist.instagram), Links.url(artist.soundcloud), Links.url(artist.spotify),
+    }
+
+    @ViewBuilder private var about: some View {
+        let links =[Links.instagram(artist.instagram), Links.url(artist.soundcloud), Links.url(artist.spotify),
                      Links.url(artist.youtube), Links.url(artist.website)]
         if links.contains(where: { $0 != nil }) {
             AboutSection("Listen and follow") {
@@ -446,7 +456,7 @@ struct ArtistProfileView: View {
                 LinkRow(title: "Website", icon: "globe", url: links[4])
             }
         }
-        if artist.services.isEmpty && !links.contains(where: { $0 != nil }) {
+        if !links.contains(where: { $0 != nil }) {
             Text("Nothing here yet.").foregroundStyle(.secondary)
         }
     }

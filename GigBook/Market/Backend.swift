@@ -149,7 +149,11 @@ final class Session: ObservableObject {
     }
 
     func signOut() {
-        try? Auth.auth().signOut()
+        Task {
+            // Remove this phone from the account's push list first, while the rules still allow it.
+            await Push.stop()
+            try? Auth.auth().signOut()
+        }
     }
 
     // MARK: Deleting the account (App Review requires this in the app)
@@ -178,6 +182,8 @@ final class Session: ObservableObject {
         // Messages I sent, my chats, and activity to or from me.
         await Connect.deleteEverything(of: uid)
         try await Backend.db.collection(role == .artist ? "artists" : "venues").document(uid).delete()
+        // Firestore doesn't delete subcollections with their document, so the push list goes first.
+        await Push.forgetAll(uid: uid)
         try await Backend.db.collection("users").document(uid).delete()
         try await user.delete()
         chosenRole = nil

@@ -106,13 +106,14 @@ if not internal:
 
 for g in internal:
     name = g["attributes"]["name"]
-    try:
-        call("POST", f"/betaGroups/{g['id']}/relationships/builds", {"data": [{"type": "builds", "id": build["id"]}]})
-        print(f"Build {number} is in internal group '{name}'")
-    except urllib.error.HTTPError:
-        if g["attributes"].get("hasAccessToAllBuilds"):
-            print(f"'{name}' gets every build automatically, including {number}")
-        else:
+    if g["attributes"].get("hasAccessToAllBuilds"):
+        # Apple refuses (422) to add a build to these by hand; they already get every build.
+        print(f"'{name}' gets every build automatically, including {number}")
+    else:
+        try:
+            call("POST", f"/betaGroups/{g['id']}/relationships/builds", {"data": [{"type": "builds", "id": build["id"]}]})
+            print(f"Build {number} is in internal group '{name}'")
+        except urllib.error.HTTPError:
             print(f"Couldn't add build {number} to '{name}' (it may already be there)")
     testers = call("GET", f"/betaGroups/{g['id']}/betaTesters?limit=50")["data"]
     print(f"  '{name}' testers: {len(testers)}")

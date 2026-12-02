@@ -57,6 +57,12 @@ allowed here (App Review guideline 3.1.3(e)).
    with App Attest, then enforce it for Firestore and Storage. The app side is in
    (`ArtistSphereAppCheckFactory` in `GigBook/Market/Backend.swift`). Watch the App Check metrics for a
    few days of TestFlight use before enforcing; enforcing too early locks out older builds.
+8. **Push notifications**: developer.apple.com → Keys → **+**, tick **Apple Push Notifications
+   service (APNs)**, download the `.p8` (it downloads once) and note its Key ID. Then Firebase
+   console → Project settings → **Cloud Messaging** → Apple app configuration → **APNs
+   Authentication Key** → Upload, with the Key ID and your Team ID. The functions in
+   `firebase/functions/index.js` send the pushes; the app registers each phone under
+   `users/{uid}/devices/` (`GigBook/Market/Push.swift`). Until the key is uploaded nothing arrives.
 
 ### Artist Sphere: Payments setup (one time)
 

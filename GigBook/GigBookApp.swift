@@ -4,6 +4,8 @@ import SwiftUI
 
 @main
 struct GigBookApp: App {
+    /// Push notifications (GigBook/Market/Push.swift).
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = ProStore(productID: "com.loganscott.gigbook.pro")
     @StateObject private var session: Session
     @StateObject private var bookings = BookingsModel()
@@ -58,6 +60,7 @@ struct RootView: View {
                 social.start(uid: uid, role: role)
                 connect.start(uid: uid)
                 pay.start(uid: uid)
+                Push.start(uid: uid)
             } else {
                 bookings.stop()
                 social.stop()

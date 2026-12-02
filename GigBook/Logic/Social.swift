@@ -360,15 +360,17 @@ enum Tagging {
     }
 }
 
-/// The tabs under a profile's header, like Instagram's grid and tagged tabs.
+/// The tabs under a profile's header, like Instagram's grid and tagged tabs, in the order shown.
+/// Services and reviews come right after the posts. Venues have no services, so they skip that tab.
 enum ProfileTab: String, CaseIterable, Hashable {
-    case posts, tagged, reviews, about
+    case posts, services, reviews, tagged, about
 
     var icon: String {
         switch self {
         case .posts: return "square.grid.3x3"
-        case .tagged: return "person.crop.square"
+        case .services: return "tag"
         case .reviews: return "star"
+        case .tagged: return "person.crop.square"
         case .about: return "info.circle"
         }
     }
@@ -376,10 +378,16 @@ enum ProfileTab: String, CaseIterable, Hashable {
     var label: String {
         switch self {
         case .posts: return "Posts"
-        case .tagged: return "Tagged"
+        case .services: return "Services"
         case .reviews: return "Reviews"
+        case .tagged: return "Tagged"
         case .about: return "About"
         }
+    }
+
+    /// The tabs a profile shows: all of them, minus Services when it has none to list.
+    static func shown(hasServices: Bool) -> [ProfileTab] {
+        allCases.filter { hasServices || $0 != .services }
     }
 }
 
