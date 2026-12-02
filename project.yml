@@ -113,6 +113,9 @@ targets:
       path: GigBook/Info.plist
       properties:
         CFBundleDisplayName: Artist Sphere
+        # Stripe's payment sheet can scan a card with the camera. Apple throws away uploads whose
+        # code can reach the camera without this string (ITMS-90683): builds 12-14 vanished this way.
+        NSCameraUsageDescription: Scan your card with the camera to fill in its number instead of typing it. Artist Sphere doesn't save camera images.
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         # artistsphere:// brings people back from Stripe's payout sign-up and from bank/card checks.

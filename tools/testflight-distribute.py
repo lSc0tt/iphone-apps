@@ -110,7 +110,10 @@ for g in internal:
         call("POST", f"/betaGroups/{g['id']}/relationships/builds", {"data": [{"type": "builds", "id": build["id"]}]})
         print(f"Build {number} is in internal group '{name}'")
     except urllib.error.HTTPError:
-        print(f"Couldn't add build {number} to '{name}' (it may already be there)")
+        if g["attributes"].get("hasAccessToAllBuilds"):
+            print(f"'{name}' gets every build automatically, including {number}")
+        else:
+            print(f"Couldn't add build {number} to '{name}' (it may already be there)")
     testers = call("GET", f"/betaGroups/{g['id']}/betaTesters?limit=50")["data"]
     print(f"  '{name}' testers: {len(testers)}")
     if not testers:

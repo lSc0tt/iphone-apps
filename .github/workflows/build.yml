@@ -38,7 +38,7 @@ jobs:
   build:
     needs: test
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -122,15 +122,37 @@ jobs:
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 
-      # Waits for Apple to process the build, then adds it to the internal TestFlight groups so it
-      # shows up in the TestFlight app (tools/testflight-distribute.py).
-      - name: Send to TestFlight testers
-        if: ${{ inputs.upload }}
-        run: |
-          export BUNDLE_ID="com.loganscott.$(echo "$APP" | tr '[:upper:]' '[:lower:]')"
-          export BUILD_NUMBER="${{ github.run_number }}"
-          python3 tools/testflight-distribute.py
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
 
+  # Waits for Apple to process each uploaded build, then hands it to the internal TestFlight
+  # groups (tools/testflight-distribute.py). On Linux, so the wait doesn't burn 10x Mac minutes.
+  testflight:
+    needs: build
+    if: ${{ inputs.upload }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(inputs.app == 'all' && '["LufsMeter","NoiseLog","GigBook"]' || format('["{0}"]', inputs.app)) }}
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send to TestFlight testers
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 -m pip install --quiet pyjwt cryptography
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/key.p8"
+          export KEY_PATH="$RUNNER_TEMP/keys/key.p8"
+          export BUNDLE_ID="com.loganscott.$(echo '${{ matrix.app }}' | tr '[:upper:]' '[:lower:]')"
+          python3 tools/testflight-distribute.py
       - name: Remove the key
         if: always()
         run: rm -rf "$RUNNER_TEMP/keys"
