@@ -39,7 +39,7 @@ print(f"App: {app['attributes']['name']} ({app['id']})", flush=True)
 
 def recent_builds():
     # Every build Apple has for this app, newest first, with its marketing version.
-    r = call("GET", f"/apps/{app['id']}/builds?limit=50&include=preReleaseVersion")
+    r = call("GET", f"/builds?filter%5Bapp%5D={app['id']}&sort=-uploadedDate&limit=50&include=preReleaseVersion")
     versions = {v["id"]: v["attributes"]["version"] for v in r.get("included", []) if v["type"] == "preReleaseVersions"}
     out = []
     for b in r["data"]:
