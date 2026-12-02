@@ -64,7 +64,7 @@ jobs:
       - name: Build (unsigned, to check it compiles)
         if: ${{ !inputs.upload }}
         run: |
-          xcodebuild build -project Apps.xcodeproj -scheme "$APP" -configuration Release \
+          xcodebuild build -quiet -project Apps.xcodeproj -scheme "$APP" -configuration Release \
             -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 
       - name: App Store Connect key
@@ -106,7 +106,9 @@ jobs:
       - name: Archive
         if: ${{ inputs.upload }}
         run: |
-          xcodebuild archive \
+          # -quiet prints only warnings and errors. The full output is over GitHub's log limit,
+          # which cut off the error that broke build 16.
+          xcodebuild archive -quiet \
             -project Apps.xcodeproj -scheme "$APP" -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "build/$APP.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
