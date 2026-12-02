@@ -26,27 +26,56 @@ def call(method, path, body=None):
         raise
 
 
-bundle, number = os.environ["BUNDLE_ID"], os.environ["BUILD_NUMBER"]
-apps = call("GET", f"/apps?filter[bundleId]={bundle}")["data"]
+bundle = os.environ["BUNDLE_ID"]
+# BUILD_NUMBER empty or "latest": use the newest processed build (for the Linux "TestFlight" workflow).
+number = os.environ.get("BUILD_NUMBER", "").strip()
+latest = number in ("", "latest")
+apps = call("GET", f"/apps?filter%5BbundleId%5D={bundle}")["data"]
 if not apps:
     sys.exit(f"No App Store Connect app has bundle ID {bundle}.")
 app = apps[0]
-print(f"App: {app['attributes']['name']} ({app['id']})")
+print(f"App: {app['attributes']['name']} ({app['id']})", flush=True)
+
+
+def recent_builds():
+    # Every build Apple has for this app, newest first, with its marketing version.
+    r = call("GET", f"/apps/{app['id']}/builds?limit=50&include=preReleaseVersion")
+    versions = {v["id"]: v["attributes"]["version"] for v in r.get("included", []) if v["type"] == "preReleaseVersions"}
+    out = []
+    for b in r["data"]:
+        pre = ((b.get("relationships") or {}).get("preReleaseVersion") or {}).get("data") or {}
+        out.append((b, versions.get(pre.get("id"), "?")))
+    return sorted(out, key=lambda x: x[0]["attributes"].get("uploadedDate") or "", reverse=True)
+
+
+builds = recent_builds()
+print(f"Builds in App Store Connect: {len(builds)}")
+for b, v in builds[:15]:
+    a = b["attributes"]
+    print(f"  {v} ({a['version']}): {a['processingState']}, uploaded {a.get('uploadedDate')}, "
+          f"expired={a.get('expired')}, encryption answered={a.get('usesNonExemptEncryption') is not None}")
+sys.stdout.flush()
 
 # Processing usually takes 5-20 minutes after the upload.
 build = None
-for _ in range(80):
-    found = call("GET", f"/builds?filter[app]={app['id']}&filter[version]={number}&limit=1")["data"]
+for i in range(80):
+    if i:
+        builds = recent_builds()
+    if latest:
+        found = [b for b, _ in builds if not b["attributes"].get("expired")]
+    else:
+        found = [b for b, _ in builds if b["attributes"]["version"] == number]
     if found:
         build = found[0]
+        number = build["attributes"]["version"]
         state = build["attributes"]["processingState"]
-        print(f"Build {number}: {state}")
+        print(f"Build {number}: {state}", flush=True)
         if state == "VALID":
             break
         if state in ("FAILED", "INVALID"):
             sys.exit(f"Apple rejected build {number} while processing it ({state}). Check the email Apple sent.")
     else:
-        print(f"Build {number}: not in App Store Connect yet")
+        print(f"Build {number or 'latest'}: not in App Store Connect yet", flush=True)
     time.sleep(30)
 else:
     sys.exit(f"Build {number} still isn't processed after 40 minutes. It will finish on its own; add it to the "

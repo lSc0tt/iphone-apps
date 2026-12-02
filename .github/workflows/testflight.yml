@@ -1,0 +1,44 @@
+﻿# Lists the builds App Store Connect has for an app and hands the newest processed one (or a
+# given build number) to the internal TestFlight testers. Runs on Linux, so it doesn't use the
+# 10x macOS minutes. Same secrets as build.yml.
+name: TestFlight
+
+on:
+  # Also on pushes that change this check, so it can run before it's on main.
+  push:
+    paths: ['.github/workflows/testflight.yml', 'tools/testflight-distribute.py']
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app
+        type: choice
+        options: [GigBook, LufsMeter, NoiseLog]
+        default: GigBook
+      build:
+        description: Build number (blank = newest)
+        type: string
+        default: ""
+
+jobs:
+  distribute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send to TestFlight testers
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NUMBER: ${{ inputs.build }}
+        run: |
+          python3 -m pip install --quiet pyjwt cryptography
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/key.p8"
+          export KEY_PATH="$RUNNER_TEMP/keys/key.p8"
+          export BUNDLE_ID="com.loganscott.$(echo '${{ inputs.app || 'GigBook' }}' | tr '[:upper:]' '[:lower:]')"
+          python3 tools/testflight-distribute.py
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
