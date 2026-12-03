@@ -13,9 +13,9 @@ enum Pay {
     private static var db: Firestore { Backend.db }
     private static var functions: Functions { Functions.functions(region: "us-central1") }
 
-    /// Apple Pay in the payment sheet. Off until the merchant ID is set up (see README → Payments);
-    /// then put it here and add the Apple Pay entitlement in project.yml.
-    static let applePayMerchantId: String? = nil
+    /// Apple Pay in the payment sheet. The merchant ID must match the Apple Pay entitlement in
+    /// project.yml and have Stripe's payment processing certificate (README → Payments).
+    static let applePayMerchantId: String? = "merchant.com.loganscott.gigbook"
 
     private static func call(_ name: String, _ data: [String: Any] = [:]) async throws -> [String: Any] {
         guard Backend.isConfigured else { throw MarketError.notConfigured }

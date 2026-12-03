@@ -115,6 +115,8 @@ targets:
         # Push notifications. Automatic signing turns on the capability for the App ID.
         # "production" is right for TestFlight and App Store builds.
         aps-environment: production
+        # Apple Pay in Stripe's payment sheet (Pay.applePayMerchantId in PayBackend.swift).
+        com.apple.developer.in-app-payments: [merchant.com.loganscott.gigbook]
     info:
       path: GigBook/Info.plist
       properties:
