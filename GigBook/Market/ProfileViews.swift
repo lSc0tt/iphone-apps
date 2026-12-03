@@ -445,7 +445,7 @@ struct ArtistProfileView: View {
     }
 
     @ViewBuilder private var about: some View {
-        let links =[Links.instagram(artist.instagram), Links.url(artist.soundcloud), Links.url(artist.spotify),
+        let links = [Links.instagram(artist.instagram), Links.url(artist.soundcloud), Links.url(artist.spotify),
                      Links.url(artist.youtube), Links.url(artist.website)]
         if links.contains(where: { $0 != nil }) {
             AboutSection("Listen and follow") {
