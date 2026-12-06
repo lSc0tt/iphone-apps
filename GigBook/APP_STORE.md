@@ -11,9 +11,9 @@ Copy these into App Store Connect → Artist Sphere. Character limits are Apple'
 | Bundle ID | `com.loganscott.gigbook` |
 | Primary category | Music |
 | Secondary category | Business |
-| Privacy policy URL | https://artistsphere.web.app/privacy |
-| Support URL | https://artistsphere.web.app/support |
-| Marketing URL (optional) | https://artistsphere.web.app |
+| Privacy policy URL | https://artistsphere.app/privacy |
+| Support URL | https://artistsphere.app/support |
+| Marketing URL (optional) | https://artistsphere.app |
 | Copyright | `2026 Logan Scott` |
 | Price | Free |
 
@@ -63,7 +63,16 @@ First release.
 - Messaging and chat: **Yes**.
 - Everything else (violence, sexual content, gambling, alcohol references, etc.): **None**, except
   *Alcohol, Tobacco, or Drug Use or References*: **Infrequent/Mild** (venues are bars and clubs).
-- Expected result: 17+ is safest, given unmoderated messaging and bar venues. Our terms say 18+.
+- Mature or Suggestive Themes: **None**. Sexual Content or Nudity: **None**. These cover the app's
+  own content; user posts are covered by the user-generated content answer, and the terms ban
+  sexual content (removed via reports).
+- Age Assurance: **No** (the app doesn't verify age; the terms just say 18+).
+- Parental Controls: **No**.
+- Unrestricted Web Access: **No** (links open in Safari, outside the app).
+- Social Media: **Yes** (feed, posts, follows, comments, messages). Sets a 13+ minimum.
+- Social Media Disabled for Users Under 13: **No** (that needs the Declared Age Range API, which the
+  app doesn't use; the 18+ rating keeps kids out instead).
+- Rating: choose **18+** (override to a higher rating if Apple calculates lower), matching the terms.
 
 ## App Privacy ("nutrition label")
 
@@ -73,14 +82,18 @@ Data collected, all **linked to the user**, used **only for App Functionality**,
 
 | Category | Type |
 |---|---|
-| Contact Info | Name, Email Address, Phone Number |
-| User Content | Photos or Videos, Other User Content |
+| Contact Info | Name, Email Address, Phone Number, Physical Address (venue addresses) |
+| User Content | Emails or Text Messages (in-app messages), Photos or Videos, Other User Content |
+| Financial Info | Payment Info (card typed into Stripe's payment sheet inside the app) |
 | Purchases | Purchase History |
-| Identifiers | User ID |
+| Identifiers | User ID, Device ID (push notification token) |
+| Usage Data | Product Interaction (Stripe SDK): purposes App Functionality **and** Analytics |
 
-Matches `GigBook/PrivacyInfo.xcprivacy`. Card and bank details go to Stripe and aren't collected by
-Artist Sphere. The gig tracker stays on the phone. Locations are picked on Apple Maps, not read from GPS, so
-no Location data.
+Everything else: App Functionality only. Third-party SDKs count as your collection: Stripe's list is
+at support.stripe.com/questions/stripe-mobile-sdk-privacy-details. Bank and ID details for payouts are
+entered on Stripe's site in Safari, outside the app, so they aren't disclosed. The gig tracker
+stays on the phone. Locations are picked on Apple Maps, not read from GPS, so no Location data.
+`GigBook/PrivacyInfo.xcprivacy` should list the same types.
 
 ## Export compliance
 

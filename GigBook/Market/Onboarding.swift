@@ -177,9 +177,9 @@ struct SignInView: View {
 
 /// Artist Sphere's web pages (Firebase Hosting, `firebase/site/`). App Store Connect uses the same URLs.
 enum Legal {
-    static let privacy = URL(string: "https://artistsphere.web.app/privacy")!
-    static let terms = URL(string: "https://artistsphere.web.app/terms")!
-    static let support = URL(string: "https://artistsphere.web.app/support")!
+    static let privacy = URL(string: "https://artistsphere.app/privacy")!
+    static let terms = URL(string: "https://artistsphere.app/terms")!
+    static let support = URL(string: "https://artistsphere.app/support")!
 }
 
 /// The rules App Review expects for apps where people post profiles and message each other.

@@ -1,26 +1,133 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Artist Sphere: the network for artists and venues</title>
-<meta name="description" content="Artist Sphere connects artists and venues. Post, follow, get booked, get paid, and track every gig.">
-<link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css">
+<title>Artist Sphere: where artists and venues meet</title>
+<meta name="description" content="Artist Sphere is a free iPhone app for musicians, DJs and the bars and clubs that book them. Show your work, get booked, get paid and keep track of every gig.">
+<link rel="canonical" href="https://artistsphere.app/">
+<meta name="theme-color" content="#000000">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Artist Sphere">
+<meta property="og:title" content="Artist Sphere">
+<meta property="og:description" content="Where artists and venues meet. Show your work, get booked, get paid and keep track of every gig.">
+<meta property="og:image" content="https://artistsphere.app/logo.png">
+<meta property="og:url" content="https://artistsphere.app/">
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/logo.png">
+<link rel="preload" href="/fonts/fredoka-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script>document.documentElement.className="js"</script>
+<script src="/config.js" defer></script>
+<script src="/site.js" defer></script>
 </head>
 <body>
-<main>
-  <div class="hero">
-    <img src="/logo.png" alt="Artist Sphere logo">
-    <h1>Artist Sphere</h1>
-    <p>The network for artists and venues. Post, follow, get booked, get paid, and track every gig.</p>
-    <p>Coming soon to the App Store for iPhone.</p>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <a class="brand" href="/"><img src="/mark.svg" alt="" width="30" height="30">Artist Sphere</a>
+  <button class="menu" type="button" aria-controls="sidebar" aria-expanded="false"><span></span>Menu</button>
+</header>
+<nav class="sidebar" id="sidebar" aria-label="Site">
+  <a class="brand" href="/"><img src="/mark.svg" alt="" width="36" height="36">Artist Sphere</a>
+  <ul class="nav">
+    <li><a href="/" aria-current="page">Home</a></li>
+    <li><a href="/faq">FAQ</a></li>
+    <li><a href="/support">Help and contact</a></li>
+  </ul>
+  <ul class="nav legal">
+    <li><a href="/privacy">Privacy policy</a></li>
+    <li><a href="/terms">Terms of use</a></li>
+  </ul>
+  <div class="get" data-get><span class="soon">Coming soon</span><span class="note">Free, for iPhone</span></div>
+</nav>
+<div class="scrim"></div>
+
+<div class="page home">
+<main id="main">
+
+<section class="hero">
+  <div>
+    <h1>Where artists and venues meet.</h1>
+    <p class="lede">Artist Sphere is a free iPhone app for musicians, DJs and the bars and clubs that book them.
+      Show your work, get booked, get paid and keep track of every gig.</p>
+    <div id="get" class="get" data-get>
+      <span class="soon">Coming soon to the App Store</span>
+      <span class="note">Free, for iPhone</span>
+    </div>
   </div>
-  <nav>
-    <a href="/support">Help and contact</a>
-    <a href="/privacy">Privacy policy</a>
-    <a href="/terms">Terms of use</a>
-  </nav>
+
+  <!-- The app icon, drawn live so its arrow can draw in. Same geometry as tools/artistsphere-logo.mjs. -->
+  <svg class="globe" viewBox="80 80 864 864" width="480" height="480" role="img" aria-label="Artist Sphere logo: a pink letter A on a white globe">
+    <g fill="none" stroke="#fff" stroke-width="18">
+      <ellipse cx="512" cy="512" rx="315.2" ry="400"/>
+      <ellipse cx="512" cy="512" rx="162.7" ry="400"/>
+      <path d="M512 112v800M312 165.6h400M165.6 312h692.8M112 512h800M165.6 712h692.8M312 858.4h400"/>
+      <circle cx="512" cy="512" r="400" stroke-width="28"/>
+    </g>
+    <!-- Black outlines keep the grid off the pink. -->
+    <g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M306 760 L436.3 235.2 A78 78 0 0 1 587.7 235.2 L718 760" stroke-width="128"/>
+      <line class="draw" x1="164" y1="512" x2="770" y2="512" stroke-width="96" pathLength="1"/>
+      <polygon class="head" points="872.3,512 784,570.9 784,453.1" stroke-width="64" fill="#000"/>
+    </g>
+    <g fill="none" stroke="#fe0557" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M306 760 L436.3 235.2 A78 78 0 0 1 587.7 235.2 L718 760" stroke-width="108"/>
+      <line class="draw" x1="164" y1="512" x2="770" y2="512" stroke-width="76" pathLength="1"/>
+      <polygon class="head" points="872.3,512 784,570.9 784,453.1" stroke-width="44" fill="#fe0557"/>
+    </g>
+  </svg>
+</section>
+
+<section class="sides">
+  <div>
+    <h2>For artists</h2>
+    <ul>
+      <li>A profile with your photos, videos, genres, services and prices.</li>
+      <li>Find venues near you and ask to play there.</li>
+      <li>Answer gig openings that venues post.</li>
+      <li>Get paid by card and keep the full amount.</li>
+      <li>Track every gig: set times, booker contact, pay, expenses, setlists and miles.</li>
+      <li>Reminders before load-in, and the day after a gig that hasn't been paid.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>For venues</h2>
+    <ul>
+      <li>Show off your room, stage and sound.</li>
+      <li>Search artists by genre, city and price.</li>
+      <li>Post gig openings and see who's interested.</li>
+      <li>Send booking requests, counter offers and messages.</li>
+      <li>Pay artists right in the app.</li>
+      <li>Leave a review after every show.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="pay">
+  <div>
+    <h2>Getting paid</h2>
+    <p>Payments run through Stripe. The venue covers the card fee, so the artist gets every dollar of
+      the agreed pay. Artist Sphere takes no cut and never sees card or bank details.</p>
+  </div>
+  <dl class="receipt" aria-label="Example: a $200 gig">
+    <div><dt>Gig pay</dt><dd>$200.00</dd></div>
+    <div><dt>Card fee, paid by the venue</dt><dd>$6.29</dd></div>
+    <div class="sum"><dt>Venue pays</dt><dd>$206.29</dd></div>
+    <div class="sum last"><dt>Artist gets</dt><dd>$200.00</dd></div>
+  </dl>
+</section>
+
+<section class="ask">
+  <h2>Questions?</h2>
+  <p>Read the <a href="/faq">FAQ</a> for cost, payments, accounts and privacy, or
+    <a href="/support">get help</a> with anything else.</p>
+</section>
+
 </main>
+<footer>
+  <span>© 2026 Logan Scott</span>
+  <a href="mailto:loganscott3691@gmail.com?subject=Artist%20Sphere">loganscott3691@gmail.com</a>
+</footer>
+</div>
 </body>
 </html>
