@@ -176,6 +176,9 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                      emptyTitle: isMine ? "Photos and videos of you" : "No tagged posts",
                      emptyDetail: isMine ? "When an artist or venue tags you in a post, it shows up here, with where it was." : "When people tag \(identity.name) in a post, it shows up here.",
                      emptyIcon: "person.crop.square") { stats.removed($0) }
+        case .events:
+            ProfileEventsTab(events: TicketMath.upcoming(stats.events), loaded: stats.loaded,
+                             isMine: isMine, name: identity.name)
         case .services:
             if let services {
                 VStack(alignment: .leading, spacing: 16) { services }

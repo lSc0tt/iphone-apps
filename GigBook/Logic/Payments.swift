@@ -4,9 +4,10 @@ import Foundation
 // run it on macOS; the Firebase and Stripe code is in GigBook/Market/PayBackend.swift and the
 // server side is firebase/functions/payments.js.
 //
-// Money moves like this: the payer pays by card or Apple Pay in Stripe's payment sheet; Stripe
-// sends `amount` to the recipient's Stripe account and pays it out to their bank. The payer also
-// covers the card processing fee, so someone owed $300 gets $300.
+// Money moves like this: the payer pays from their bank account (the default; cheap, clears in up
+// to 4 business days) or by card or Apple Pay (instant) in Stripe's payment sheet; Stripe sends
+// `amount` to the recipient's Stripe account and pays it out to their bank. The payer also covers
+// the fees, so someone owed $300 gets $300.
 //
 // Firestore layout (written only by the Cloud Functions; firebase/firestore.rules blocks app writes):
 //   payouts/{uid}     PayoutAccount   the user's Stripe account and whether it can be paid
@@ -17,28 +18,72 @@ enum PayMath {
     /// Stripe's US card rate: 2.9% + 30¢.
     static let cardPermille = 29
     static let cardFixedCents = 30
-    /// Artist Sphere's own cut, in percent. 0 for now.
-    static let platformPercent = 0
+    /// Stripe's bank payment (ACH Direct Debit) rate: 0.8%, at most $5.
+    static let bankPermille = 8
+    static let bankCapCents = 500
+    /// Artist Sphere's own cut, paid by the payer on top of Stripe's fee. firebase/functions/common.js
+    /// has the same numbers: change both together.
+    /// Pay: 2.9% of the amount (in tenths of a percent), at most $75 a payment; over $15,000 the cap
+    /// becomes 0.5%, so the cut always stays above Stripe's payout fee (0.25% + 25¢).
+    static let platformPermille = 29
+    static let platformCapCents = 7500
+    static let platformFloorPermille = 5
+    /// Tickets: 5% of the ticket prices plus 99¢ a ticket.
+    static let ticketPermille = 50
+    static let ticketFixedCents = 99
 
     static let minCents = 100            // $1
-    static let maxCents = 1_000_000      // $10,000
+    static let maxCents = 1_000_000      // $10,000 by card
+    static let bankMaxCents = 5_000_000  // $50,000 from a bank account
 
     struct Quote: Equatable {
         /// What the recipient gets.
         var amount: Int
-        /// Card processing plus Artist Sphere's cut.
+        /// Artist Sphere's cut (what's left of `fee` after Stripe's fee).
+        var platform: Int
+        /// Stripe's fee plus Artist Sphere's cut: the service fee the payer sees.
         var fee: Int
         /// What the payer is charged.
         var total: Int
     }
 
-    /// The total is the smallest charge that still leaves `amount` (plus Artist Sphere's cut) after Stripe's fee.
+    /// Artist Sphere's cut of a Pay payment.
+    static func platformCut(_ amount: Int) -> Int {
+        let cap = Swift.max(platformCapCents, (amount * platformFloorPermille + 500) / 1000)
+        return Swift.min(cap, (amount * platformPermille + 500) / 1000)
+    }
+
+    /// A payment through the Pay tab by card (or Apple Pay).
     static func quote(_ amount: Int) -> Quote {
-        let platform = (amount * platformPercent + 50) / 100
+        charge(amount, platform: platformCut(amount))
+    }
+
+    /// A payment through the Pay tab from a bank account: Stripe takes 0.8% of the total, at most $5.
+    static func bankQuote(_ amount: Int) -> Quote {
+        let platform = platformCut(amount)
+        let net = amount + platform
+        var total = (net * 1000 + (1000 - bankPermille) - 1) / (1000 - bankPermille)
+        if total - net > bankCapCents { total = net + bankCapCents }
+        return Quote(amount: amount, platform: platform, fee: total - amount, total: total)
+    }
+
+    static func quote(_ amount: Int, method: PayMethod) -> Quote {
+        method == .bank ? bankQuote(amount) : quote(amount)
+    }
+
+    static func max(for method: PayMethod) -> Int { method == .bank ? bankMaxCents : maxCents }
+
+    /// A ticket order: `subtotal` is the ticket prices added up, `count` the number of tickets.
+    static func ticketQuote(_ subtotal: Int, count: Int) -> Quote {
+        charge(subtotal, platform: (subtotal * ticketPermille + 500) / 1000 + ticketFixedCents * count)
+    }
+
+    /// The total is the smallest charge that still leaves `amount` (plus Artist Sphere's cut) after Stripe's fee.
+    static func charge(_ amount: Int, platform: Int) -> Quote {
         let net = amount + platform + cardFixedCents
         // ceil(net / (1 - 0.029)) in whole cents.
         let total = (net * 1000 + (1000 - cardPermille) - 1) / (1000 - cardPermille)
-        return Quote(amount: amount, fee: total - amount, total: total)
+        return Quote(amount: amount, platform: platform, fee: total - amount, total: total)
     }
 
     static func cents(_ dollars: Double) -> Int {
@@ -48,10 +93,14 @@ enum PayMath {
 
     static func dollars(_ cents: Int) -> Double { Double(cents) / 100 }
 
-    /// Why this amount can't be sent, or nil if it's fine.
-    static func problem(_ cents: Int) -> String? {
+    /// Why this amount can't be sent this way, or nil if it's fine.
+    static func problem(_ cents: Int, method: PayMethod = .card) -> String? {
         if cents < minCents { return "The smallest payment is \(format(minCents))." }
-        if cents > maxCents { return "The largest payment is \(format(maxCents)). Split it into more than one." }
+        if method == .card && cents > maxCents && cents <= bankMaxCents {
+            return "Card payments go up to \(format(maxCents)). Pay from a bank account for up to \(format(bankMaxCents))."
+        }
+        let most = max(for: method)
+        if cents > most { return "The largest payment is \(format(most)). Split it into more than one." }
         return nil
     }
 
@@ -59,12 +108,24 @@ enum PayMath {
     static func format(_ cents: Int) -> String { dollars(cents).formatted(.currency(code: "USD")) }
 }
 
+/// How a payment is paid. The fees differ, so the payer picks before paying.
+enum PayMethod: String, Codable, CaseIterable, Hashable {
+    /// ACH Direct Debit from a US bank account: Stripe takes 0.8% (at most $5); clears in up to 4 business days.
+    case bank
+    /// Card or Apple Pay: Stripe takes 2.9% + 30¢; instant.
+    case card
+
+    var label: String { self == .bank ? "Bank account" : "Card or Apple Pay" }
+}
+
 enum PaymentStatus: String, Codable, CaseIterable {
-    case pending, succeeded, failed, canceled, refunded, disputed
+    /// `processing`: a bank payment that's been sent and is clearing.
+    case pending, processing, succeeded, failed, canceled, refunded, disputed
 
     var label: String {
         switch self {
         case .pending: return "Not finished"
+        case .processing: return "On its way"
         case .succeeded: return "Paid"
         case .failed: return "Failed"
         case .canceled: return "Canceled"
@@ -89,6 +150,8 @@ struct Payment: Codable, Equatable, Identifiable {
     var fee: Int = 0
     var total: Int = 0
     var currency: String = "usd"
+    /// Missing on payments made before bank payments existed (they were all card).
+    var method: PayMethod?
     var note: String = ""
     /// The booking this pays for, or "".
     var bookingId: String = ""
@@ -114,7 +177,9 @@ enum PaymentList {
             switch p.status {
             case .canceled: return false
             case .pending: return p.from == me && now.timeIntervalSince(p.createdAt) < pendingShown
-            case .failed: return p.from == me
+            // Recipients saw a bank payment "on its way", so they see it fail too.
+            case .failed: return p.from == me || p.method == .bank
+            case .processing: return true
             case .succeeded, .refunded, .disputed: return true
             }
         }

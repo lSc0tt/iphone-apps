@@ -76,15 +76,17 @@ enum Pay {
 
     // MARK: Paying
 
-    /// Starts a payment and shows Stripe's payment sheet. True if the payment went through.
+    /// Starts a payment and shows Stripe's payment sheet. True if the payment went through (for a
+    /// bank payment: was sent; it clears in up to 4 business days).
     @MainActor
-    static func pay(to: String, cents: Int, note: String, bookingId: String) async throws -> Bool {
-        if let problem = PayMath.problem(cents) { throw MarketError(message: problem) }
+    static func pay(to: String, cents: Int, note: String, bookingId: String, method: PayMethod) async throws -> Bool {
+        if let problem = PayMath.problem(cents, method: method) { throw MarketError(message: problem) }
         let d = try await call("paymentsCreate", [
             "to": to,
             "amount": cents,
             "note": String(note.trimmed.prefix(Payment.noteLength)),
             "bookingId": bookingId,
+            "method": method.rawValue,
         ])
         guard let id = d["id"] as? String, let secret = d["clientSecret"] as? String,
               let key = d["publishableKey"] as? String, !key.isEmpty else {
@@ -95,7 +97,8 @@ enum Pay {
         config.merchantDisplayName = "Artist Sphere"
         config.apiClient = STPAPIClient(publishableKey: key)
         config.returnURL = "artistsphere://stripe-redirect"
-        config.allowsDelayedPaymentMethods = false
+        // Bank payments (ACH) confirm days later; the server only allows the method the payer picked.
+        config.allowsDelayedPaymentMethods = method == .bank
         if let merchant = applePayMerchantId {
             config.applePay = .init(merchantId: merchant, merchantCountryCode: "US")
         }

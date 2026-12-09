@@ -182,6 +182,78 @@ footer a:hover { color: #fff; }
 
 .missing { padding-top: 18vh; }
 
+/* ---------- Tickets: an event's page (/e/...) and a buyer's tickets (/t/...) ---------- */
+
+.event { padding-bottom: 24px; }
+.event .loading { color: var(--gray); }
+.event .host { color: var(--pink); font: 600 15px/1.3 var(--round); text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 10px; }
+.event .when { color: #fff; font-size: 19px; font-weight: 600; margin: 0; }
+.event .where { color: var(--gray); margin: 2px 0 24px; }
+.event .where a { margin-left: 6px; }
+.event .details { white-space: pre-line; color: var(--gray); max-width: 36em; margin: 0 0 8px; }
+.event .notice {
+  display: inline-block; margin: 0 0 24px; padding: 10px 16px; border-radius: 12px;
+  background: var(--hover); color: #fff; font-weight: 600;
+}
+.event .fine { color: var(--gray); font-size: 14px; max-width: 36em; margin-top: 20px; }
+.event .error { color: #ff6b6b; font-weight: 600; margin: 16px 0 0; }
+
+.tiers, .passes { list-style: none; margin: 0 0 28px; padding: 0; }
+.tier, .pass {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 16px 0; border-bottom: 1px solid var(--line);
+}
+.tier .info, .pass .info { display: flex; flex-direction: column; min-width: 0; }
+.tier .name, .pass .name { color: #fff; font: 600 19px/1.3 var(--round); }
+.tier .price { color: #fff; font-variant-numeric: tabular-nums; }
+.tier .sub, .pass .sub { color: var(--gray); font-size: 15px; }
+.tier .left, .pass .left { color: var(--pink); font-size: 14px; font-weight: 600; }
+.tier .left.out, .pass .left.out { color: var(--gray); }
+
+.stepper { display: flex; align-items: center; gap: 4px; flex: none; }
+.stepper button {
+  width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%;
+  background: var(--hover); color: #fff; font: 600 22px/1 var(--round); cursor: pointer;
+}
+.stepper button:hover:not(:disabled) { border-color: var(--pink); }
+.stepper button:disabled { opacity: 0.35; cursor: default; }
+.stepper output { min-width: 32px; text-align: center; font: 600 20px/1 var(--round); font-variant-numeric: tabular-nums; }
+
+.field { display: block; margin: 0 0 20px; }
+.field span { display: block; color: var(--gray); font-size: 15px; margin-bottom: 6px; }
+.field input {
+  width: 100%; max-width: 420px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--hover); color: #fff; font: inherit;
+}
+.field input:focus { outline: 2px solid var(--pink); outline-offset: 1px; border-color: transparent; }
+
+.event .receipt { max-width: 420px; margin-bottom: 8px; }
+.cta {
+  margin-top: 16px; padding: 15px 30px; border: 0; border-radius: 999px;
+  background: var(--pink); color: #fff; font: 700 18px/1 var(--round); cursor: pointer;
+}
+.cta:disabled { background: var(--hover); color: var(--gray); cursor: default; }
+
+/* A ticket: the QR code on white so any scanner reads it, with what it's for beside it. */
+.pass { justify-content: flex-start; gap: 20px; }
+.pass .qr { flex: none; width: 168px; padding: 8px; border-radius: 12px; background: #fff; }
+.pass .qr svg { width: 100%; height: auto; }
+.pass .code { color: var(--gray); font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; }
+.pass.spent .qr { opacity: 0.3; }
+
+@media (max-width: 900px) {
+  .pass { flex-direction: column; align-items: flex-start; }
+  .pass .qr { width: min(280px, 100%); }
+}
+
+@media print {
+  .topbar, .sidebar, .scrim, footer, .skip { display: none !important; }
+  .page { margin: 0; }
+  body { background: #fff; color: #000; }
+  .event .when, .tier .name, .pass .name { color: #000; }
+  .pass { break-inside: avoid; }
+}
+
 /* ---------- Phones and small tablets ---------- */
 
 @media (max-width: 900px) {

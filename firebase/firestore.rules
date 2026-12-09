@@ -553,7 +553,29 @@ service cloud.firestore {
       allow read: if signedIn() && me() in resource.data.participants;
       allow write: if false;
     }
-    // Rate-limit counters for the Cloud Functions. No app access (nothing matches limits/).
+    // Tickets (GigBook/Logic/Tickets.swift). Only the Cloud Functions write these (firebase/
+    // functions/tickets.js); the app reads. Buyers use the website, which goes through the functions.
+    // events/{id}: on profiles, so any signed-in user may read one.
+    match /events/{eid} {
+      allow read: if signedIn();
+      allow write: if false;
+
+      // events/{id}/tickets/{code}: the document ID is the secret in the ticket's QR code, so only
+      // the event's host (scanning at the door) reads them.
+      match /tickets/{code} {
+        allow read: if signedIn()
+          && get(/databases/$(database)/documents/events/$(eid)).data.hostId == me();
+        allow write: if false;
+      }
+    }
+    // ticketOrders/{id}: the guest list (buyer's name and email). The event's host only. The app's
+    // query must filter on hostId == their own uid.
+    match /ticketOrders/{oid} {
+      allow read: if signedIn() && resource.data.hostId == me();
+      allow write: if false;
+    }
+    // Rate-limit counters for the Cloud Functions, and mail/ (ticket emails, sent by the Trigger
+    // Email extension). No app access (nothing matches them).
 
     // Reports go to the Firebase console (Firestore → reports); nobody can read them from the app.
     match /reports/{rid} {

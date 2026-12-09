@@ -29,7 +29,7 @@ FOR ARTISTS
 • A profile that shows your work: photos, videos, genres, services and prices, links and reviews.
 • Find venues near you and pitch them with "Ask to play here".
 • Answer gig openings that venues post.
-• Get paid by card or Apple Pay through Stripe. You get the full amount; the payer covers the card fee.
+• Get paid through Stripe: from a bank account (lowest fee) or by card or Apple Pay. You get the full amount; the payer covers a small service fee.
 • A built-in gig tracker: venue, load-in and set times, booker contact, pay, paid or owed, expenses, setlists and driving miles. Your tracker stays on your iPhone.
 • Reminders before load-in and the day after an unpaid gig.
 • Yearly totals with the IRS mileage deduction.

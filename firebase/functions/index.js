@@ -1,4 +1,5 @@
-// Artist Sphere's Cloud Functions: push notifications, plus payments (payments.js).
+// Artist Sphere's Cloud Functions: push notifications, plus payments (payments.js) and tickets
+// (tickets.js).
 //
 // Each push function runs when the app writes a message, a notice in activity/, or a booking
 // change, and sends a push to the other person's phones.
@@ -114,8 +115,13 @@ exports.onBookingUpdated = onDocumentUpdated("bookings/{id}", async (event) => {
   await push(to, b.lastBy, "Booking update", text, { type: "booking", bookingId: event.params.id });
 });
 
-// Payments between artists and venues (Stripe Connect). See payments.js.
-Object.assign(exports, require("./payments")({ db, push }));
+// Ticket sales for artists' and venues' events (Stripe Checkout on the website). See tickets.js.
+const tickets = require("./tickets")({ db, push });
+Object.assign(exports, tickets.functions);
+
+// Payments between artists and venues (Stripe Connect). See payments.js. Its Stripe webhook also
+// passes ticket checkouts, refunds and disputes to tickets.js.
+Object.assign(exports, require("./payments")({ db, push, onTicketEvent: tickets.onTicketEvent }));
 
 // Messages inside a booking.
 exports.onBookingMessage = onDocumentCreated("bookings/{id}/messages/{mid}", async (event) => {

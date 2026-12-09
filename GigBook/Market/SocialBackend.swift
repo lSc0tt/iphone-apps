@@ -423,6 +423,8 @@ final class ProfileSocial: ObservableObject {
     @Published var posts: [Post] = []
     /// Other people's posts this profile is tagged in.
     @Published var tagged: [Post] = []
+    /// Events this profile sells tickets to (the Events tab shows the upcoming ones).
+    @Published var events: [EventListing] = []
     @Published var loaded = false
     /// Set to show the followers or following list.
     @Published var showing: FollowList.Mode?
@@ -442,6 +444,7 @@ final class ProfileSocial: ObservableObject {
         async let reviewList = try? Social.reviews(of: id)
         async let postList = try? Social.posts(by: id)
         async let taggedList = try? Social.posts(taggedIn: id)
+        async let eventList = try? Tickets.events(by: id)
         if let c = await counts {
             followers = c.followers
             followingCount = c.following
@@ -449,6 +452,7 @@ final class ProfileSocial: ObservableObject {
         reviews = (await reviewList ?? []).filter { !blocked.contains($0.reviewer) }
         posts = ProfileGrid.visible(await postList ?? [], blocked: blocked)
         tagged = ProfileGrid.visible(await taggedList ?? [], blocked: blocked)
+        events = await eventList ?? []
         postCount = max(await count ?? 0, posts.count)
         loaded = true
     }

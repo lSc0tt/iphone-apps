@@ -1,9 +1,15 @@
 // Artist Sphere payments: artists and venues pay each other through Stripe Connect.
 //
 // Each user who wants to get paid has a Stripe Express account (payouts/{uid}). A payment is a
-// Stripe "destination charge": the payer's card is charged on Artist Sphere's Stripe account, `amount` goes
-// to the recipient's account, and the rest (`fee`) stays with Artist Sphere to cover Stripe's card fee.
+// Stripe "destination charge": the payer is charged on Artist Sphere's Stripe account, `amount` goes
+// to the recipient's account, and the rest (`fee`) stays with Artist Sphere: Stripe's fee comes out of it, and what's
+// left is Artist Sphere's cut (`platform`: 2.9% of the amount up to $75, or 0.5% over $15,000; common.js).
 // Stripe pays the recipient out to their bank on its normal schedule.
+//
+// Payers choose (the app defaults to bank):
+//   bank  ACH Direct Debit from a US bank account. Stripe takes 0.8%, at most $5. Up to $50,000.
+//         Clears in up to 4 business days ("processing" until then) and can fail if the account is short.
+//   card  Card or Apple Pay. Stripe takes 2.9% + 30¢. Up to $10,000. Instant.
 //
 // The Stripe secret key never leaves this server. It's in Secret Manager:
 //   firebase functions:secrets:set STRIPE_SECRET_KEY        (sk_live_... or sk_test_...)
@@ -14,81 +20,31 @@
 // Webhook: Stripe dashboard → Developers → Webhooks → Add endpoint (an "Your account" endpoint,
 // not a Connect one) at https://us-central1-<project>.cloudfunctions.net/stripeWebhook, with the
 // events payment_intent.succeeded, payment_intent.payment_failed, payment_intent.canceled,
-// payment_intent.processing, charge.refunded and charge.dispute.created.
+// payment_intent.processing, charge.refunded and charge.dispute.created, plus for tickets
+// checkout.session.completed, checkout.session.expired, checkout.session.async_payment_succeeded
+// and checkout.session.async_payment_failed.
 //
 // Every callable requires a signed-in user and a valid App Check token, checks its input, and is
 // rate-limited per user and per IP. The fee math must match PayMath in GigBook/Logic/Payments.swift.
+//
+// The webhook also carries ticket sales (Stripe Checkout, tickets.js): those events go to
+// `onTicketEvent`, which also gets every refund and dispute.
 
-const Stripe = require("stripe");
 const { FieldValue } = require("firebase-admin/firestore");
 const { logger } = require("firebase-functions/v2");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
-const { defineSecret, defineString } = require("firebase-functions/params");
+const {
+  STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PUBLISHABLE_KEY, MIN_CENTS, MAX_CENTS, BANK_MAX_CENTS,
+  quote, bankQuote, usd, stripe, projectId, isReady, limiter, requireUser,
+} = require("./common");
 
-const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
-const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
-const STRIPE_PUBLISHABLE_KEY = defineString("STRIPE_PUBLISHABLE_KEY", {
-  description: "Stripe publishable key (pk_live_... or pk_test_...). Not a secret.",
-});
-
-// Same numbers as PayMath in GigBook/Logic/Payments.swift.
-const CARD_PERMILLE = 29; // 2.9%
-const CARD_FIXED_CENTS = 30;
-const PLATFORM_PERCENT = 0;
-const MIN_CENTS = 100;
-const MAX_CENTS = 1000000;
 const NOTE_LENGTH = 200;
-
-function quote(amount) {
-  const platform = Math.floor((amount * PLATFORM_PERCENT + 50) / 100);
-  const net = amount + platform + CARD_FIXED_CENTS;
-  const total = Math.floor((net * 1000 + (1000 - CARD_PERMILLE) - 1) / (1000 - CARD_PERMILLE));
-  return { amount, fee: total - amount, total };
-}
-
-const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
-
-let stripeClient;
-function stripe() {
-  if (!stripeClient) stripeClient = new Stripe(STRIPE_SECRET_KEY.value(), { maxNetworkRetries: 2 });
-  return stripeClient;
-}
-
-function projectId() {
-  return process.env.GCLOUD_PROJECT || JSON.parse(process.env.FIREBASE_CONFIG || "{}").projectId;
-}
 
 // Only the iPhone app calls these (no browser), so CORS is off; App Check proves it's the real app.
 const callable = { enforceAppCheck: true, cors: false, secrets: [STRIPE_SECRET_KEY], timeoutSeconds: 30 };
 
-module.exports = ({ db, push }) => {
-  /** The signed-in user, or an error. */
-  function requireUser(req) {
-    if (!req.auth || !req.auth.uid) throw new HttpsError("unauthenticated", "Sign in first.");
-    return req.auth.uid;
-  }
-
-  /** At most `max` calls per `windowMs` for this key. Kept in limits/ (no app access). */
-  async function limit(key, max, windowMs) {
-    const ref = db.doc(`limits/${String(key).replace(/[\/.]/g, "_").slice(0, 200)}`);
-    await db.runTransaction(async (t) => {
-      const snap = await t.get(ref);
-      const now = Date.now();
-      const hits = (snap.get("hits") || []).filter((x) => x > now - windowMs);
-      if (hits.length >= max) {
-        throw new HttpsError("resource-exhausted", "Too many tries in a short time. Wait a few minutes and try again.");
-      }
-      hits.push(now);
-      t.set(ref, { hits, expiresAt: new Date(now + windowMs) });
-    });
-  }
-
-  async function limitBoth(req, uid, name, perUser, perIp) {
-    const hour = 3600 * 1000;
-    await limit(`${name}_${uid}`, perUser, hour);
-    const ip = req.rawRequest && req.rawRequest.ip;
-    if (ip) await limit(`${name}_ip_${ip}`, perIp, hour);
-  }
+module.exports = ({ db, push, onTicketEvent }) => {
+  const { limitBoth } = limiter(db);
 
   async function userDoc(uid) {
     const snap = await db.doc(`users/${uid}`).get();
@@ -101,14 +57,28 @@ module.exports = ({ db, push }) => {
     return String((snap.exists && snap.get("name")) || "").slice(0, 80);
   }
 
-  const isReady = (acct) =>
-    Boolean(acct && acct.payouts_enabled && acct.capabilities && acct.capabilities.transfers === "active");
-
   /** Copies the Stripe account's state into payouts/{uid}. */
   async function saveAccount(uid, acct) {
     const state = { accountId: acct.id, ready: isReady(acct), detailsSubmitted: Boolean(acct.details_submitted) };
     await db.doc(`payouts/${uid}`).set({ ...state, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     return state;
+  }
+
+  /**
+   * The user's Stripe customer (needed for bank payments), made the first time. Kept in
+   * customers/{uid}, which the app can't read or write (nothing in the rules matches it).
+   */
+  async function customerFor(uid, email, name) {
+    const ref = db.doc(`customers/${uid}`);
+    const snap = await ref.get();
+    if (snap.exists && snap.get("customerId")) return snap.get("customerId");
+    const c = await stripe().customers.create(
+      { email: email || undefined, name: name || undefined, metadata: { uid } },
+      // Two quick taps make one customer, not two.
+      { idempotencyKey: `artistsphere-customer-${uid}` },
+    );
+    await ref.set({ customerId: c.id, createdAt: FieldValue.serverTimestamp() });
+    return c.id;
   }
 
   const status = (pi) => {
@@ -117,6 +87,9 @@ module.exports = ({ db, push }) => {
         return "succeeded";
       case "canceled":
         return "canceled";
+      // A bank payment that's been sent and is clearing (up to 4 business days).
+      case "processing":
+        return "processing";
       case "requires_payment_method":
         return pi.last_payment_error ? "failed" : "pending";
       default:
@@ -129,6 +102,7 @@ module.exports = ({ db, push }) => {
     const ref = db.doc(`payments/${pi.id}`);
     const next = override || status(pi);
     let newlyPaid = null;
+    let newlySent = null;
     await db.runTransaction(async (t) => {
       const snap = await t.get(ref);
       if (!snap.exists) return; // Not one of ours.
@@ -136,9 +110,19 @@ module.exports = ({ db, push }) => {
       // Once paid, only a refund or dispute changes it; a late "processing" event mustn't undo it.
       if (before === next) return;
       if (["succeeded", "refunded", "disputed"].includes(before) && !["refunded", "disputed"].includes(next)) return;
+      // A clearing bank payment can only finish (succeed or fail), not go back to unfinished.
+      if (before === "processing" && next === "pending") return;
       t.update(ref, { status: next, updatedAt: FieldValue.serverTimestamp() });
       if (next === "succeeded") newlyPaid = snap.data();
+      if (next === "processing") newlySent = snap.data();
     });
+    if (newlySent) {
+      const p = newlySent;
+      await push(p.to, p.from, "Payment on its way",
+        `${p.fromName || "Someone"} sent you ${usd(p.amount)} from their bank. It usually clears in about 4 business days.`,
+        { type: "payment", paymentId: pi.id },
+      ).catch((e) => logger.warn("payment push failed", { id: pi.id, e: e.message }));
+    }
     if (newlyPaid) {
       const p = newlyPaid;
       await push(p.to, p.from, "Payment received", `${p.fromName || "Someone"} paid you ${usd(p.amount)}`, {
@@ -176,8 +160,9 @@ module.exports = ({ db, push }) => {
           },
           metadata: { uid, role: user.role },
         },
-        // Two quick taps make one account, not two.
-        { idempotencyKey: `artistsphere-account-${uid}` },
+        // Two quick taps make one account, not two. The key changes each minute, because Stripe
+        // replays a failed answer for 24 hours under the same key, which would block every retry.
+        { idempotencyKey: `artistsphere-account-${uid}-${Math.floor(Date.now() / 60000)}` },
       );
       accountId = acct.id;
       await saveAccount(uid, acct);
@@ -224,13 +209,21 @@ module.exports = ({ db, push }) => {
     const amount = d.amount;
     const note = typeof d.note === "string" ? d.note.trim().slice(0, NOTE_LENGTH) : "";
     const bookingId = typeof d.bookingId === "string" ? d.bookingId : "";
+    // Older app builds don't send a method; they showed card prices, so they pay by card.
+    const method = d.method === "bank" ? "bank" : "card";
+    if (d.method !== undefined && d.method !== "bank" && d.method !== "card") {
+      throw new HttpsError("invalid-argument", "Pick bank account or card.");
+    }
+    const max = method === "bank" ? BANK_MAX_CENTS : MAX_CENTS;
 
     if (typeof to !== "string" || !to || to.length > 128 || to.includes("/")) {
       throw new HttpsError("invalid-argument", "Pick who to pay.");
     }
     if (to === uid) throw new HttpsError("invalid-argument", "You can't pay yourself.");
-    if (!Number.isInteger(amount) || amount < MIN_CENTS || amount > MAX_CENTS) {
-      throw new HttpsError("invalid-argument", `Payments are ${usd(MIN_CENTS)} to ${usd(MAX_CENTS)}.`);
+    if (!Number.isInteger(amount) || amount < MIN_CENTS || amount > max) {
+      throw new HttpsError("invalid-argument", method === "card" && Number.isInteger(amount) && amount <= BANK_MAX_CENTS
+        ? `Card payments go up to ${usd(MAX_CENTS)}. Pay from a bank account for up to ${usd(BANK_MAX_CENTS)}.`
+        : `Payments are ${usd(MIN_CENTS)} to ${usd(max)}.`);
     }
     if (bookingId.length > 128 || bookingId.includes("/")) throw new HttpsError("invalid-argument", "Unknown booking.");
     if (d.note !== undefined && typeof d.note !== "string") throw new HttpsError("invalid-argument", "The note must be text.");
@@ -261,15 +254,26 @@ module.exports = ({ db, push }) => {
     }
 
     const [fromName, toName] = await Promise.all([profileName(uid, me.role), profileName(to, them.role)]);
-    const q = quote(amount);
+    // The fee depends on how they pay, so each payment allows exactly one kind: card (with Apple Pay)
+    // at card prices, or a US bank account (ACH Direct Debit) at bank prices.
+    const q = method === "bank" ? bankQuote(amount) : quote(amount);
+    const methodParams = method === "bank"
+      ? {
+        payment_method_types: ["us_bank_account"],
+        // Stripe needs a customer for bank payments; one per Artist Sphere user.
+        customer: await customerFor(uid, req.auth.token.email, fromName),
+        // Log in to the bank in Stripe's sheet (instant), rather than waiting days for test deposits.
+        payment_method_options: { us_bank_account: { verification_method: "instant" } },
+      }
+      : { payment_method_types: ["card"] };
     const pi = await stripe().paymentIntents.create({
       amount: q.total,
       currency: "usd",
-      automatic_payment_methods: { enabled: true },
+      ...methodParams,
       application_fee_amount: q.fee,
       transfer_data: { destination },
       description: `Artist Sphere: ${fromName || "Artist Sphere user"} to ${toName || "Artist Sphere user"}${note ? ` (${note.slice(0, 100)})` : ""}`,
-      metadata: { from: uid, to, bookingId, amount: String(amount) },
+      metadata: { from: uid, to, bookingId, amount: String(amount), method },
     });
 
     await db.doc(`payments/${pi.id}`).set({
@@ -283,8 +287,11 @@ module.exports = ({ db, push }) => {
       participants: [uid, to],
       amount: q.amount,
       fee: q.fee,
+      // Artist Sphere's cut, part of `fee`.
+      platform: q.platform,
       total: q.total,
       currency: "usd",
+      method,
       note,
       bookingId,
       status: "pending",
@@ -299,6 +306,7 @@ module.exports = ({ db, push }) => {
       amount: q.amount,
       fee: q.fee,
       total: q.total,
+      method,
     };
   });
 
@@ -334,6 +342,8 @@ module.exports = ({ db, push }) => {
       }
       try {
         const o = event.data.object;
+        // Ticket sales: Checkout sessions, and refunds or disputes of ticket orders.
+        if (onTicketEvent) await onTicketEvent(event);
         switch (event.type) {
           case "payment_intent.succeeded":
           case "payment_intent.payment_failed":

@@ -374,7 +374,7 @@ struct BookingDetail: View {
                     Text("Payment")
                 } footer: {
                     Text(session.role == .venue
-                         ? "Pay the artist through Artist Sphere by card or Apple Pay. They get the full amount, and the gig is marked paid in their tracker."
+                         ? "Pay the artist through Artist Sphere from your bank account or by card. They get the full amount, and the gig is marked paid in their tracker."
                          : "Venues usually pay you, but you can pay them too (a room fee or a deposit back).")
                 }
             }

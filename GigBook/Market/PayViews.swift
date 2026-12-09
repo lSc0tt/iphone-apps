@@ -33,8 +33,17 @@ struct PayView: View {
                     }
                 } footer: {
                     Text(session.role == .venue
-                         ? "Pay an artist you've booked or messaged, by card or Apple Pay. They get the full amount; the card fee is added on top."
-                         : "Pay a venue you've booked or messaged, by card or Apple Pay. They get the full amount; the card fee is added on top.")
+                         ? "Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card or Apple Pay. They get the full amount; a service fee is added on top."
+                         : "Pay a venue you've booked or messaged, from your bank account (lowest fee) or by card or Apple Pay. They get the full amount; a service fee is added on top.")
+                }
+                Section {
+                    NavigationLink {
+                        EventsView()
+                    } label: {
+                        Label("Sell tickets", systemImage: "ticket").font(.headline)
+                    }
+                } footer: {
+                    Text("Sell tickets to your shows. Fans buy on the web with a card or Apple Pay, and you scan them in at the door.")
                 }
                 if t.received > 0 || t.sent > 0 {
                     Section("\(String(year)) through Artist Sphere") {
@@ -167,7 +176,8 @@ struct PaymentRow: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text((sent ? "−" : "+") + PayMath.format(payment.amount)).monospacedDigit()
                 if payment.status != .succeeded {
-                    Text(payment.status.label).font(.caption2.bold()).foregroundStyle(payment.status == .pending ? Color.secondary : Color.orange)
+                    Text(payment.status.label).font(.caption2.bold())
+                        .foregroundStyle(payment.status == .pending ? Color.secondary : payment.status == .processing ? Color.blue : Color.orange)
                 }
             }
         }
@@ -186,9 +196,10 @@ struct PaymentDetail: View {
                 LabeledContent(sent ? "To" : "From", value: payment.otherName(of: me))
                 LabeledContent("Amount", value: PayMath.format(payment.amount))
                 if sent {
-                    LabeledContent("Card fee", value: PayMath.format(payment.fee))
+                    LabeledContent("Service fee", value: PayMath.format(payment.fee))
                     LabeledContent("You were charged", value: PayMath.format(payment.total))
                 }
+                LabeledContent("Paid with", value: (payment.method ?? .card).label)
                 LabeledContent("Status", value: payment.status.label)
                 LabeledContent("Date", value: payment.createdAt.formatted(date: .abbreviated, time: .shortened))
                 if !payment.note.isEmpty { LabeledContent("Note", value: payment.note) }
@@ -204,7 +215,15 @@ struct PaymentDetail: View {
     private func help(sent: Bool) -> String {
         switch payment.status {
         case .pending: return "This payment wasn't finished, so no money moved."
-        case .failed: return "The card was declined, so no money moved. Try again with another card."
+        case .processing:
+            return sent
+                ? "Sent from your bank account. It usually takes about 4 business days to clear. If your account is short, the bank sends it back and you'll see it here."
+                : "\(payment.otherName(of: session.uid ?? "")) sent this from their bank account. It usually clears in about 4 business days, then goes to your bank on Stripe's payout schedule."
+        case .failed:
+            return payment.method == .bank
+                ? (sent ? "Your bank didn't send this payment (often because the account was short), so no money moved. Try again, or pay by card."
+                        : "Their bank didn't send this payment, so no money moved. Ask them to try again.")
+                : "The card was declined, so no money moved. Try again with another card."
         case .refunded: return "This payment was refunded."
         case .disputed: return "The card holder disputed this payment with their bank. Stripe emails the recipient about what happens next."
         case .canceled: return "Canceled. No money moved."
@@ -256,6 +275,8 @@ struct PayForm: View {
     @State private var dollars: Double
     @State private var note: String
     @State private var payable: Bool?
+    /// Bank first: it's far cheaper for the payer.
+    @State private var method: PayMethod = .bank
     @State private var working = false
     @State private var done = false
     @State private var error: String?
@@ -269,8 +290,8 @@ struct PayForm: View {
 
     var body: some View {
         let cents = PayMath.cents(dollars)
-        let q = PayMath.quote(cents)
-        let problem = cents > 0 ? PayMath.problem(cents) : nil
+        let q = PayMath.quote(cents, method: method)
+        let problem = cents > 0 ? PayMath.problem(cents, method: method) : nil
         Form {
             Section {
                 LabeledContent("Amount") {
@@ -285,13 +306,42 @@ struct PayForm: View {
             } footer: {
                 if let problem { Text(problem).foregroundStyle(.red) }
             }
+            Section {
+                ForEach(PayMethod.allCases, id: \.self) { m in
+                    Button {
+                        method = m
+                    } label: {
+                        HStack {
+                            Image(systemName: m == .bank ? "building.columns" : "creditcard")
+                                .frame(width: 26)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(m.label).foregroundStyle(.primary)
+                                Text(m == .bank ? "Lowest fee · arrives in about 4 business days" : "Instant · higher fee")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if cents >= PayMath.minCents {
+                                Text("+" + PayMath.format(PayMath.quote(cents, method: m).fee))
+                                    .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            Image(systemName: method == m ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(method == m ? Color.purple : Color.secondary)
+                        }
+                    }
+                    .accessibilityAddTraits(method == m ? .isSelected : [])
+                }
+            } header: {
+                Text("Pay with")
+            }
             if cents >= PayMath.minCents && problem == nil {
                 Section {
                     LabeledContent("\(person.name) gets", value: PayMath.format(q.amount))
-                    LabeledContent("Card fee", value: PayMath.format(q.fee))
+                    LabeledContent("Service fee", value: PayMath.format(q.fee))
                     LabeledContent("You pay", value: PayMath.format(q.total)).bold()
                 } footer: {
-                    Text("The card fee is what Stripe charges to process the card.")
+                    Text(method == .bank
+                         ? "You'll log in to your bank in Stripe's secure window. Artist Sphere never sees your bank details. The money leaves your account now and reaches \(person.name) in about 4 business days."
+                         : "The service fee covers card processing and Artist Sphere.")
                 }
             }
             if payable == false {
@@ -318,10 +368,12 @@ struct PayForm: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         .task { payable = await Pay.canBePaid(person.uid) }
-        .alert("Paid", isPresented: $done) {
+        .alert(method == .bank ? "Payment sent" : "Paid", isPresented: $done) {
             Button("Done") { dismiss() }
         } message: {
-            Text("\(person.name) got \(PayMath.format(cents)).")
+            Text(method == .bank
+                 ? "\(PayMath.format(cents)) is on its way to \(person.name). Bank payments usually clear in about 4 business days; you'll both see it in Pay."
+                 : "\(person.name) got \(PayMath.format(cents)).")
         }
         .alert("Couldn't pay", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
@@ -334,7 +386,7 @@ struct PayForm: View {
         working = true
         defer { working = false }
         do {
-            done = try await Pay.pay(to: person.uid, cents: cents, note: note, bookingId: bookingId)
+            done = try await Pay.pay(to: person.uid, cents: cents, note: note, bookingId: bookingId, method: method)
         } catch {
             self.error = error.localizedDescription
         }

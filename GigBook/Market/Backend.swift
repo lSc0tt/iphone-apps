@@ -181,6 +181,8 @@ final class Session: ObservableObject {
         await Social.deleteEverything(of: uid)
         // Messages I sent, my chats, and activity to or from me.
         await Connect.deleteEverything(of: uid)
+        // Events: unsold ones go; ones with sales are cancelled (buyers' orders are kept for refunds).
+        await Tickets.deleteAll()
         try await Backend.db.collection(role == .artist ? "artists" : "venues").document(uid).delete()
         // Firestore doesn't delete subcollections with their document, so the push list goes first.
         await Push.forgetAll(uid: uid)

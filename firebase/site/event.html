@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tickets · Artist Sphere</title>
+<meta name="description" content="Get tickets on Artist Sphere.">
+<meta name="theme-color" content="#000000">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Artist Sphere">
+<meta property="og:title" content="Tickets on Artist Sphere">
+<meta property="og:image" content="https://artistsphere.app/logo.png">
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/logo.png">
+<link rel="preload" href="/fonts/fredoka-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script>document.documentElement.className="js"</script>
+<script src="/config.js" defer></script>
+<script src="/site.js" defer></script>
+<script src="/event.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <a class="brand" href="/"><img src="/mark.svg" alt="" width="30" height="30">Artist Sphere</a>
+  <button class="menu" type="button" aria-controls="sidebar" aria-expanded="false"><span></span>Menu</button>
+</header>
+<nav class="sidebar" id="sidebar" aria-label="Site">
+  <a class="brand" href="/"><img src="/mark.svg" alt="" width="36" height="36">Artist Sphere</a>
+  <ul class="nav">
+    <li><a href="/">Home</a></li>
+    <li><a href="/faq">FAQ</a></li>
+    <li><a href="/support">Help and contact</a></li>
+  </ul>
+  <ul class="nav legal">
+    <li><a href="/privacy">Privacy policy</a></li>
+    <li><a href="/terms">Terms of use</a></li>
+  </ul>
+  <div class="get" data-get><span class="soon">Coming soon</span><span class="note">Free, for iPhone</span></div>
+</nav>
+<div class="scrim"></div>
+
+<div class="page">
+<main id="main" class="doc event" aria-busy="true">
+  <p class="loading" data-loading>Loading the event…</p>
+  <noscript><p class="lead">Turn on JavaScript to buy tickets.</p></noscript>
+
+  <div data-event hidden>
+    <p class="host" data-host></p>
+    <h1 data-title></h1>
+    <p class="when" data-when></p>
+    <p class="where"><span data-place></span> <a data-map rel="noopener" target="_blank">Map</a></p>
+    <p class="notice" data-notice hidden></p>
+    <p class="details" data-details></p>
+
+    <form class="buy" data-buy novalidate hidden>
+      <h2>Tickets</h2>
+      <ul class="tiers" data-tiers></ul>
+
+      <label class="field">
+        <span>Name for the guest list</span>
+        <input type="text" name="name" autocomplete="name" maxlength="80" required data-name>
+      </label>
+
+      <dl class="receipt" data-receipt hidden>
+        <div><dt data-count>Tickets</dt><dd data-subtotal></dd></div>
+        <div><dt>Service fee</dt><dd data-fee></dd></div>
+        <div class="sum last"><dt>Total</dt><dd data-total></dd></div>
+      </dl>
+
+      <p class="error" data-error role="alert" hidden></p>
+      <button class="cta" type="submit" data-pay disabled>Choose your tickets</button>
+      <p class="fine">You'll pay on Stripe's secure page with a card, Apple Pay or Google Pay. Your
+        tickets show up as soon as you've paid, and we email you a link to them. The service fee
+        covers card processing and Artist Sphere, so the artist or venue gets the full ticket price.
+        By buying you agree to the <a href="/terms">terms</a>.</p>
+    </form>
+  </div>
+
+  <div data-missing hidden>
+    <h1>This event doesn't exist</h1>
+    <p class="lead">The link may be old or mistyped. Ask the artist or venue for a new one.</p>
+  </div>
+</main>
+<footer>
+  <span>© 2026 Logan Scott</span>
+  <a href="mailto:contact@artistsphere.app?subject=Artist%20Sphere%20tickets">contact@artistsphere.app</a>
+</footer>
+</div>
+</body>
+</html>
