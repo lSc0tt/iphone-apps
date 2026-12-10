@@ -554,7 +554,8 @@ service cloud.firestore {
       allow write: if false;
     }
     // Tickets (GigBook/Logic/Tickets.swift). Only the Cloud Functions write these (firebase/
-    // functions/tickets.js); the app reads. Buyers use the website, which goes through the functions.
+    // functions/tickets.js); the app reads. Buyers in the app get their own orders and tickets from
+    // the ticketsMine and ticketsConfirm functions, not from these rules.
     // events/{id}: on profiles, so any signed-in user may read one.
     match /events/{eid} {
       allow read: if signedIn();

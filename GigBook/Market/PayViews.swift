@@ -38,12 +38,19 @@ struct PayView: View {
                 }
                 Section {
                     NavigationLink {
+                        MyTicketsView()
+                    } label: {
+                        Label("Your tickets", systemImage: "qrcode")
+                    }
+                    NavigationLink {
                         EventsView()
                     } label: {
                         Label("Sell tickets", systemImage: "ticket").font(.headline)
                     }
+                } header: {
+                    Text("Tickets")
                 } footer: {
-                    Text("Sell tickets to your shows. Fans buy on the web with a card or Apple Pay, and you scan them in at the door.")
+                    Text("Your tickets: shows you've bought tickets to, ready to scan at the door. Sell tickets: people buy right in the app with a card or Apple Pay, and you scan them in at the door.")
                 }
                 if t.received > 0 || t.sent > 0 {
                     Section("\(String(year)) through Artist Sphere") {

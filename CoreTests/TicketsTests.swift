@@ -20,6 +20,57 @@ final class TicketsTests: XCTestCase {
         return e
     }
 
+    // MARK: Buying in the app
+
+    func testTheCartPricesLikeTheServer() {
+        let e = event()
+        var cart = TicketCart()
+        XCTAssertNil(cart.quote(e))
+        cart.set(e.tiers[0], 2, in: e)
+        cart.set(e.tiers[1], 1, in: e)
+        XCTAssertEqual(cart.count, 3)
+        XCTAssertEqual(cart.subtotal(e), 9000)
+        XCTAssertEqual(cart.quote(e), PayMath.ticketQuote(9000, count: 3))
+        XCTAssertEqual(cart.items.map { $0["tierId"] as? String }, ["ga", "vip"])
+        XCTAssertEqual(cart.items.map { $0["qty"] as? Int }, [2, 1])
+    }
+
+    func testTheCartKeepsToWhatsLeftAndTheOrderLimit() {
+        let e = event(sold: ["vip": 8], held: ["vip": 1])
+        var cart = TicketCart()
+        cart.set(e.tiers[1], 5, in: e)
+        XCTAssertEqual(cart.count(e.tiers[1]), 1, "only one VIP is left")
+        cart.set(e.tiers[0], 50, in: e)
+        XCTAssertEqual(cart.count, TicketRules.maxPerOrder)
+        cart.set(e.tiers[0], 0, in: e)
+        XCTAssertNil(cart.qty["ga"])
+    }
+
+    func testTheCartShrinksWhenOthersBuyFirst() {
+        var cart = TicketCart(qty: ["ga": 3, "vip": 2, "gone": 1])
+        cart.fit(event(sold: ["vip": 10]))
+        XCTAssertEqual(cart.qty, ["ga": 3])
+    }
+
+    func testBoughtOrdersReadTheServersReply() {
+        let reply: [String: Any] = [
+            "id": "abc", "status": "paid", "name": "Sam", "count": 2, "subtotal": 4000, "fee": 592, "total": 4592,
+            "lines": [["tierId": "ga", "name": "General admission", "qty": 2, "price": 2000]],
+            "event": ["id": "ev1", "hostId": "h1", "title": "Friday Night Live", "startsAt": "2026-12-17T01:00:00.000Z",
+                      "status": "onSale", "place": ["name": "Flash", "address": "645 Florida Ave NW"]],
+            "tickets": [["id": String(repeating: "a", count: 32), "tierName": "General admission", "n": 1, "of": 2,
+                         "status": "valid", "qr": "ASTIX1:ev1:" + String(repeating: "a", count: 32)]],
+        ]
+        let o = BoughtOrder(reply)
+        XCTAssertEqual(o?.status, .paid)
+        XCTAssertEqual(o?.summary, "2 × General admission")
+        XCTAssertEqual(o?.event?.startsAt, Date(timeIntervalSince1970: 1_797_469_200))
+        XCTAssertEqual(o?.tickets.first?.short, "AAAAAAAA")
+        XCTAssertNotNil(o.flatMap { TicketCode.parse($0.tickets[0].qr) }, "the app's QR code is one the door scanner reads")
+        XCTAssertEqual(o?.isUpcoming(now: now), true)
+        XCTAssertEqual(o?.isUpcoming(now: now.addingTimeInterval(30 * 86400)), false)
+    }
+
     func testAGoodEventHasNoProblems() {
         XCTAssertEqual(event().problems(now: now), [])
     }

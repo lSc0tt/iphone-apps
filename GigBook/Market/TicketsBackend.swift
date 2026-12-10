@@ -1,6 +1,9 @@
 import FirebaseFirestore
 import FirebaseFunctions
 import Foundation
+import StripeCore
+import StripePaymentSheet
+import UIKit
 
 /// Events and tickets. The logic and Firestore layout are in GigBook/Logic/Tickets.swift. Every
 /// write goes through the Cloud Functions in firebase/functions/tickets.js (sign-in and App Check
@@ -60,6 +63,71 @@ enum Tickets {
         guard parsed.eventId == eventId else { return .otherEvent }
         let d = try await call("ticketsCheckIn", ["eventId": eventId, "code": parsed.code, "undo": undo])
         return ScanResult(reply: d)
+    }
+
+    // MARK: Buying (in the app, never on a website)
+
+    enum Purchase {
+        /// Paid: the order, with its tickets.
+        case bought(BoughtOrder)
+        /// The buyer closed the sheet; the tickets went back on sale.
+        case cancelled
+    }
+
+    /// Holds the tickets, shows Stripe's payment sheet (card or Apple Pay) over the app, and
+    /// finishes the order. Nothing opens in Safari.
+    @MainActor
+    static func buy(eventId: String, cart: TicketCart, name: String) async throws -> Purchase {
+        guard cart.count > 0 else { throw MarketError(message: "Pick your tickets.") }
+        let d = try await call("ticketsBuy", [
+            "eventId": eventId,
+            "items": cart.items,
+            "name": String(name.trimmed.prefix(80)),
+        ])
+        guard let orderId = d["orderId"] as? String, let secret = d["clientSecret"] as? String,
+              let key = d["publishableKey"] as? String, !key.isEmpty else {
+            throw MarketError(message: "Ticket sales aren't set up on the server yet.")
+        }
+
+        var config = PaymentSheet.Configuration()
+        config.merchantDisplayName = "Artist Sphere"
+        config.apiClient = STPAPIClient(publishableKey: key)
+        config.returnURL = "artistsphere://stripe-redirect"
+        // Tickets are paid or not: no bank payments that clear days later.
+        config.allowsDelayedPaymentMethods = false
+        if let merchant = Pay.applePayMerchantId {
+            config.applePay = .init(merchantId: merchant, merchantCountryCode: "US")
+        }
+        let sheet = PaymentSheet(paymentIntentClientSecret: secret, configuration: config)
+        guard let presenter = UIApplication.shared.topViewController else {
+            _ = try? await call("ticketsConfirm", ["orderId": orderId, "cancel": true])
+            throw MarketError(message: "Couldn't open the payment screen.")
+        }
+        let result: PaymentSheetResult = await withCheckedContinuation { done in
+            sheet.present(from: presenter) { done.resume(returning: $0) }
+        }
+
+        switch result {
+        case .completed:
+            // Makes the tickets now rather than waiting for Stripe's webhook. If this call fails,
+            // the webhook still makes them, and they show in Your tickets.
+            if let o = try? await call("ticketsConfirm", ["orderId": orderId]), let order = BoughtOrder(o) {
+                return .bought(order)
+            }
+            throw MarketError(message: "You've paid. Your tickets will show in Pay → Your tickets in a moment.")
+        case .canceled:
+            _ = try? await call("ticketsConfirm", ["orderId": orderId, "cancel": true])
+            return .cancelled
+        case .failed(let error):
+            _ = try? await call("ticketsConfirm", ["orderId": orderId, "cancel": true])
+            throw MarketError(message: error.localizedDescription)
+        }
+    }
+
+    /// Tickets the signed-in user bought in the app.
+    static func mine() async throws -> [BoughtOrder] {
+        let d = try await call("ticketsMine", [:])
+        return (d["orders"] as? [[String: Any]] ?? []).compactMap(BoughtOrder.init)
     }
 
     // MARK: Reading
@@ -135,6 +203,41 @@ final class MyEventsModel: ObservableObject {
 
     var upcoming: [EventListing] { events.filter { !$0.isCancelled && !$0.isPast() } }
     var finished: [EventListing] { events.filter { $0.isCancelled || $0.isPast() }.reversed() }
+}
+
+/// One event kept live while someone buys tickets to it (what's left changes as others buy).
+@MainActor
+final class EventWatch: ObservableObject {
+    @Published private(set) var event: EventListing
+    @Published private(set) var gone = false
+    nonisolated(unsafe) private var listener: ListenerRegistration?
+
+    init(_ event: EventListing) {
+        self.event = event
+        listener = Tickets.listenEvent(event.id) { [weak self] e in
+            if let e { self?.event = e } else { self?.gone = true }
+        }
+    }
+
+    deinit { listener?.remove() }
+}
+
+/// The signed-in user's tickets (Pay → Your tickets).
+@MainActor
+final class MyTicketsModel: ObservableObject {
+    @Published private(set) var orders: [BoughtOrder] = []
+    @Published private(set) var loaded = false
+    @Published var error: String?
+
+    func load() async {
+        do {
+            orders = try await Tickets.mine()
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+        loaded = true
+    }
 }
 
 /// One event with its orders and tickets, kept live (the event's dashboard and door scanner).

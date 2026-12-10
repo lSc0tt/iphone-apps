@@ -1,7 +1,12 @@
-// Artist Sphere tickets: artists and venues sell tickets to their shows; anyone buys them on the
-// website (no app or account needed), and the host scans them at the door in the app.
+// Artist Sphere tickets: artists and venues sell tickets to their shows, and the host scans them at
+// the door in the app. People buy them two ways:
+//   in the app   ticketsBuy starts a PaymentIntent and the app pays it in Stripe's own payment
+//                sheet (card or Apple Pay), without leaving the app. The tickets show in the app
+//                (ticketsMine), with their QR codes.
+//   on the web   artistsphere.app/e/<event> with Stripe Checkout, for people without the app (a
+//                link shared on Instagram, a poster's QR code). No account needed.
 //
-// How the money moves: the same as Pay (payments.js). Each order is one Stripe Checkout payment, a
+// How the money moves: the same as Pay (payments.js). Each order is one payment, a
 // destination charge to the host's Stripe Express account (payouts/{uid}). The buyer pays the
 // ticket prices plus a service fee (Stripe's card fee + Artist Sphere's cut), so the host gets the
 // full ticket price. Artist Sphere's cut is 5% + 99¢ a ticket: ticketQuote() in common.js (= PayMath.ticketQuote).
@@ -17,9 +22,10 @@
 //                                still show on the page Stripe sends the buyer back to.
 //
 // Holds: starting checkout holds the tickets for 30 minutes (Stripe's shortest session). They're
-// released when Stripe says the session expired, when the buyer taps Back on Stripe's page, or by
-// the next checkout for the same event if Stripe's message never came. So two people can never buy
-// the last ticket.
+// released when Stripe says the session expired, when the buyer taps Back on Stripe's page or
+// closes the app's payment sheet, or by the next checkout for the same event if Stripe's message
+// never came (an app order's PaymentIntent is cancelled first, so it can't be paid after the hold
+// ends). So two people can never buy the last ticket.
 //
 // Security: the app's callables need sign-in and App Check. The website's API (ticketsApi, served
 // on artistsphere.app/api/tickets/... through Hosting) can't use App Check without adding reCAPTCHA
@@ -32,7 +38,7 @@ const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { logger } = require("firebase-functions/v2");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const {
-  STRIPE_SECRET_KEY, MAX_CENTS, ticketQuote, usd, stripe, isReady, limiter, requireUser,
+  STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, MAX_CENTS, ticketQuote, usd, stripe, isReady, limiter, requireUser,
 } = require("./common");
 
 const SITE = "https://artistsphere.app";
@@ -65,6 +71,8 @@ const isId = (s, max = 40) => typeof s === "string" && s.length > 0 && s.length 
 const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const newSecret = () => crypto.randomBytes(16).toString("hex"); // 32 hex characters, 128 bits
 const isSecret = (s) => typeof s === "string" && /^[a-f0-9]{32}$/.test(s);
+/** An app order's PaymentIntent that hasn't been paid yet, so it can still be cancelled. */
+const UNPAID = ["requires_payment_method", "requires_confirmation", "requires_action"];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -356,9 +364,22 @@ module.exports = ({ db, push }) => {
     });
   }
 
-  /** The payment went through: turn the held tickets into real ones. Safe to call twice. */
+  /** A website order's Checkout session was paid. */
   async function fulfill(session) {
     const orderId = session.client_reference_id || (session.metadata && session.metadata.orderId);
+    const details = session.customer_details || {};
+    await fulfillOrder(orderId, {
+      email: details.email,
+      holder: details.name,
+      paymentIntent: typeof session.payment_intent === "string" ? session.payment_intent : "",
+    });
+  }
+
+  /**
+   * The payment went through (website or app): turn the held tickets into real ones. Safe to call
+   * twice. `paid` fills in what the order doesn't already have (the website's buyer email).
+   */
+  async function fulfillOrder(orderId, paid = {}) {
     if (!isSecret(orderId)) return;
     let done = null;
     await db.runTransaction(async (t) => {
@@ -377,7 +398,7 @@ module.exports = ({ db, push }) => {
       if (event) t.update(eref, shift(event, order.lines, from, "sold"));
 
       const codes = [];
-      const holder = order.name || (session.customer_details && session.customer_details.name) || "";
+      const holder = order.name || paid.holder || "";
       for (const l of order.lines) {
         for (let i = 0; i < l.qty; i++) {
           const code = newSecret();
@@ -397,11 +418,11 @@ module.exports = ({ db, push }) => {
           });
         }
       }
-      const email = String((session.customer_details && session.customer_details.email) || "").slice(0, 300);
+      const email = String(paid.email || order.email || "").slice(0, 300);
       t.update(oref, {
         status: "paid",
         email,
-        paymentIntent: typeof session.payment_intent === "string" ? session.payment_intent : "",
+        paymentIntent: paid.paymentIntent || order.paymentIntent || "",
         ticketIds: codes,
         paidAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
@@ -414,6 +435,7 @@ module.exports = ({ db, push }) => {
     const when = e.startsAt ? eventTime(e) : "";
     const where = e.place ? e.place.name : "";
     const link = `${SITE}/t/${orderId}`;
+    const inApp = Boolean(done.buyerId);
     if (done.email) {
       const what = done.lines.map((l) => `${l.qty} × ${l.name}`).join(", ");
       const title = e.title || "the event";
@@ -423,10 +445,13 @@ module.exports = ({ db, push }) => {
           subject: `Your tickets: ${e.title || "Artist Sphere event"}`,
           text: `Thanks${done.name ? `, ${done.name}` : ""}! You have ${what} for ${title}`
             + `${where ? ` at ${where}` : ""}${when ? `, ${when}` : ""}.\n\n`
-            + `Your tickets (show the QR codes at the door):\n${link}\n\nKeep this email: anyone with the link can open your tickets.`,
+            + (inApp ? "Your tickets are in the Artist Sphere app: Pay → Your tickets. They're also here:\n" : "Your tickets (show the QR codes at the door):\n")
+            + `${link}\n\nKeep this email: anyone with the link can open your tickets.`,
           html: `<p>Thanks${done.name ? `, ${escapeHtml(done.name)}` : ""}! You have ${escapeHtml(what)} for <b>${escapeHtml(title)}</b>`
             + `${where ? ` at ${escapeHtml(where)}` : ""}${when ? `, ${escapeHtml(when)}` : ""}.</p>`
-            + `<p><a href="${link}">Open your tickets</a> and show the QR codes at the door.</p>`
+            + (inApp ? "<p>Your tickets are in the Artist Sphere app: <b>Pay → Your tickets</b>. Show the QR codes at the door.</p>"
+              + `<p>They're also here: <a href="${link}">open your tickets</a>.</p>`
+              : `<p><a href="${link}">Open your tickets</a> and show the QR codes at the door.</p>`)
             + "<p>Keep this email: anyone with the link can open your tickets.</p>",
         },
         createdAt: FieldValue.serverTimestamp(),
@@ -467,6 +492,11 @@ module.exports = ({ db, push }) => {
     for (const doc of stale.docs) {
       const sid = doc.get("sessionId");
       try {
+        if (doc.get("buyerId")) {
+          // An app order: its hold is over, so stop the payment (unless it went through).
+          await settleAppOrder(doc.id, doc.get("paymentIntent"), true);
+          continue;
+        }
         const s = sid ? await stripe().checkout.sessions.retrieve(sid) : null;
         if (s && s.status === "complete" && s.payment_status === "paid") await fulfill(s);
         else if (!s || s.status === "expired") await release(doc.id, "expired");
@@ -476,11 +506,45 @@ module.exports = ({ db, push }) => {
     }
   }
 
+  /**
+   * Asks Stripe about an app order's payment. Paid: the tickets are made. Not paid and `stop`
+   * (the buyer closed the sheet, or the hold ran out): the payment is cancelled so it can't go
+   * through later, and the tickets go back on sale. Returns the order's status afterwards.
+   */
+  async function settleAppOrder(orderId, piId, stop) {
+    let pi = piId ? await stripe().paymentIntents.retrieve(piId) : null;
+    if (pi && pi.status === "succeeded") {
+      await fulfillOrder(orderId, { paymentIntent: pi.id });
+    } else if (stop) {
+      if (pi && UNPAID.includes(pi.status)) {
+        try {
+          pi = await stripe().paymentIntents.cancel(pi.id);
+        } catch (e) {
+          // It was paid in the meantime: look again.
+          pi = await stripe().paymentIntents.retrieve(pi.id);
+          if (pi.status === "succeeded") await fulfillOrder(orderId, { paymentIntent: pi.id });
+        }
+      }
+      if (!pi || pi.status === "canceled") await release(orderId, "expired");
+    }
+    const after = await orderRef(orderId).get();
+    return after.exists ? after.get("status") : "expired";
+  }
+
   /** Stripe events, from stripeWebhook in payments.js. */
   async function onTicketEvent(event) {
     const o = event.data.object;
     const ours = (s) => s && s.metadata && s.metadata.kind === "tickets";
+    // Bought in the app (a plain PaymentIntent). Website orders' PaymentIntents are handled
+    // through their Checkout session events instead, which carry the buyer's email.
+    const fromApp = ours(o) && o.metadata.source === "app" && isSecret(o.metadata.orderId);
     switch (event.type) {
+      case "payment_intent.succeeded":
+        if (fromApp) await fulfillOrder(o.metadata.orderId, { paymentIntent: o.id });
+        break;
+      case "payment_intent.canceled":
+        if (fromApp) await release(o.metadata.orderId, "expired");
+        break;
       case "checkout.session.completed":
         if (ours(o) && o.payment_status === "paid") await fulfill(o);
         break;
@@ -502,6 +566,178 @@ module.exports = ({ db, push }) => {
         break;
     }
   }
+
+  /**
+   * Holds the tickets for a new pending order (website or app). `buyerId` and `email` are set for
+   * app orders. Throws a message for the buyer if they can't be had.
+   */
+  async function holdOrder({ eventId, hostId, items, name, buyerId = "", email = "" }) {
+    const orderId = newSecret();
+    const expiresAt = Date.now() + HOLD_MINUTES * 60 * 1000 + 60 * 1000;
+    let order, event;
+    await db.runTransaction(async (t) => {
+      const eref = eventRef(eventId);
+      const snap = await t.get(eref);
+      if (!snap.exists) throw new HttpsError("not-found", "This event doesn't exist.");
+      event = snap.data();
+      if (event.status === "cancelled") throw new HttpsError("failed-precondition", "This event was cancelled.");
+      if (event.status !== "onSale") throw new HttpsError("failed-precondition", "Tickets aren't on sale right now.");
+      if (event.startsAt.toMillis() < Date.now()) throw new HttpsError("failed-precondition", "This event has already happened.");
+      order = priceOrder(event, items);
+      t.update(eref, shift(event, order.lines, null, "held"));
+      t.create(orderRef(orderId), {
+        id: orderId,
+        eventId,
+        hostId,
+        eventTitle: event.title,
+        name,
+        email: String(email || "").slice(0, 300),
+        // The app user who bought it; empty for website orders.
+        buyerId,
+        lines: order.lines,
+        count: order.count,
+        subtotal: order.subtotal,
+        fee: order.fee,
+        // Artist Sphere's cut, part of `fee`.
+        platform: order.platform,
+        total: order.total,
+        status: "pending",
+        sessionId: "",
+        paymentIntent: "",
+        expiresAt: Timestamp.fromMillis(expiresAt),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    });
+    return { orderId, order, event, expiresAt };
+  }
+
+  /** What the app shows for one of the buyer's orders, with each ticket's QR code text. */
+  async function appOrder(id, o) {
+    const esnap = await eventRef(o.eventId).get();
+    const e = esnap.exists ? esnap.data() : null;
+    let tickets = [];
+    if (o.status !== "pending" && (o.ticketIds || []).length) {
+      const docs = await Promise.all(o.ticketIds.map((c) => eventRef(o.eventId).collection("tickets").doc(c).get()));
+      tickets = docs.filter((x) => x.exists).map((x) => {
+        const k = x.data();
+        return { id: k.id, tierName: k.tierName, holderName: k.holderName, n: k.n, of: k.of, status: k.status, qr: qrText(o.eventId, k.id) };
+      });
+    }
+    return {
+      id,
+      status: o.status,
+      name: o.name,
+      lines: o.lines.map((l) => ({ tierId: l.tierId, name: l.name, qty: l.qty, price: l.price })),
+      count: o.count,
+      subtotal: o.subtotal,
+      fee: o.fee,
+      total: o.total,
+      event: e ? { ...publicEvent(o.eventId, e), hostId: e.hostId || "" } : null,
+      tickets,
+    };
+  }
+
+  // MARK: Buying in the app
+
+  /**
+   * Holds the tickets and starts the payment; the app finishes it in Stripe's payment sheet (card
+   * or Apple Pay) and then calls ticketsConfirm.
+   */
+  const ticketsBuy = onCall(callable, async (req) => {
+    const uid = requireUser(req);
+    const d = req.data || {};
+    if (!isId(d.eventId)) throw new HttpsError("not-found", "This event doesn't exist.");
+    // Like the website: 10 checkouts an hour, plus the event's shared cap.
+    await limitBoth(req, uid, "ticketsBuy", 10, 30);
+    await limit(`ticketsCheckout_event_${d.eventId}`, 600, hour);
+
+    const first = await eventRef(d.eventId).get();
+    if (!first.exists) throw new HttpsError("not-found", "This event doesn't exist.");
+    const hostId = first.get("hostId");
+    if (hostId === uid) throw new HttpsError("failed-precondition", "This is your own event.");
+    const [me, host] = await Promise.all([db.doc(`users/${uid}`).get(), db.doc(`users/${hostId}`).get()]);
+    if ((host.get("blocked") || []).includes(uid) || (me.get("blocked") || []).includes(hostId)) {
+      throw new HttpsError("permission-denied", "You can't buy tickets to this event.");
+    }
+    // No name typed: the one on their profile.
+    let name = text(d.name, BUYER_NAME_LENGTH);
+    if (!name) name = (await profile(uid).catch(() => ({ name: "" }))).name.slice(0, BUYER_NAME_LENGTH);
+    if (!name) throw bad("Type the name for the guest list.");
+
+    // Give back this buyer's own unfinished holds (an earlier sheet they left), and anyone's stale ones.
+    const mine = await db.collection("ticketOrders").where("buyerId", "==", uid).where("status", "==", "pending").limit(5).get();
+    for (const doc of mine.docs) {
+      await settleAppOrder(doc.id, doc.get("paymentIntent"), true).catch((e) => logger.warn("old hold not settled", { id: doc.id, e: e.message }));
+    }
+    await settleStale(d.eventId).catch((e) => logger.warn("settleStale failed", { eventId: d.eventId, e: e.message }));
+
+    const payout = await db.doc(`payouts/${hostId}`).get();
+    const destination = payout.exists ? payout.get("accountId") : "";
+    const acct = destination ? await stripe().accounts.retrieve(destination) : null;
+    if (!isReady(acct)) throw new HttpsError("failed-precondition", "Tickets aren't on sale right now. Try again later.");
+
+    const email = req.auth.token.email || "";
+    const { orderId, order, event } = await holdOrder({ eventId: d.eventId, hostId, items: d.items, name, buyerId: uid, email });
+
+    let pi;
+    try {
+      pi = await stripe().paymentIntents.create({
+        amount: order.total,
+        currency: "usd",
+        // Cards and Apple Pay. No delayed methods, so a ticket is paid or it isn't.
+        payment_method_types: ["card"],
+        application_fee_amount: order.fee,
+        transfer_data: { destination },
+        description: `Artist Sphere tickets: ${event.title}`.slice(0, 250),
+        receipt_email: email || undefined,
+        metadata: { kind: "tickets", source: "app", orderId, eventId: d.eventId, buyerId: uid },
+      }, { idempotencyKey: `artistsphere-tickets-${orderId}` });
+    } catch (e) {
+      logger.error("ticket payment failed to start", { orderId, e: e.message });
+      await release(orderId, "failed");
+      throw new HttpsError("unavailable", "Couldn't start the payment. Try again in a minute.");
+    }
+    await orderRef(orderId).update({ paymentIntent: pi.id });
+    return {
+      orderId,
+      clientSecret: pi.client_secret,
+      publishableKey: STRIPE_PUBLISHABLE_KEY.value(),
+      subtotal: order.subtotal,
+      fee: order.fee,
+      total: order.total,
+    };
+  });
+
+  /**
+   * The payment sheet closed. Paid: makes the tickets now (not waiting for the webhook) and returns
+   * the order. `cancel` (the buyer backed out): stops the payment and gives the tickets back.
+   */
+  const ticketsConfirm = onCall(callable, async (req) => {
+    const uid = requireUser(req);
+    const d = req.data || {};
+    if (!isSecret(d.orderId)) throw new HttpsError("not-found", "Unknown order.");
+    await limitBoth(req, uid, "ticketsConfirm", 60, 200);
+    const snap = await orderRef(d.orderId).get();
+    if (!snap.exists || snap.get("buyerId") !== uid) throw new HttpsError("not-found", "Unknown order.");
+    if (snap.get("status") === "pending") {
+      await settleAppOrder(d.orderId, snap.get("paymentIntent"), d.cancel === true);
+    }
+    const after = await orderRef(d.orderId).get();
+    return appOrder(d.orderId, after.data());
+  });
+
+  /** The signed-in user's ticket orders from the app, newest first, with their tickets. */
+  const ticketsMine = onCall(callable, async (req) => {
+    const uid = requireUser(req);
+    await limitBoth(req, uid, "ticketsMine", 300, 600);
+    const q = await db.collection("ticketOrders").where("buyerId", "==", uid).limit(300).get();
+    const orders = q.docs
+      .filter((x) => ["paid", "refunded", "disputed"].includes(x.get("status")))
+      .sort((a, b) => (b.get("createdAt") ? b.get("createdAt").toMillis() : 0) - (a.get("createdAt") ? a.get("createdAt").toMillis() : 0))
+      .slice(0, 50);
+    return { orders: await Promise.all(orders.map((x) => appOrder(x.id, x.data()))) };
+  });
 
   // MARK: The website (artistsphere.app/e/<event> and /t/<order>)
 
@@ -532,41 +768,7 @@ module.exports = ({ db, push }) => {
     const acct = destination ? await stripe().accounts.retrieve(destination) : null;
     if (!isReady(acct)) throw new HttpsError("failed-precondition", "Tickets aren't on sale right now. Try again later.");
 
-    // Hold the tickets.
-    const orderId = newSecret();
-    const expiresAt = Date.now() + HOLD_MINUTES * 60 * 1000 + 60 * 1000;
-    let order, event;
-    await db.runTransaction(async (t) => {
-      const eref = eventRef(d.eventId);
-      const snap = await t.get(eref);
-      event = snap.data();
-      if (event.status === "cancelled") throw new HttpsError("failed-precondition", "This event was cancelled.");
-      if (event.status !== "onSale") throw new HttpsError("failed-precondition", "Tickets aren't on sale right now.");
-      if (event.startsAt.toMillis() < Date.now()) throw new HttpsError("failed-precondition", "This event has already happened.");
-      order = priceOrder(event, d.items);
-      t.update(eref, shift(event, order.lines, null, "held"));
-      t.create(orderRef(orderId), {
-        id: orderId,
-        eventId: d.eventId,
-        hostId,
-        eventTitle: event.title,
-        name,
-        email: "",
-        lines: order.lines,
-        count: order.count,
-        subtotal: order.subtotal,
-        fee: order.fee,
-        // Artist Sphere's cut, part of `fee`.
-        platform: order.platform,
-        total: order.total,
-        status: "pending",
-        sessionId: "",
-        paymentIntent: "",
-        expiresAt: Timestamp.fromMillis(expiresAt),
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    });
+    const { orderId, order, event, expiresAt } = await holdOrder({ eventId: d.eventId, hostId, items: d.items, name });
 
     const when = eventTime(event);
     let session;
@@ -719,7 +921,7 @@ module.exports = ({ db, push }) => {
   );
 
   return {
-    functions: { eventsSave, eventsDelete, eventsDeleteAll, ticketsCheckIn, ticketsApi },
+    functions: { eventsSave, eventsDelete, eventsDeleteAll, ticketsCheckIn, ticketsBuy, ticketsConfirm, ticketsMine, ticketsApi },
     onTicketEvent,
   };
 };

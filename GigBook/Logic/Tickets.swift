@@ -1,8 +1,9 @@
 import Foundation
 
-// Tickets: artists and venues sell tickets to their own events. Fans buy on the website
-// (artistsphere.app/e/<event>), with no app or account; the host scans the QR codes at the door
-// in the app. Plain Foundation so the tests can run it on macOS; the Firebase code is in
+// Tickets: artists and venues sell tickets to their own events. People with the app buy right in
+// it (Stripe's payment sheet, card or Apple Pay) and keep their tickets in it; people without it
+// buy on the website (artistsphere.app/e/<event>). The host scans the QR codes at the door in the
+// app. Plain Foundation so the tests can run it on macOS; the Firebase code is in
 // GigBook/Market/TicketsBackend.swift and the server is firebase/functions/tickets.js.
 //
 // Money moves the same way as Pay: the buyer pays the ticket prices plus a service fee (Stripe's card
@@ -297,6 +298,159 @@ enum ScanResult: Equatable {
         case .otherEvent: return "This ticket is for a different event."
         case .unknown: return "This QR code isn't an Artist Sphere ticket for this event."
         }
+    }
+}
+
+/// What someone is about to buy in the app: how many of each tier. The server prices it again.
+struct TicketCart: Equatable {
+    /// Tier ID → how many.
+    var qty: [String: Int] = [:]
+
+    func count(_ tier: TicketTier) -> Int { qty[tier.id] ?? 0 }
+    var count: Int { qty.values.reduce(0, +) }
+
+    /// Ticket prices added up: what the host gets.
+    func subtotal(_ event: EventListing) -> Int {
+        event.tiers.reduce(0) { $0 + $1.price * count($1) }
+    }
+
+    /// Prices, service fee and total; nil while nothing is picked.
+    func quote(_ event: EventListing) -> PayMath.Quote? {
+        count == 0 ? nil : PayMath.ticketQuote(subtotal(event), count: count)
+    }
+
+    /// The most of `tier` that can be picked: what's left, within the per-order limit.
+    func maximum(_ tier: TicketTier, in event: EventListing) -> Int {
+        let room = TicketRules.maxPerOrder - (count - count(tier))
+        return max(0, min(event.left(tier), room))
+    }
+
+    mutating func set(_ tier: TicketTier, _ n: Int, in event: EventListing) {
+        let v = min(max(0, n), maximum(tier, in: event))
+        qty[tier.id] = v == 0 ? nil : v
+    }
+
+    /// Drops tiers that are gone, and trims picks to what's left (the event changes live).
+    mutating func fit(_ event: EventListing) {
+        for (id, n) in qty {
+            guard let tier = event.tiers.first(where: { $0.id == id }) else {
+                qty[id] = nil
+                continue
+            }
+            let left = event.left(tier)
+            qty[id] = min(n, left) == 0 ? nil : min(n, left)
+        }
+    }
+
+    /// What ticketsBuy expects.
+    var items: [[String: Any]] {
+        qty.keys.sorted().map { ["tierId": $0, "qty": qty[$0] ?? 0] }
+    }
+}
+
+/// One ticket the signed-in user bought in the app, from ticketsMine / ticketsConfirm.
+struct BoughtTicket: Equatable, Hashable, Identifiable {
+    var id: String
+    var tierName: String
+    var holderName: String
+    var n: Int
+    var of: Int
+    var status: TicketStatus
+    /// What the QR code says (TicketCode).
+    var qr: String
+
+    init?(_ d: [String: Any]) {
+        guard let id = d["id"] as? String, let qr = d["qr"] as? String else { return nil }
+        self.id = id
+        self.qr = qr
+        tierName = d["tierName"] as? String ?? ""
+        holderName = d["holderName"] as? String ?? ""
+        n = (d["n"] as? NSNumber)?.intValue ?? 1
+        of = (d["of"] as? NSNumber)?.intValue ?? 1
+        status = TicketStatus(rawValue: d["status"] as? String ?? "") ?? .valid
+    }
+
+    /// The first 8 characters, for reading out at the door if the code won't scan.
+    var short: String { String(id.prefix(8)).uppercased() }
+}
+
+/// One of the signed-in user's ticket orders, with the event as it is now.
+struct BoughtOrder: Equatable, Hashable, Identifiable {
+    struct Event: Equatable, Hashable {
+        var id: String
+        var hostId: String
+        var title: String
+        var details: String
+        var startsAt: Date
+        var placeName: String
+        var placeAddress: String
+        var hostName: String
+        /// onSale, paused, cancelled or past.
+        var status: String
+    }
+
+    var id: String
+    var status: OrderStatus
+    var name: String
+    var lines: [OrderLine]
+    var count: Int
+    var subtotal: Int
+    var fee: Int
+    var total: Int
+    var event: Event?
+    var tickets: [BoughtTicket]
+
+    init?(_ d: [String: Any]) {
+        guard let id = d["id"] as? String else { return nil }
+        self.id = id
+        status = OrderStatus(rawValue: d["status"] as? String ?? "") ?? .pending
+        name = d["name"] as? String ?? ""
+        lines = (d["lines"] as? [[String: Any]] ?? []).map {
+            OrderLine(tierId: $0["tierId"] as? String ?? "", name: $0["name"] as? String ?? "",
+                      price: ($0["price"] as? NSNumber)?.intValue ?? 0, qty: ($0["qty"] as? NSNumber)?.intValue ?? 0)
+        }
+        count = (d["count"] as? NSNumber)?.intValue ?? lines.reduce(0) { $0 + $1.qty }
+        subtotal = (d["subtotal"] as? NSNumber)?.intValue ?? 0
+        fee = (d["fee"] as? NSNumber)?.intValue ?? 0
+        total = (d["total"] as? NSNumber)?.intValue ?? 0
+        tickets = (d["tickets"] as? [[String: Any]] ?? []).compactMap(BoughtTicket.init)
+        if let e = d["event"] as? [String: Any], let eid = e["id"] as? String {
+            let place = e["place"] as? [String: Any] ?? [:]
+            event = Event(id: eid,
+                          hostId: e["hostId"] as? String ?? "",
+                          title: e["title"] as? String ?? "",
+                          details: e["details"] as? String ?? "",
+                          startsAt: (e["startsAt"] as? String).flatMap(BoughtOrder.isoDate) ?? .distantPast,
+                          placeName: place["name"] as? String ?? "",
+                          placeAddress: place["address"] as? String ?? "",
+                          hostName: e["hostName"] as? String ?? "",
+                          status: e["status"] as? String ?? "")
+        }
+    }
+
+    /// JavaScript's toISOString, with milliseconds ("2027-03-14T01:00:00.000Z") or without.
+    static func isoDate(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)
+    }
+
+    var summary: String { lines.map { "\($0.qty) × \($0.name)" }.joined(separator: ", ") }
+
+    /// Still to go to (not over, not cancelled, not refunded).
+    func isUpcoming(now: Date = Date()) -> Bool {
+        guard status == .paid, let e = event else { return false }
+        return e.status != "cancelled" && e.startsAt.addingTimeInterval(6 * 3600) > now
+    }
+
+    /// Coming up first (soonest first), then the rest (latest first).
+    static func sorted(_ orders: [BoughtOrder], now: Date = Date()) -> (upcoming: [BoughtOrder], past: [BoughtOrder]) {
+        let date = { (o: BoughtOrder) in o.event?.startsAt ?? .distantPast }
+        let up = orders.filter { $0.isUpcoming(now: now) }.sorted { date($0) < date($1) }
+        let rest = orders.filter { !$0.isUpcoming(now: now) }.sorted { date($0) > date($1) }
+        return (up, rest)
     }
 }
 

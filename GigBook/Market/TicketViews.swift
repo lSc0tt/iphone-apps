@@ -1,10 +1,338 @@
 import AVFoundation
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
 
-// Selling tickets: a host's events, the event editor, its sales dashboard and guest list, the
-// door scanner, and the Events tab on profiles. Fans buy on the website, not in the app
-// (artistsphere.app/e/<event>); the logic is GigBook/Logic/Tickets.swift.
+// Tickets: a host's events, the event editor, its sales dashboard and guest list, the door
+// scanner, and the Events tab on profiles. Buying is in the app too: the checkout sheet (Stripe's
+// payment sheet, card or Apple Pay) and Your tickets with their QR codes. Nothing in the app sends
+// anyone to the website; the ticket page (artistsphere.app/e/<event>) is for people without the
+// app. The logic is GigBook/Logic/Tickets.swift.
+
+// MARK: Buying
+
+/// Pick tickets and pay, without leaving the app.
+struct BuyTicketsView: View {
+    @StateObject private var watch: EventWatch
+    @Environment(\.dismiss) private var dismiss
+    @State private var cart = TicketCart()
+    @State private var name = ""
+    @State private var paying = false
+    @State private var error: String?
+    @State private var bought: BoughtOrder?
+
+    init(event: EventListing) {
+        _watch = StateObject(wrappedValue: EventWatch(event))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let bought {
+                    BoughtOrderView(order: bought, justBought: true)
+                } else {
+                    form(watch.event)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(bought == nil ? "Cancel" : "Done") { dismiss() }
+                        .disabled(paying)
+                }
+            }
+        }
+        .interactiveDismissDisabled(paying)
+        .onChange(of: watch.event) { _, e in cart.fit(e) }
+        .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func form(_ e: EventListing) -> some View {
+        let quote = cart.quote(e)
+        return Form {
+            Section {
+                HStack(alignment: .top, spacing: 12) {
+                    EventDateBadge(date: e.startsAt)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(e.title).font(.headline)
+                        Text(e.startsAt.formatted(date: .complete, time: .shortened)).font(.subheadline)
+                        Text(e.place.label).font(.subheadline).foregroundStyle(.secondary)
+                        if !e.hostName.isEmpty {
+                            Text("Hosted by \(e.hostName)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+                if !e.details.trimmed.isEmpty {
+                    Text(e.details).font(.subheadline)
+                }
+            }
+
+            if !e.canBuy() {
+                Section {
+                    Label(e.isCancelled ? "This event was cancelled." : e.isPast() ? "This event has already happened."
+                          : e.status == .paused ? "Tickets aren't on sale right now." : "Sold out.",
+                          systemImage: "ticket")
+                }
+            }
+
+            Section {
+                ForEach(e.tiers) { t in
+                    tierRow(t, in: e)
+                }
+            } header: {
+                Text("Tickets")
+            } footer: {
+                Text("Prices include the service fee. Up to \(TicketRules.maxPerOrder) tickets an order.")
+            }
+
+            Section {
+                TextField("Your name", text: $name)
+                    .textContentType(.name)
+                    .onChange(of: name) { _, v in if v.count > 80 { name = String(v.prefix(80)) } }
+            } header: {
+                Text("Name for the guest list")
+            } footer: {
+                Text("Leave it blank to use your profile name.")
+            }
+
+            if let quote {
+                Section {
+                    LabeledContent("Tickets (\(cart.count))", value: PayMath.format(quote.amount))
+                    LabeledContent("Service fee", value: PayMath.format(quote.fee))
+                    LabeledContent("Total", value: PayMath.format(quote.total)).bold()
+                } footer: {
+                    Text("Pay with a card or Apple Pay, right here through Stripe. The host gets the full ticket price; the service fee covers card processing and Artist Sphere. Your tickets show up in the app straight away.")
+                }
+                Section {
+                    Button {
+                        Task { await pay(e) }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if paying { ProgressView() } else { Text("Pay \(PayMath.format(quote.total))").bold() }
+                            Spacer()
+                        }
+                    }
+                    .disabled(paying || !e.canBuy())
+                }
+            }
+        }
+        .navigationTitle("Tickets")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func tierRow(_ t: TicketTier, in e: EventListing) -> some View {
+        let left = e.left(t)
+        let n = cart.count(t)
+        return HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.name).font(.headline)
+                if !t.details.isEmpty { Text(t.details).font(.caption).foregroundStyle(.secondary) }
+                Text(PayMath.format(EventListing.allIn(t.price)) + " incl. fees").font(.subheadline).monospacedDigit()
+                if left == 0 {
+                    Text("Sold out").font(.caption.bold()).foregroundStyle(.red)
+                } else if left <= 10 {
+                    Text("Only \(left) left").font(.caption.bold()).foregroundStyle(.orange)
+                }
+            }
+            Spacer()
+            if left > 0 && e.canBuy() {
+                Stepper(value: Binding(get: { n }, set: { cart.set(t, $0, in: e) }),
+                        in: 0...max(n, cart.maximum(t, in: e))) {
+                    Text("\(n)").monospacedDigit().font(.headline)
+                }
+                .fixedSize()
+                .accessibilityLabel("\(t.name) tickets")
+                .accessibilityValue("\(n)")
+            }
+        }
+    }
+
+    private func pay(_ e: EventListing) async {
+        paying = true
+        defer { paying = false }
+        do {
+            switch try await Tickets.buy(eventId: e.id, cart: cart, name: name) {
+            case .bought(let order):
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                bought = order
+            case .cancelled:
+                break
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Every ticket you've bought in the app (Pay → Your tickets).
+struct MyTicketsView: View {
+    @StateObject private var model = MyTicketsModel()
+
+    var body: some View {
+        let split = BoughtOrder.sorted(model.orders)
+        List {
+            if !split.upcoming.isEmpty {
+                Section("Coming up") {
+                    ForEach(split.upcoming) { o in
+                        NavigationLink { BoughtOrderView(order: o) } label: { BoughtOrderRow(order: o) }
+                    }
+                }
+            }
+            if !split.past.isEmpty {
+                Section("Past, cancelled and refunded") {
+                    ForEach(split.past) { o in
+                        NavigationLink { BoughtOrderView(order: o) } label: { BoughtOrderRow(order: o) }
+                    }
+                }
+            }
+            if model.loaded && model.orders.isEmpty {
+                ContentUnavailableView("No tickets yet", systemImage: "ticket",
+                                       description: Text(model.error ?? "Tickets you buy from an artist's or venue's Events tab show up here, ready to scan at the door."))
+            }
+        }
+        .overlay { if !model.loaded { ProgressView() } }
+        .navigationTitle("Your tickets")
+        .task { await model.load() }
+        .refreshable { await model.load() }
+    }
+}
+
+struct BoughtOrderRow: View {
+    let order: BoughtOrder
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let e = order.event { EventDateBadge(date: e.startsAt) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(order.event?.title ?? "Event").font(.headline).lineLimit(2)
+                Text(order.summary).font(.caption).foregroundStyle(.secondary)
+                if let note = BoughtOrderView.note(order) {
+                    Text(note).font(.caption.bold()).foregroundStyle(.red)
+                }
+            }
+        }
+    }
+}
+
+/// One order: the event, and each ticket's QR code to show at the door.
+struct BoughtOrderView: View {
+    let order: BoughtOrder
+    var justBought = false
+
+    /// Why these tickets won't get anyone in, if they won't.
+    static func note(_ o: BoughtOrder) -> String? {
+        if o.status == .refunded { return "Refunded" }
+        if o.status == .disputed { return "Disputed" }
+        if o.event?.status == "cancelled" { return "Event cancelled" }
+        return nil
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                if justBought {
+                    Label("You're going! Your tickets are also in Pay → Your tickets.", systemImage: "checkmark.seal.fill")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.green)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let e = order.event {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(e.title).font(.title2.bold())
+                        Text(e.startsAt.formatted(date: .complete, time: .shortened))
+                        Text([e.placeName, e.placeAddress].filter { !$0.isEmpty }.joined(separator: ", "))
+                            .foregroundStyle(.secondary)
+                        if !e.hostName.isEmpty {
+                            Text("Hosted by \(e.hostName)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let note = Self.note(order) {
+                    Label(order.status == .paid ? "\(note). Contact the host about a refund." : "\(note): these tickets won't scan at the door.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(order.tickets) { t in
+                    TicketCardView(ticket: t, voided: order.status != .paid)
+                }
+                VStack(spacing: 6) {
+                    LabeledContent(order.summary, value: PayMath.format(order.subtotal))
+                    LabeledContent("Service fee", value: PayMath.format(order.fee))
+                    LabeledContent("Paid", value: PayMath.format(order.total)).bold()
+                }
+                .font(.subheadline)
+                .padding()
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .padding()
+        }
+        .navigationTitle("Tickets")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// One ticket: a big QR code for the door scanner.
+struct TicketCardView: View {
+    let ticket: BoughtTicket
+    let voided: Bool
+
+    private var usable: Bool { !voided && ticket.status == .valid }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text(ticket.tierName).font(.headline)
+                Spacer()
+                if ticket.of > 1 { Text("\(ticket.n) of \(ticket.of)").font(.subheadline).foregroundStyle(.secondary) }
+            }
+            QRCodeImage(text: ticket.qr)
+                .frame(width: 220, height: 220)
+                .opacity(usable ? 1 : 0.25)
+                .accessibilityLabel("Ticket QR code")
+            Text(ticket.short).font(.caption.monospaced()).foregroundStyle(.secondary)
+            if !ticket.holderName.isEmpty { Text(ticket.holderName).font(.subheadline) }
+            if ticket.status == .used {
+                Text("Scanned in").font(.caption.bold()).foregroundStyle(.secondary)
+            } else if !usable {
+                Text("Not valid").font(.caption.bold()).foregroundStyle(.red)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.purple.opacity(0.3)))
+        .environment(\.colorScheme, .light)
+    }
+}
+
+/// A QR code drawn on the phone (no network), crisp at any size.
+struct QRCodeImage: View {
+    let text: String
+
+    var body: some View {
+        if let image = Self.make(text) {
+            Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
+        } else {
+            Image(systemName: "qrcode").resizable().scaledToFit().foregroundStyle(.secondary)
+        }
+    }
+
+    static func make(_ text: String) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let out = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)),
+              let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+}
 
 // MARK: Your events
 
@@ -33,7 +361,7 @@ struct EventsView: View {
                 }
                 .disabled(preparing)
             } footer: {
-                Text("Fans buy tickets on artistsphere.app with a card, Apple Pay or Google Pay. They don't need the app. They pay a service fee on top, so you get the full ticket price. You scan their tickets at the door.")
+                Text("People on Artist Sphere buy right in the app from your profile's Events tab, with a card or Apple Pay. Fans without the app can use your ticket link. Buyers pay a service fee on top, so you get the full ticket price. You scan their tickets at the door.")
             }
             if !model.upcoming.isEmpty {
                 Section("Coming up") {
@@ -354,10 +682,9 @@ struct EventDashboard: View {
                         ShareLink(item: url, subject: Text(e.title), message: Text("Tickets for \(e.title)")) {
                             Label("Share the ticket link", systemImage: "square.and.arrow.up")
                         }
-                        Link(destination: url) { Label("Open the ticket page", systemImage: "safari") }
                     }
                 } footer: {
-                    Text("Fans buy on the ticket page; they don't need the app. Post the link, put it in your bio, or turn it into a QR code for posters.")
+                    Text("People with the app buy from your profile's Events tab. For everyone else, post the link, put it in your bio, or turn it into a QR code for posters.")
                 }
             }
 
@@ -726,7 +1053,7 @@ struct ProfileEventsTab: View {
             if events.isEmpty {
                 if loaded {
                     ContentUnavailableView("No upcoming events", systemImage: "ticket",
-                                           description: Text(isMine ? "Make an event and share its ticket link. Fans buy on the web; they don't need the app."
+                                           description: Text(isMine ? "Make an event. People buy tickets right here on your profile, or from its ticket link."
                                                                     : "When \(name) sells tickets to a show, it shows up here."))
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 20)
@@ -749,7 +1076,7 @@ struct ProfileEventsTab: View {
 struct EventCard: View {
     let event: EventListing
     let mine: Bool
-    @Environment(\.openURL) private var openURL
+    @State private var buying = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -770,14 +1097,16 @@ struct EventCard: View {
         .padding(12)
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
         .contentShape(Rectangle())
+        .sheet(isPresented: $buying) { BuyTicketsView(event: event) }
     }
 
     @ViewBuilder private var action: some View {
         if mine {
             Text("\(event.ticketsSold) of \(event.capacity) sold").font(.caption.bold()).foregroundStyle(.secondary)
-        } else if event.canBuy(), let url = event.webURL {
-            // Tickets are bought on the website (Stripe Checkout), as for any real-world event.
-            Button("Tickets") { openURL(url) }
+        } else if event.canBuy() {
+            // Bought right here, in Stripe's payment sheet (a real-world event, so not Apple's
+            // in-app purchase: App Review guideline 3.1.3(e)).
+            Button("Tickets") { buying = true }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
         } else {

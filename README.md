@@ -33,7 +33,7 @@ from the Pay tab, or from *Pay* on a booked gig. The payer covers a service fee 
 gets the full amount. A booked gig paid in full through Artist Sphere is marked paid in the artist's
 tracker. Apple doesn't allow in-app purchase for real-world services like gigs, so Stripe is
 allowed here (App Review guideline 3.1.3(e)). The same goes for **tickets** to live events, which
-fans buy on the website (see Tickets below).
+people buy right in the app (see Tickets below).
 
 ## Artist Sphere: Firebase setup (one time)
 
@@ -145,21 +145,31 @@ Stripe → Disputes.
 Artists and venues sell tickets to their own events: **Pay → Sell tickets**, or the **Events** tab
 (the ticket icon) on their own profile. An event has a date, a place picked on Apple Maps, details,
 and up to 8 kinds of ticket (GA, VIP, Early bird...), each with a price ($1 to $1,000) and a
-number for sale. Fans buy on the website at `artistsphere.app/e/<event>`, with a card, Apple Pay or
-Google Pay through **Stripe Checkout**. They don't need the app or an account, and up to 10
-tickets fit in one order. The buyer pays a service fee on top (Stripe's card fee plus Artist Sphere's 5% + 99¢ a ticket), so the
+number for sale. Up to 10 tickets fit in one order. The buyer pays a service fee on top (Stripe's card fee plus Artist Sphere's 5% + 99¢ a ticket), so the
 host gets the full ticket price. A $20 ticket shows as $22.96 incl. fees and you keep $1.99. Prices are
-shown all-in, as the FTC's fee rule requires for live-event tickets. Tickets show up straight away on
-`artistsphere.app/t/<order>` with a QR code each. The host taps **Scan tickets at the door**, and
-the server marks each ticket used, so a screenshot can't get in twice. Other people's profiles show
-upcoming events with a **Tickets** button that opens the web page. The host gets a push for each
-sale and has a live guest list.
+shown all-in, as the FTC's fee rule requires for live-event tickets.
+
+- **In the app** (nothing opens a website): other people's profiles show upcoming events with a
+  **Tickets** button. It opens a checkout sheet (pick ticket types and how many, a name for the
+  guest list), then **Stripe's payment sheet** over the app, with a card or Apple Pay. The
+  tickets show straight away with a QR code each, and stay in **Pay → Your tickets**.
+- **On the web**, for fans without the app: `artistsphere.app/e/<event>` with **Stripe Checkout**
+  (card, Apple Pay or Google Pay, no account), and the tickets on `artistsphere.app/t/<order>`.
+  Hosts share this link from the event's dashboard.
+
+The host taps **Scan tickets at the door**, and the server marks each ticket used, so a screenshot
+can't get in twice. Tickets from the app and the web scan the same way. The host gets a push for
+each sale and has a live guest list.
 
 The code: `firebase/functions/tickets.js` (server), `firebase/site/event.*` and `tickets.*` (the
 two web pages), `GigBook/Logic/Tickets.swift` (logic, tested in `CoreTests/TicketsTests.swift`)
 and `GigBook/Market/TicketsBackend.swift` and `TicketViews.swift` (app). Only the functions write
 `events/`, `events/{id}/tickets/` and `ticketOrders/`; the rules make them read-only to the app.
 Starting checkout **holds** the tickets for 30 minutes so two people can't buy the last one.
+In the app that's `ticketsBuy` (holds the tickets and makes a PaymentIntent), then
+`ticketsConfirm` when the sheet closes (makes the tickets, or cancels the payment and gives them
+back), and `ticketsMine` for Your tickets. App orders carry `buyerId`; you can't buy tickets to
+your own event, or from a host who has blocked you.
 
 One-time setup, after the Payments setup above:
 
@@ -178,8 +188,11 @@ One-time setup, after the Payments setup above:
    keeps the SMTP password in Secret Manager. Without it, buyers still get their tickets on the page
    Stripe sends them back to, plus Stripe's receipt if receipts are on (Stripe → Settings → Emails →
    *Successful payments*), but they get no link to come back to.
-4. **Test**: in test mode, make an event in the app (payouts must be set up), open its ticket link,
-   buy with `4242 4242 4242 4242`, then scan the QR code from the app.
+   App purchases use the `payment_intent.succeeded` and `payment_intent.canceled` events the
+   webhook already has from the Payments setup.
+4. **Test**: in test mode, make an event in the app (payouts must be set up). From a second
+   account, open the host's profile → Events → **Tickets**, buy with `4242 4242 4242 4242`, and
+   check Pay → Your tickets. Then scan that QR code from the host's phone. Try the web link too.
 
 **Refunds and cancelled events.** Ticket sales are destination charges, so refunds are issued from
 **your** Stripe dashboard: Payments → the charge → Refund, and tick **Reverse the transfer** so the
