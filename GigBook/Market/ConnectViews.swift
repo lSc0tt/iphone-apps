@@ -26,14 +26,23 @@ struct BadgedIcon: View {
 
 // MARK: Messages
 
-/// All my conversations, newest first.
+/// All my conversations, newest first, with a search and a + to start a new one.
 struct InboxView: View {
+    /// Opens the chat with someone picked from New message (the Messages tab pushes it).
+    var onStart: (Identity) -> Void = { _ in }
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var connect: ConnectModel
+    @State private var search = ""
+    @State private var composing = false
+    @State private var picked: Identity?
 
     var body: some View {
         let me = session.uid ?? ""
-        let chats = Inbox.visible(connect.chats, me: me, blocked: session.blocked)
+        let all = Inbox.visible(connect.chats, me: me, blocked: session.blocked)
+        let key = search.searchKey
+        let chats = key.isEmpty ? all : all.filter {
+            ($0.otherName(of: me) + " " + $0.lastText).searchKey.contains(key)
+        }
         // Opened by value, not a destination closure: this list redraws whenever a message comes
         // in, and a redraw while a chat opens could otherwise push a blank screen.
         List(chats) { c in
@@ -42,23 +51,106 @@ struct InboxView: View {
             }
         }
         .listStyle(.plain)
+        .searchable(text: $search, prompt: "Search messages")
         .overlay {
-            if chats.isEmpty {
+            if all.isEmpty {
                 ContentUnavailableView {
                     Label("No messages yet", systemImage: "paperplane")
                 } description: {
                     Text(emptyText)
+                } actions: {
+                    Button("New message") { composing = true }
                 }
+            } else if chats.isEmpty {
+                ContentUnavailableView.search(text: search)
             }
         }
         .navigationTitle("Messages")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { composing = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("New message")
+            }
+        }
+        // The chat opens once the picker has gone, in this tab's stack.
+        .sheet(isPresented: $composing, onDismiss: {
+            if let p = picked { onStart(p) }
+            picked = nil
+        }) {
+            NewMessageSheet { p in
+                picked = p
+                composing = false
+            }
+        }
     }
 
     private var emptyText: String {
         switch session.role {
         case .artist: return "Open any venue or artist and tap Message to say hi, ask about the room or plan a night together."
         case .venue: return "Open any artist and tap Message to ask about their sound, their dates or their price."
-        default: return "Open any artist or venue in Discover and tap Message to ask about a show."
+        default: return "Tap + to message any artist or venue to ask about a show."
+        }
+    }
+}
+
+/// Pick anyone to message: every listed artist and venue, searchable (fans have no profiles to
+/// find, so they're reached by replying).
+struct NewMessageSheet: View {
+    let onPick: (Identity) -> Void
+    @EnvironmentObject private var session: Session
+    @Environment(\.dismiss) private var dismiss
+    @State private var people: [Identity] = []
+    @State private var search = ""
+    @State private var loading = true
+    @State private var error: String?
+
+    var body: some View {
+        let key = search.searchKey
+        let hidden = session.blocked.union([session.uid ?? ""])
+        let shown = people.filter { !hidden.contains($0.uid) && (key.isEmpty || ($0.name + " " + $0.city).searchKey.contains(key)) }
+        NavigationStack {
+            List(shown, id: \.uid) { p in
+                Button { onPick(p) } label: {
+                    HStack(spacing: 12) {
+                        Avatar(url: p.photoURL, name: p.name, size: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.name).font(.headline).foregroundStyle(.primary)
+                            Text([p.role.label, p.city].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search artists and venues")
+            .overlay {
+                if loading { ProgressView() }
+                else if shown.isEmpty {
+                    if search.isEmpty {
+                        ContentUnavailableView("Nobody to show", systemImage: "person.2", description: Text(error ?? "Artists and venues show up here once they publish a profile."))
+                    } else {
+                        ContentUnavailableView.search(text: search)
+                    }
+                }
+            }
+            .navigationTitle("New message")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        defer { loading = false }
+        do {
+            async let artists = Market.artists(genre: nil)
+            async let venues = Social.venues()
+            let a = try await artists
+            let v = try await venues
+            let list: [Identity] = a.map(\.identity) + v.map(\.identity)
+            people = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

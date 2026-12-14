@@ -108,7 +108,7 @@ struct FanAccountView: View {
                 Label("Fan account", systemImage: Role.fan.icon).font(.headline)
                 if let email = Auth.auth().currentUser?.email { LabeledContent("Signed in as", value: email) }
             } footer: {
-                Text("Find venues and artists in Discover, and buy tickets from their Events tab. Your tickets are in the Tickets tab.")
+                Text("Find venues and artists with the magnifying glass on Home, and buy tickets from their Events tab. Your tickets are in the Tickets tab.")
             }
             FanCardSection()
             Section {

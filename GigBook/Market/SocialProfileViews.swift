@@ -299,10 +299,20 @@ struct DiscoverView: View {
     @State private var loading = false
     @State private var error: String?
 
+    /// Pushed from Home's search button, inside Home's navigation stack.
+    var embedded = false
+
     var body: some View {
+        if embedded {
+            discoverList
+        } else {
+            NavigationStack { discoverList.appRoutes() }
+        }
+    }
+
+    @ViewBuilder private var discoverList: some View {
         // Fans have no profile, so their city is the private one on their account.
         let city = session.role == .fan ? session.city : social.me?.city ?? ""
-        NavigationStack {
             List {
                 if session.role == .fan {
                     Section {
@@ -349,12 +359,10 @@ struct DiscoverView: View {
             .overlay { if loading && venues.isEmpty && artists.isEmpty { ProgressView() } }
             .searchable(text: $text, prompt: Text(tab == .venues ? "Venue, city or genre" : "Name, genre or style"))
             .navigationTitle("Discover")
-            .appRoutes()
             .refreshable { await load() }
             // Each tab loads once, not again every time you come back from a profile (that reload
             // jumped the list back to the top). Pull down to refresh.
             .task(id: tab) { if !loadedTabs.contains(tab) { await load() } }
-        }
     }
 
     private func load() async {

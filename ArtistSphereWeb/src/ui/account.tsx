@@ -126,7 +126,7 @@ export function FanAccountScreen() {
           {Session.email && <LabeledRow label="Signed in as" value={Session.email} />}
           <LabeledRow label="Settings" onClick={() => nav.push(() => <AccountSettings />)} />
         </Card>
-        <Footnote>Find venues and artists in Discover, and buy tickets from their Events tab. Your tickets are in the Tickets tab.</Footnote>
+        <Footnote>Find venues and artists with the magnifying glass on Home, and buy tickets from their Events tab. Your tickets are in the Tickets tab.</Footnote>
         <FanCardEditor />
         <SectionTitle>Your city</SectionTitle>
         <CityField />

@@ -231,7 +231,7 @@ fun BookingsList(asTab: Boolean = false) {
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (BookingsModel.loaded && list.isEmpty()) item {
                 Empty("No booking requests yet", Icons.Outlined.Inbox,
-                    if (Session.role == Role.ARTIST) "Pitch a venue from Discover, answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+                    if (Session.role == Role.ARTIST) "Pitch a venue (magnifying glass on Home), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
                     else "Find an artist and tap Request a booking, or post a gig opening and let artists come to you.")
             }
             for ((title, items) in listOf("Waiting on you" to waiting, "Waiting on them" to open, "Booked" to booked, "Past and closed" to rest)) {
@@ -422,18 +422,28 @@ private fun CounterForm(booking: Booking) {
 
 // MARK: Messages
 
+/** All my conversations, newest first, with a search and a + to start a new one. */
 @Composable
 fun InboxScreen() {
     val nav = LocalNav.current
     val me = Session.me
-    val chats = Inbox.visible(ConnectModel.chats, me, Session.blocked)
-    Screen("Messages") { pad ->
+    var search by rememberSaveable { mutableStateOf("") }
+    val all = Inbox.visible(ConnectModel.chats, me, Session.blocked)
+    val key = search.searchKey
+    val chats = if (key.isEmpty()) all else all.filter { (it.otherName(me) + " " + it.lastText).searchKey.contains(key) }
+    Screen("Messages", actions = {
+        IconButton({ nav.push { NewMessageScreen() } }) { Icon(Icons.Default.Add, "New message") }
+    }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            if (chats.isEmpty()) item {
+            if (all.isNotEmpty()) item {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { SearchField(search, { search = it }, "Search messages") }
+            }
+            if (all.isNotEmpty() && chats.isEmpty()) item { Empty("No results", Icons.Default.Search, "Nothing matches \"$search\".") }
+            if (all.isEmpty()) item {
                 Empty("No messages yet", Icons.AutoMirrored.Outlined.Send, when (Session.role) {
                     Role.ARTIST -> "Open any venue or artist and tap Message to say hi, ask about the room or plan a night together."
                     Role.VENUE -> "Open any artist and tap Message to ask about their sound, their dates or their price."
-                    else -> "Open any artist or venue in Discover and tap Message to ask about a show."
+                    else -> "Tap + to message any artist or venue to ask about a show."
                 })
             }
             items(chats, key = { it.id }) { c ->
@@ -451,6 +461,47 @@ fun InboxScreen() {
                             color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (unread) Box(Modifier.size(10.dp).clip(CircleShape).background(Pink))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pick anyone to message: every listed artist and venue, searchable (fans have no profiles to find,
+ * so they're reached by replying). Picking one opens the chat in its place.
+ */
+@Composable
+fun NewMessageScreen() {
+    val nav = LocalNav.current
+    var people by remember { mutableStateOf<List<Identity>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        try {
+            val list = Market.artists(null).map { it.identity } + Social.venues().map { it.identity }
+            people = list.sortedBy { it.name.lowercase() }
+        } catch (e: Exception) { error = e.friendly; people = emptyList() }
+    }
+    val hidden = Session.blocked + Session.me
+    val key = search.searchKey
+    val shown = people.orEmpty().filter { it.uid !in hidden && (key.isEmpty() || (it.name + " " + it.city).searchKey.contains(key)) }
+    Screen("New message") { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { SearchField(search, { search = it }, "Search artists and venues") } }
+            if (people == null) item { Loading() }
+            else if (shown.isEmpty()) item {
+                Empty(if (search.isEmpty()) "Nobody to show" else "No results", Icons.Outlined.Group,
+                    error ?: if (search.isEmpty()) "Artists and venues show up here once they publish a profile." else "Nothing matches \"$search\".")
+            }
+            items(shown, key = { it.uid }) { p ->
+                Row(Modifier.fillMaxWidth().clickable { nav.pop(); nav.push { ChatOpener(p) } }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Avatar(p.photoURL, p.name, 44.dp)
+                    Column {
+                        Text(p.name, fontWeight = FontWeight.Bold)
+                        Footnote(listOf(p.role.label, p.city).filter { it.isNotEmpty() }.joinToString(" · "))
+                    }
                 }
             }
         }

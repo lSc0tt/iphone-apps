@@ -57,9 +57,10 @@ fun Root() {
 private class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val badge: () -> Int = { 0 }, val root: @androidx.compose.runtime.Composable () -> Unit)
 
 /**
- * Artists: Home · Discover · Messages · Gigs · Pay · Profile (booking requests are at the top of Gigs).
- * Venues: Home · Discover · Messages · Requests · Pay · Profile.
- * Fans: Home · Discover · Messages · Tickets · Profile. The same as the iPhone app.
+ * Artists: Home · Messages · Pay (with Gigs and booking requests behind its Pay | Gigs switch) · Profile.
+ * Venues: Home · Messages · Requests · Pay · Profile.
+ * Fans: Home · Messages · Tickets · Profile.
+ * Discover is behind Home's search button, and posting is on your own profile. The same as the iPhone app.
  */
 @Composable
 private fun Tabs(role: Role) {
@@ -68,23 +69,27 @@ private fun Tabs(role: Role) {
     val unread = { ConnectModel.unreadChats(Session.blocked) }
     val tabs = remember(role) {
         val messages = Tab("Messages", Icons.AutoMirrored.Outlined.Send, Icons.AutoMirrored.Filled.Send, unread) { InboxScreen() }
-        if (role == Role.FAN) listOf(
-            Tab("Home", Icons.Outlined.Home, Icons.Filled.Home) { FeedScreen() },
-            Tab("Discover", Icons.Outlined.Search, Icons.Filled.Search) { DiscoverScreen() },
-            messages,
-            Tab("Tickets", Icons.Outlined.ConfirmationNumber, Icons.Filled.ConfirmationNumber) { MyTicketsScreen() },
-            Tab("Profile", Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle) { FanAccountScreen() },
-        ) else listOf(
-            Tab("Home", Icons.Outlined.Home, Icons.Filled.Home) { FeedScreen() },
-            if (role == Role.ARTIST) Tab("Discover", Icons.Outlined.Search, Icons.Filled.Search) { DiscoverScreen() }
-            else Tab("Discover", Icons.Outlined.Search, Icons.Filled.Search) { FindArtistsScreen() },
-            messages,
-            if (role == Role.ARTIST) Tab("Gigs", Icons.Outlined.MusicNote, Icons.Filled.MusicNote, waiting) { GigsScreen() }
-            else Tab("Requests", Icons.Outlined.Inbox, Icons.Filled.Inbox, waiting) { BookingsList(asTab = true) },
-            Tab("Pay", Icons.Outlined.Paid, Icons.Filled.Paid) { PayScreen() },
-            Tab("Profile", if (role == Role.ARTIST) Icons.Outlined.AccountCircle else Icons.Outlined.Business,
-                if (role == Role.ARTIST) Icons.Filled.AccountCircle else Icons.Filled.Business) { AccountScreen() },
-        )
+        when (role) {
+            Role.FAN -> listOf(
+                Tab("Home", Icons.Outlined.Home, Icons.Filled.Home) { FeedScreen() },
+                messages,
+                Tab("Tickets", Icons.Outlined.ConfirmationNumber, Icons.Filled.ConfirmationNumber) { MyTicketsScreen() },
+                Tab("Profile", Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle) { FanAccountScreen() },
+            )
+            Role.ARTIST -> listOf(
+                Tab("Home", Icons.Outlined.Home, Icons.Filled.Home) { FeedScreen() },
+                messages,
+                Tab("Pay", Icons.Outlined.Paid, Icons.Filled.Paid, waiting) { PayTabScreen() },
+                Tab("Profile", Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle) { AccountScreen() },
+            )
+            Role.VENUE -> listOf(
+                Tab("Home", Icons.Outlined.Home, Icons.Filled.Home) { FeedScreen() },
+                messages,
+                Tab("Requests", Icons.Outlined.Inbox, Icons.Filled.Inbox, waiting) { BookingsList(asTab = true) },
+                Tab("Pay", Icons.Outlined.Paid, Icons.Filled.Paid) { PayScreen() },
+                Tab("Profile", Icons.Outlined.Business, Icons.Filled.Business) { AccountScreen() },
+            )
+        }
     }
     val navs = remember(role) { tabs.map { Navigator(it.root) } }
     var selected by rememberSaveable { mutableIntStateOf(0) }

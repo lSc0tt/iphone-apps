@@ -3,16 +3,16 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  Bell, Building2, CircleArrowUp, CircleDollarSign, Heart, Inbox as InboxIcon, MessageCircle, Music, Search, Send, SquareUser, Star, UserPlus,
+  Bell, Building2, CircleArrowUp, CircleDollarSign, Heart, Inbox as InboxIcon, MessageCircle, Music, Plus, Search, Send, SquareUser, Star, UserPlus,
 } from "lucide-preact";
 import {
   type ArtistKind, type ArtistProfile, type Booking, type BookingAction, type Message, type Service, type VenueKind, type VenueProfile,
   ARTIST_KINDS, BookingRules, GENRES, MESSAGE_MAX, VENUE_KINDS, artistKindLabel, hasProfile, roleLabel,
-  bookingStatusLabel, filterArtists, filterVenues, isOpen, otherName, otherParty, venueKindLabel, venueProblems, waitingOn,
+  bookingStatusLabel, filterArtists, filterVenues, isOpen, otherName, otherParty, searchKey, venueKindLabel, venueProblems, waitingOn,
 } from "../logic/market";
 import { PayMath, PayRules, money, priceText } from "../logic/payments";
 import { GigPlan, nextShowTime } from "../logic/gigs";
-import { type Identity, type Review, canReview } from "../logic/social";
+import { type Identity, type Review, artistIdentity, canReview, venueIdentity } from "../logic/social";
 import {
   type Activity, type Chat, ActivityFeed, Inbox, activitySummary, chatIsUnread, chatOther, chatOtherName, chatOtherPhoto, chatOtherRole,
 } from "../logic/connect";
@@ -240,7 +240,7 @@ export function BookingsList({ asTab }: { asTab?: boolean }) {
     <Screen title="Requests" back={!asTab}>
       {loaded && list.length === 0 && (
         <Empty title="No booking requests yet" icon={<InboxIcon size={40} />}
-          detail={Session.role === "artist" ? "Pitch a venue from Discover, answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+          detail={Session.role === "artist" ? "Pitch a venue (magnifying glass on Home), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
             : "Find an artist and click Request a booking, or post a gig opening and let artists come to you."} />
       )}
       {!loaded && <Loading />}
@@ -421,19 +421,27 @@ function CounterForm({ booking }: { booking: Booking }) {
 
 // MARK: Messages
 
+/** All my conversations, newest first, with a search and a + to start a new one. */
 export function InboxScreen() {
   const nav = useNav();
   const chats = useStore(ConnectModel.chats);
   const blocked = useStore(blockedStore);
+  const [search, setSearch] = useState("");
   const me = Session.me;
-  const list = Inbox.visible(chats, me, blocked);
+  const all = Inbox.visible(chats, me, blocked);
+  const key = searchKey(search);
+  const list = key ? all.filter((c) => searchKey(`${chatOtherName(c, me)} ${c.lastText}`).includes(key)) : all;
   return (
-    <Screen title="Messages">
-      {list.length === 0 && (
+    <Screen title="Messages" actions={
+      <button class="icon-btn" aria-label="New message" title="New message" onClick={() => nav.push(() => <NewMessageScreen />)}><Plus size={24} /></button>
+    }>
+      {all.length > 0 && <div class="pad"><SearchField text={search} onInput={setSearch} placeholder="Search messages" /></div>}
+      {all.length > 0 && list.length === 0 && <Empty title="No results" icon={<Search size={40} />} detail={`Nothing matches "${search}".`} />}
+      {all.length === 0 && (
         <Empty title="No messages yet" icon={<Send size={40} />}
           detail={Session.role === "artist" ? "Open any venue or artist and click Message to say hi, ask about the room or plan a night together."
             : Session.role === "venue" ? "Open any artist and click Message to ask about their sound, their dates or their price."
-              : "Open any artist or venue in Discover and click Message to ask about a show."} />
+              : "Click + to message any artist or venue to ask about a show."} />
       )}
       <div class="list">
         {list.map((c) => {
@@ -449,6 +457,46 @@ export function InboxScreen() {
             </button>
           );
         })}
+      </div>
+    </Screen>
+  );
+}
+
+/**
+ * Pick anyone to message: every listed artist and venue, searchable (fans have no profiles to find,
+ * so they're reached by replying). Picking one opens the chat in its place.
+ */
+function NewMessageScreen() {
+  const nav = useNav();
+  const blocked = useStore(blockedStore);
+  const [people, setPeople] = useState<Identity[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [artists, venues] = await Promise.all([Market.artists(null), Market.venues()]);
+        const list = [...artists.map(artistIdentity), ...venues.map(venueIdentity)];
+        setPeople(list.sort((a, b) => a.name.localeCompare(b.name)));
+      } catch (e) { setError(friendly(e)); setPeople([]); }
+    })();
+  }, []);
+  const key = searchKey(search);
+  const shown = (people ?? []).filter((p) => p.uid !== Session.me && !blocked.has(p.uid) && (!key || searchKey(`${p.name} ${p.city}`).includes(key)));
+  return (
+    <Screen title="New message">
+      <div class="pad"><SearchField text={search} onInput={setSearch} placeholder="Search artists and venues" /></div>
+      {people === null ? <Loading /> : shown.length === 0 && (
+        <Empty title={search ? "No results" : "Nobody to show"} icon={<UserPlus size={40} />}
+          detail={error ?? (search ? `Nothing matches "${search}".` : "Artists and venues show up here once they publish a profile.")} />
+      )}
+      <div class="list">
+        {shown.map((p) => (
+          <button class="list-row" onClick={() => { nav.pop(); nav.push(() => <ChatOpener target={p} />); }}>
+            <Avatar url={p.photoURL} name={p.name} size={44} />
+            <span class="grow"><b>{p.name}</b><small class="muted block">{[roleLabel(p.role), p.city].filter(Boolean).join(" · ")}</small></span>
+          </button>
+        ))}
       </div>
     </Screen>
   );

@@ -1,6 +1,7 @@
 // The artists' Gigs tab: booking requests at the top, this year's money, then every gig. The gig
 // tracker lives in this browser, like it lives on the phone. The web version of ui/Gigs.kt.
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { ChevronRight, Inbox, Mail, Map as MapIcon, MapPin, MessageSquare, Music, Phone, Plus, Share2, Sheet } from "lucide-preact";
 import {
@@ -24,7 +25,8 @@ import { BookingsList } from "./bookings";
 
 const yearOf = (g: Gig) => new Date(g.date).getFullYear();
 
-export function GigsScreen() {
+/** The artists' gig tracker, inside the Pay tab behind its Pay | Gigs switch (`header`). */
+export function GigsScreen({ header }: { header?: ComponentChildren } = {}) {
   const nav = useNav();
   const all = useStore(GigStore.gigs);
   const bookings = useStore(BookingsModel.all);
@@ -39,7 +41,7 @@ export function GigsScreen() {
   const year = new Date().getFullYear();
   const t = GigMath.totals(gigs.filter((g) => yearOf(g) === year));
   return (
-    <Screen title="Gigs" back={false}
+    <Screen title="Gigs" back={false} header={header}
       left={<button class="icon-btn" aria-label="Your venues" title="Your venues" onClick={() => nav.push(() => <YourVenues />)}><MapIcon size={21} /></button>}
       actions={<button class="icon-btn" aria-label="Add gig" title="Add gig" onClick={() => nav.push(() => <GigEditor start={newGig()} isNew />)}><Plus size={24} /></button>}>
       <div class="pad column">

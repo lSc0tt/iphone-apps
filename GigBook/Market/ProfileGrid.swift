@@ -169,7 +169,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
         case .posts:
             PostGrid(posts: stats.posts, loaded: stats.loaded,
                      emptyTitle: isMine ? "Share your first post" : "No posts yet",
-                     emptyDetail: isMine ? "Photos and videos you post show up here, like a grid on Instagram. Tap the pencil to post." : "When \(identity.name) posts, it shows up here.",
+                     emptyDetail: isMine ? "Photos and videos you post show up here, like a grid on Instagram. Tap New post to share one." : "When \(identity.name) posts, it shows up here.",
                      emptyIcon: "camera") { stats.removed($0) }
         case .tagged:
             PostGrid(posts: stats.tagged, loaded: stats.loaded,

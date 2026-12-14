@@ -53,9 +53,19 @@ struct FindArtistsView: View {
     @State private var loading = false
     @State private var error: String?
 
+    /// Pushed from Home's search button, inside Home's navigation stack.
+    var embedded = false
+
     var body: some View {
+        if embedded {
+            artistList
+        } else {
+            NavigationStack { artistList.appRoutes() }
+        }
+    }
+
+    @ViewBuilder private var artistList: some View {
         let shown = ArtistSearch.filter(results, text: text, city: city, maxPrice: maxPrice, kind: kind, blocked: session.blocked)
-        NavigationStack {
             List {
                 Section {
                     Picker("Genre", selection: $genre) {
@@ -86,7 +96,6 @@ struct FindArtistsView: View {
             .overlay { if loading && results.isEmpty { ProgressView() } }
             .searchable(text: $text, prompt: "Name, genre or style")
             .navigationTitle("Find artists")
-            .appRoutes()
             .refreshable { await load() }
             // Once per genre, not again every time you come back from a profile. Pull to refresh.
             .task(id: genre) { if loadedGenre != .some(genre) { await load() } }
@@ -94,7 +103,6 @@ struct FindArtistsView: View {
                 // Artists from the venue's own city come first.
                 if let uid = session.uid, let v = try? await Market.venue(uid) { city = v.city }
             }
-        }
     }
 
     private func load() async {
@@ -261,7 +269,7 @@ struct BookingsList: View {
             if model.loaded && list.isEmpty {
                 ContentUnavailableView("No booking requests yet", systemImage: "tray",
                                        description: Text(session.role == .artist
-                                           ? "Pitch a venue from Discover, answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+                                           ? "Pitch a venue (magnifying glass on Home), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
                                            : "Find an artist and tap Request a booking, or post a gig opening and let artists come to you."))
             }
             section("Waiting on you", waiting)

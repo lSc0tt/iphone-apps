@@ -101,7 +101,10 @@ fun ArtistSphereTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
-/** A screen with a top bar; a back arrow when it isn't a tab's first screen. */
+/**
+ * A screen with a top bar; a back arrow when it isn't a tab's first screen. `header` sits just under
+ * the bar (the artists' Pay | Gigs switch).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Screen(
@@ -111,11 +114,13 @@ fun Screen(
     actions: @Composable RowScope.() -> Unit = {},
     navigation: @Composable (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
+    header: @Composable (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val nav = LocalNav.current
     Scaffold(
         topBar = {
+          Column {
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
@@ -128,6 +133,8 @@ fun Screen(
                 },
                 actions = actions,
             )
+            header?.let { Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) { it() } }
+          }
         },
         bottomBar = bottomBar,
         // The tab bar below already makes room for the phone's own navigation bar.

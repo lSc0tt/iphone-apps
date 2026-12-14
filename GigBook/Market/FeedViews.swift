@@ -15,7 +15,6 @@ struct FeedView: View {
     @State private var loadedScope: FeedScope?
     @State private var loading = false
     @State private var error: String?
-    @State private var composing = false
     @State private var pickedDefault = false
 
     private var role: Role { session.role ?? .artist }
@@ -65,31 +64,24 @@ struct FeedView: View {
             }
             .navigationTitle("Artist Sphere")
             .appRoutes()
+            // Activity on the left; finding artists and venues (what the Discover tab was) on the
+            // right. Posting is on your own profile; messages are their own tab.
             .toolbar {
                 if !isFan {
-                    ToolbarItemGroup(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarLeading) {
                         NavigationLink {
                             ActivityView()
                         } label: {
                             BadgedIcon(systemImage: "bell", count: connect.newActivity(blocked: session.blocked))
                         }
                         .accessibilityLabel("Activity")
-                        // Messages are their own tab now.
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            if social.me == nil { error = Social.needsProfile.message } else { composing = true }
-                        } label: {
-                            Label("New post", systemImage: "square.and.pencil")
-                        }
                     }
                 }
-            }
-            .sheet(isPresented: $composing) {
-                NavigationStack {
-                    ComposeView { posted in
-                        if scope != .gigs || posted.kind == FeedScope.gigKind(for: role) { posts.insert(posted, at: 0) }
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink(value: AppRoute.discover) {
+                        Image(systemName: "magnifyingglass")
                     }
+                    .accessibilityLabel(role == .venue ? "Find artists" : "Discover artists and venues")
                 }
             }
             .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -126,12 +118,12 @@ struct FeedView: View {
             }
         case .everyone:
             ContentUnavailableView("No posts yet", systemImage: "text.bubble",
-                                   description: Text(error ?? (isFan ? "Artists and venues post their shows and clips here. Find some in Discover."
-                                                                     : "Be the first: tap the pencil to post.")))
+                                   description: Text(error ?? (isFan ? "Artists and venues post their shows and clips here. Tap the magnifying glass to find some."
+                                                                     : "Be the first: tap New post on your profile.")))
         case .gigs:
             let title: String = role == .artist ? "No gig openings right now" : "No open dates right now"
             let detail: String = role == .artist
-                ? "Venues post here when they need an act. You can also pitch any venue from Discover."
+                ? "Venues post here when they need an act. You can also pitch any venue: tap the magnifying glass on Home."
                 : "Artists post the dates they're free. Post a gig opening and artists can tell you they're interested."
             ContentUnavailableView(title, systemImage: "megaphone", description: Text(detail))
         }

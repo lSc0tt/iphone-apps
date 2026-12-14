@@ -19,6 +19,10 @@ enum AppRoute: Hashable {
     case profile(uid: String, role: Role)
     /// A conversation from the Messages tab, looked up live by ID.
     case chat(String)
+    /// Opens (or starts) the chat with someone: the Messages tab's + button.
+    case message(Identity)
+    /// Find artists and venues, from Home's search button.
+    case discover
 }
 
 extension View {
@@ -32,6 +36,7 @@ private struct AppRouteScreen: View {
     let route: AppRoute
     @EnvironmentObject private var pay: PayModel
     @EnvironmentObject private var connect: ConnectModel
+    @EnvironmentObject private var session: Session
 
     var body: some View {
         switch route {
@@ -61,6 +66,11 @@ private struct AppRouteScreen: View {
                 ContentUnavailableView("Conversation not found", systemImage: "paperplane",
                                        description: Text("It may have been deleted."))
             }
+        case .message(let target):
+            ChatOpener(target: target)
+        case .discover:
+            // Venues search artists (genre, type, budget); artists and fans browse venues and artists.
+            if session.role == .venue { FindArtistsView(embedded: true) } else { DiscoverView(embedded: true) }
         }
     }
 }

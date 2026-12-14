@@ -3,21 +3,21 @@
 import { useEffect, useState } from "preact/hooks";
 import {
   ArrowUpRight, AudioLines, Bell, Camera, CircleArrowUp, CirclePlay, Disc3, Heart, ImagePlus, Link as LinkIcon, MapPin,
-  Megaphone, MessageCircle, Music, Share2, SquarePen, Users, X,
+  Megaphone, MessageCircle, Music, Search, Share2, Users, X,
 } from "lucide-preact";
 import { Links, Portfolio, hasProfile } from "../logic/market";
 import { money } from "../logic/payments";
 import { GigPlan, nextShowTime } from "../logic/gigs";
 import {
   type Comment, type FeedScope, type Post, type PostKind, type PostPlace, COMMENT_MAX, FEED_SCOPES, Feed, POST_MAX_MEDIA,
-  POST_MAX_TEXT, allowedKinds, feedScopeLabel, gigKind, isCurrent, isDated, isTagged, mapsURL, mediaItems, newPost,
+  POST_MAX_TEXT, allowedKinds, feedScopeLabel, isCurrent, isDated, isTagged, mapsURL, mediaItems, newPost,
   placeLabel, placeOfVenue, postKindLabel, postProblems, tagList,
 } from "../logic/social";
 import { friendly, quietly } from "../data/backend";
 import { ConnectModel } from "../data/connect";
 import { Market } from "../data/market";
 import { Session, blockedStore } from "../data/session";
-import { Social, SocialModel, needsProfile } from "../data/social";
+import { Social, SocialModel } from "../data/social";
 import { useStore, useStores } from "../data/store";
 import { type DraftMedia, isVideoFile, videoSeconds, videoStill, shrinkPhoto } from "../data/uploads";
 import { pushAvailable, pushPermission, Push } from "../data/push";
@@ -28,7 +28,7 @@ import {
 } from "./kit";
 import { PlaceCard, PlaceLine, PlacePicker, PostMediaView, TagLine, TagPicker, placeFrom } from "./media";
 import { ProfileScreen, PitchForm } from "./profiles";
-import { BookingRequestForm, ActivityScreen } from "./bookings";
+import { BookingRequestForm, ActivityScreen, DiscoverScreen, FindArtistsScreen } from "./bookings";
 import { prefs } from "../data/backend";
 
 // MARK: The feed (Home tab)
@@ -70,13 +70,8 @@ export function FeedScreen() {
     } else if (scope === "following") void load();
   }, [following]);
 
-  const compose = () => {
-    if (!me) void notice(needsProfile().message);
-    else nav.push(() => <ComposeScreen onPosted={(p) => { if (scope !== "gigs" || p.kind === gigKind(role)) setPosts((l) => [p, ...l]); }} />);
-  };
-
-  // Fans read and like posts; they don't post, follow or message (no public profile), and gig
-  // openings are for artists and venues, so they see everyone's posts.
+  // Fans read and like posts; they don't post or follow (no public profile), and gig openings are
+  // for artists and venues, so they see everyone's posts.
   const fan = role === "fan";
   return (
     <Screen
@@ -86,10 +81,14 @@ export function FeedScreen() {
           <button class="icon-btn" aria-label="Activity" onClick={() => nav.push(() => <ActivityScreen />)}>
             <Bell size={22} /><Badge count={ConnectModel.newActivity(blocked)} />
           </button>
-          {/* Messages are their own tab now. */}
         </div>
       )}
-      actions={fan ? undefined : <button class="icon-btn" aria-label="New post" title="New post" onClick={compose}><SquarePen size={22} /></button>}
+      // Finding artists and venues (what the Discover tab was). Posting is on your own profile;
+      // messages are their own tab.
+      actions={
+        <button class="icon-btn" aria-label={role === "venue" ? "Find artists" : "Discover artists and venues"} title={role === "venue" ? "Find artists" : "Discover"}
+          onClick={() => nav.push(() => (role === "venue" ? <FindArtistsScreen /> : <DiscoverScreen />))}><Search size={22} /></button>
+      }
     >
       {!fan && (
         <div class="pad">
@@ -116,10 +115,10 @@ export function FeedScreen() {
           <Button kind="text" onClick={() => setScope("everyone")}>See everyone</Button>
         </Empty>
       ) : scope === "everyone" ? (
-        <Empty title="No posts yet" icon={<MessageCircle size={40} />} detail={error ?? (fan ? "Artists and venues post their shows and clips here. Find some in Discover." : "Be the first: click the pencil to post.")} />
+        <Empty title="No posts yet" icon={<MessageCircle size={40} />} detail={error ?? (fan ? "Artists and venues post their shows and clips here. Click the magnifying glass to find some." : "Be the first: click New post on your profile.")} />
       ) : (
         <Empty title={role === "artist" ? "No gig openings right now" : "No open dates right now"} icon={<Megaphone size={40} />}
-          detail={error ?? (role === "artist" ? "Venues post here when they need an act. You can also pitch any venue from Discover."
+          detail={error ?? (role === "artist" ? "Venues post here when they need an act. You can also pitch any venue: tap the magnifying glass on Home."
             : "Artists post the dates they're free. Post a gig opening and artists can tell you they're interested.")} />
       ))}
       {loading && posts.length > 0 && <Progress value={null} />}

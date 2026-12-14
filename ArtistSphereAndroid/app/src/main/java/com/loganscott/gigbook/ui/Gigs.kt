@@ -29,9 +29,12 @@ import kotlinx.coroutines.launch
 
 private fun Gig.year() = start.atZone(ZoneId.systemDefault()).year
 
-/** The artists' Gigs tab: booking requests at the top, this year's money, then every gig. */
+/**
+ * The artists' gig tracker (inside the Pay tab, behind its Pay | Gigs switch, which is `header`):
+ * booking requests at the top, this year's money, then every gig.
+ */
 @Composable
-fun GigsScreen() {
+fun GigsScreen(header: @Composable (() -> Unit)? = null) {
     val nav = LocalNav.current
     val gigs = GigStore.gigs.sortedByDescending { it.date }
     val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant()
@@ -42,11 +45,11 @@ fun GigsScreen() {
     val year = LocalDate.now().year
     val t = GigMath.totals(gigs.filter { it.year() == year }.map { it.figures })
 
-    Screen("Artist Sphere", navigation = {
+    Screen("Gigs", navigation = {
         IconButton({ nav.push { YourVenues() } }) { Icon(Icons.Outlined.Map, "Your venues") }
     }, actions = {
         IconButton({ nav.push { GigEditor(Gig(date = Gig.nextShowTime().toEpochMilli()), isNew = true) } }) { Icon(Icons.Default.Add, "Add gig") }
-    }) { pad ->
+    }, header = header) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Booking requests live here for artists (the tab bar is full).
             item {

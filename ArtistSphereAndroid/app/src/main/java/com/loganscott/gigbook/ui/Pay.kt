@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -21,9 +22,23 @@ import com.loganscott.gigbook.logic.*
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
+/**
+ * The artists' Pay tab: payments and the gig tracker, switched at the top (the waiting booking
+ * requests count is on the tab and the Gigs side). Venues get PayScreen on its own.
+ */
+@Composable
+fun PayTabScreen() {
+    var gigs by rememberSaveable { mutableStateOf(false) }
+    val waiting = BookingsModel.waitingCount(Session.me, Session.blocked)
+    val switch: @Composable () -> Unit = {
+        Segmented(listOf(false, true), gigs, { if (it) (if (waiting > 0) "Gigs ($waiting)" else "Gigs") else "Pay" }) { gigs = it }
+    }
+    if (gigs) GigsScreen(header = switch) else PayScreen(header = switch)
+}
+
 /** The Pay tab: set up payouts (to get paid), pay someone you've booked or messaged, tickets, and every payment. */
 @Composable
-fun PayScreen() {
+fun PayScreen(header: @Composable (() -> Unit)? = null) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -37,7 +52,7 @@ fun PayScreen() {
     // come back from Stripe's form (artistsphere://payouts/...).
     LaunchedEffect(me, MainActivity.returns.intValue) { runCatching { Pay.refreshPayouts() } }
 
-    Screen("Pay", back = false) { pad ->
+    Screen("Pay", back = false, header = header) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 SectionTitle("Getting paid")

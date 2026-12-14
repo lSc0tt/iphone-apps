@@ -74,9 +74,10 @@ const DepthContext = createContext(0);
 // MARK: Screens
 
 /** A screen with a top bar; a back arrow when it isn't a tab's first screen. */
+/** `header` sits just under the bar, outside the scrolling part (the artists' Pay | Gigs switch). */
 export function Screen(p: {
   title: string; back?: boolean; left?: ComponentChildren; actions?: ComponentChildren; bottom?: ComponentChildren;
-  children?: ComponentChildren; wide?: boolean; onBack?: () => void;
+  children?: ComponentChildren; wide?: boolean; onBack?: () => void; header?: ComponentChildren;
 }) {
   const nav = useNav();
   const depth = useContext(DepthContext);
@@ -92,6 +93,7 @@ export function Screen(p: {
         <h1 class="bar-title">{p.title}</h1>
         <div class="bar-right">{p.actions}</div>
       </header>
+      {p.header && <div class="screen-header">{p.header}</div>}
       <div class="screen-body">{p.children}</div>
       {p.bottom && <div class="screen-bottom">{p.bottom}</div>}
     </div>

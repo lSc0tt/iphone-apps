@@ -12,15 +12,25 @@ struct GigsView: View {
     @State private var showMoney = false
     @State private var showMap = false
 
+    /// Inside the Pay tab (MoneyTab), which has the navigation stack and the app's routes.
+    var embedded = false
+
     var body: some View {
+        if embedded {
+            gigList
+        } else {
+            NavigationStack { gigList.appRoutes() }
+        }
+    }
+
+    @ViewBuilder private var gigList: some View {
         let today = Calendar.current.startOfDay(for: Date())
         let upcoming = gigs.filter { $0.date >= today }.reversed()
         let past = gigs.filter { $0.date < today }
         let owed = past.filter { !$0.paid && $0.status.counts }.reduce(0.0) { $0 + $1.pay }
         let waiting = bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked)
-        NavigationStack {
             List {
-                // Booking requests live here for artists (the tab bar is full).
+                // Booking requests live here for artists.
                 Section {
                     NavigationLink(value: AppRoute.bookings) {
                         Label("Booking requests", systemImage: "tray")
@@ -51,11 +61,10 @@ struct GigsView: View {
                     }
                 }
             }
-            .navigationTitle("Artist Sphere")
+            .navigationTitle(embedded ? "Gigs" : "Artist Sphere")
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 if let g = gigs.first(where: { $0.persistentModelID == id }) { GigEditor(gig: g, isNew: false) }
             }
-            .appRoutes()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showMap = true } label: { Label("Map", systemImage: "map") }
@@ -68,7 +77,6 @@ struct GigsView: View {
             .sheet(isPresented: $showPro) { ProSheet(store: store, appName: Pro.appName, features: Pro.features) }
             .sheet(isPresented: $showMoney) { TotalsView().environmentObject(store) }
             .sheet(isPresented: $showMap) { GigMapView() }
-        }
     }
 
     /// This year at a glance; tap for the full Money screen (totals, tax export, settings).

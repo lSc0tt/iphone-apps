@@ -80,13 +80,13 @@ fun FeedScreen() {
             IconButton({ nav.push { ActivityScreen() } }) {
                 BadgedIcon(Icons.Outlined.Notifications, ConnectModel.newActivity(Session.blocked), "Activity")
             }
-            // Messages are their own tab now.
         }
     }), actions = {
-        if (!fan) IconButton({
-            if (SocialModel.me == null) error = Social.needsProfile.message
-            else nav.push { ComposeScreen { p -> if (feedScope != FeedScope.GIGS || p.kind == FeedScope.gigKind(role)) posts = listOf(p) + posts } }
-        }) { Icon(Icons.Outlined.EditNote, "New post") }
+        // Finding artists and venues (what the Discover tab was). Posting is on your own profile;
+        // messages are their own tab.
+        IconButton({ nav.push { if (role == Role.VENUE) FindArtistsScreen() else DiscoverScreen() } }) {
+            Icon(Icons.Default.Search, if (role == Role.VENUE) "Find artists" else "Discover artists and venues")
+        }
     }) { pad ->
         PullToRefreshBox(loading && posts.isNotEmpty(), { scope.launch { load() } }, Modifier.padding(pad)) {
             LazyColumn(Modifier.fillMaxSize()) {
@@ -109,9 +109,9 @@ fun FeedScreen() {
                             TextButton({ feedScope = FeedScope.EVERYONE }) { Text("See everyone") }
                         }
                         FeedScope.EVERYONE -> Empty("No posts yet", Icons.Outlined.ChatBubbleOutline, error
-                            ?: if (fan) "Artists and venues post their shows and clips here. Find some in Discover." else "Be the first: tap the pencil to post.")
+                            ?: if (fan) "Artists and venues post their shows and clips here. Tap the magnifying glass to find some." else "Be the first: tap New post on your profile.")
                         FeedScope.GIGS -> Empty(if (role == Role.ARTIST) "No gig openings right now" else "No open dates right now", Icons.Outlined.Campaign,
-                            if (role == Role.ARTIST) "Venues post here when they need an act. You can also pitch any venue from Discover."
+                            if (role == Role.ARTIST) "Venues post here when they need an act. You can also pitch any venue: tap the magnifying glass on Home."
                             else "Artists post the dates they're free. Post a gig opening and artists can tell you they're interested.")
                     }
                 }

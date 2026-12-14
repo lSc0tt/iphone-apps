@@ -1,6 +1,7 @@
 // The Pay tab: set up payouts (to get paid), pay someone you've booked or messaged, tickets, and every
 // payment. Plus the Stripe payment window. The web version of ui/Pay.kt.
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Stripe, StripeElements } from "@stripe/stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
@@ -12,6 +13,7 @@ import {
   paymentOther, paymentOtherName, paymentStatusLabel,
 } from "../logic/payments";
 import { canBuyTickets } from "../logic/tickets";
+import { otherParty, waitingOn } from "../logic/market";
 import { quietly } from "../data/backend";
 import { ConnectModel } from "../data/connect";
 import { BookingsModel } from "../data/market";
@@ -19,13 +21,27 @@ import { Pay, PayModel, type StripeRequest, type StripeResult, stripeDialog } fr
 import { Session, blockedStore } from "../data/session";
 import { useStore, useStores } from "../data/store";
 import {
-  Button, Card, Empty, Field, Footnote, LabeledRow, NumberField, Progress, Screen, SectionTitle, Spinner, fmt, notice,
+  Button, Card, Empty, Field, Footnote, LabeledRow, NumberField, Progress, Screen, SectionTitle, Segmented, Spinner, fmt, notice,
   openURL, useBusy, useNav,
 } from "./kit";
 import { PersonRow } from "./media";
 import { EventsScreen, MyTicketsScreen } from "./tickets";
+import { GigsScreen } from "./gigs";
 
-export function PayScreen() {
+/**
+ * The artists' Pay tab: payments and the gig tracker, switched at the top (the waiting booking
+ * requests count is on the tab and the Gigs side). Venues get PayScreen on its own.
+ */
+export function PayTabScreen() {
+  const [gigs, setGigs] = useState(false);
+  const bookings = useStore(BookingsModel.all);
+  const blocked = useStore(blockedStore);
+  const waiting = bookings.filter((b) => !blocked.has(otherParty(b, Session.me)) && waitingOn(b, Session.me)).length;
+  const header = <Segmented options={[false, true]} selected={gigs} text={(g) => (g ? (waiting ? `Gigs (${waiting})` : "Gigs") : "Pay")} onSelect={setGigs} />;
+  return gigs ? <GigsScreen header={header} /> : <PayScreen header={header} />;
+}
+
+export function PayScreen({ header }: { header?: ComponentChildren } = {}) {
   const nav = useNav();
   const blocked = useStore(blockedStore);
   const payments = useStore(PayModel.payments);
@@ -61,7 +77,7 @@ export function PayScreen() {
   });
 
   return (
-    <Screen title="Pay" back={false}>
+    <Screen title="Pay" back={false} header={header}>
       <div class="pad column">
         <SectionTitle>Getting paid</SectionTitle>
         <Card>

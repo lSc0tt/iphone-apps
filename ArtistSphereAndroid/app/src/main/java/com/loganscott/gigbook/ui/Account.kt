@@ -91,7 +91,7 @@ fun FanAccountScreen() {
                 Session.email?.let { LabeledRow("Signed in as", it) }
                 LabeledRow("Settings", "") { nav.push { AccountSettings() } }
             }
-            Footnote("Find venues and artists in Discover, and buy tickets from their Events tab. Your tickets are in the Tickets tab.")
+            Footnote("Find venues and artists with the magnifying glass on Home, and buy tickets from their Events tab. Your tickets are in the Tickets tab.")
             FanCardEditor()
             SectionTitle("Your city")
             CityField()

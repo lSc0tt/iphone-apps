@@ -19,11 +19,21 @@ struct PayView: View {
 
     private var me: String { session.uid ?? "" }
 
+    /// Inside the artists' Pay tab (MoneyTab), which has the navigation stack and the app's routes.
+    var embedded = false
+
     var body: some View {
+        if embedded {
+            payList
+        } else {
+            NavigationStack { payList.appRoutes() }
+        }
+    }
+
+    @ViewBuilder private var payList: some View {
         let list = pay.visible(blocked: session.blocked)
         let year = Calendar.current.component(.year, from: Date())
         let t = PaymentList.totals(pay.payments, me: me, year: year)
-        NavigationStack {
             List {
                 payoutsSection
                 // Venues pay the artists they book; artists are the ones getting paid (PayRules).
@@ -71,7 +81,6 @@ struct PayView: View {
                 }
             }
             .navigationTitle("Pay")
-            .appRoutes()
             .refreshable { await refresh() }
             // Stripe may have finished checking someone's details since the last visit. Once per
             // account, not every time you come back from a screen (pull down to check again).
@@ -101,7 +110,6 @@ struct PayView: View {
             } message: {
                 Text(error ?? "")
             }
-        }
     }
 
     @ViewBuilder private var payoutsSection: some View {

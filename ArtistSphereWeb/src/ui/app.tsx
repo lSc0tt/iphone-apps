@@ -4,7 +4,7 @@
 
 import type { JSX } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Bell, Building2, CircleDollarSign, CircleUser, House, Inbox, Music, Search, Send, Ticket as TicketIcon } from "lucide-preact";
+import { Bell, Building2, CircleDollarSign, CircleUser, House, Inbox, Send, Ticket as TicketIcon } from "lucide-preact";
 import type { Role } from "../logic/market";
 import { hasProfile, otherParty, waitingOn } from "../logic/market";
 import { ConnectModel } from "../data/connect";
@@ -18,10 +18,9 @@ import { useStore, useStores } from "../data/store";
 import { Badge, Dialogs, Loading, NavHost, Navigator, navHistory, notice } from "./kit";
 import { AccountScreen, FanAccountScreen, InstallButton, Welcome } from "./account";
 import { MyTicketsScreen } from "./tickets";
-import { ActivityScreen, BookingsList, DiscoverScreen, FindArtistsScreen, InboxScreen } from "./bookings";
+import { ActivityScreen, BookingsList, InboxScreen } from "./bookings";
 import { FeedScreen } from "./feed";
-import { GigsScreen } from "./gigs";
-import { PayScreen, StripeDialog } from "./pay";
+import { PayScreen, PayTabScreen, StripeDialog } from "./pay";
 
 export function App() {
   const state = useStore(sessionState);
@@ -70,9 +69,10 @@ interface Tab {
 }
 
 /**
- * Artists: Home · Discover · Messages · Gigs · Pay · Profile (booking requests are at the top of Gigs).
- * Venues: Home · Discover · Messages · Requests · Pay · Profile.
- * Fans: Home · Discover · Messages · Tickets · Profile. The same as the phones.
+ * Artists: Home · Messages · Pay (with Gigs and booking requests behind its Pay | Gigs switch) · Profile.
+ * Venues: Home · Messages · Requests · Pay · Profile.
+ * Fans: Home · Messages · Tickets · Profile.
+ * Discover is behind Home's search button, and posting is on your own profile. The same as the phones.
  */
 function Tabs({ role }: { role: Role }) {
   const blocked = useStore(blockedStore);
@@ -80,21 +80,23 @@ function Tabs({ role }: { role: Role }) {
   const me = Session.me;
   const waiting = () => BookingsModel.all.get().filter((b) => !blocked.has(otherParty(b, me)) && waitingOn(b, me)).length;
   const messages: Tab = { id: "messages", label: "Messages", icon: <Send />, badge: () => ConnectModel.unreadChats(blockedStore.get()), root: () => <InboxScreen /> };
+  const home: Tab = { id: "home", label: "Home", icon: <House />, badge: () => 0, root: () => <FeedScreen /> };
   const tabs: Tab[] = useMemo(() => role === "fan" ? [
-    { id: "home", label: "Home", icon: <House />, badge: () => 0, root: () => <FeedScreen /> },
-    { id: "discover", label: "Discover", icon: <Search />, badge: () => 0, root: () => <DiscoverScreen /> },
+    home,
     messages,
     { id: "tickets", label: "Tickets", icon: <TicketIcon />, badge: () => 0, root: () => <MyTicketsScreen /> },
     { id: "profile", label: "Profile", icon: <CircleUser />, badge: () => 0, root: () => <FanAccountScreen /> },
-  ] : [
-    { id: "home", label: "Home", icon: <House />, badge: () => 0, root: () => <FeedScreen /> },
-    { id: "discover", label: "Discover", icon: <Search />, badge: () => 0, root: () => (role === "artist" ? <DiscoverScreen /> : <FindArtistsScreen />) },
+  ] : role === "artist" ? [
+    home,
     messages,
-    role === "artist"
-      ? { id: "gigs", label: "Gigs", icon: <Music />, badge: waiting, root: () => <GigsScreen /> }
-      : { id: "requests", label: "Requests", icon: <Inbox />, badge: waiting, root: () => <BookingsList asTab /> },
+    { id: "pay", label: "Pay", icon: <CircleDollarSign />, badge: waiting, root: () => <PayTabScreen /> },
+    { id: "profile", label: "Profile", icon: <CircleUser />, badge: () => 0, root: () => <AccountScreen /> },
+  ] : [
+    home,
+    messages,
+    { id: "requests", label: "Requests", icon: <Inbox />, badge: waiting, root: () => <BookingsList asTab /> },
     { id: "pay", label: "Pay", icon: <CircleDollarSign />, badge: () => 0, root: () => <PayScreen /> },
-    { id: "profile", label: "Profile", icon: role === "artist" ? <CircleUser /> : <Building2 />, badge: () => 0, root: () => <AccountScreen /> },
+    { id: "profile", label: "Profile", icon: <Building2 />, badge: () => 0, root: () => <AccountScreen /> },
   ], [role]);
   const navs = useMemo(() => tabs.map((t) => new Navigator(t.root)), [tabs]);
   const [selected, setSelected] = useState(() => {
