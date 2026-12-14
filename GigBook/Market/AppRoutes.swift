@@ -17,6 +17,8 @@ enum AppRoute: Hashable {
     case bookings
     /// Someone's profile, loaded by ID.
     case profile(uid: String, role: Role)
+    /// A conversation from the Messages tab, looked up live by ID.
+    case chat(String)
 }
 
 extension View {
@@ -29,6 +31,7 @@ extension View {
 private struct AppRouteScreen: View {
     let route: AppRoute
     @EnvironmentObject private var pay: PayModel
+    @EnvironmentObject private var connect: ConnectModel
 
     var body: some View {
         switch route {
@@ -51,6 +54,13 @@ private struct AppRouteScreen: View {
             BookingsList()
         case .profile(let uid, let role):
             ProfileScreen(uid: uid, role: role)
+        case .chat(let id):
+            if let c = connect.chats.first(where: { $0.id == id }) {
+                ChatView(chat: c)
+            } else {
+                ContentUnavailableView("Conversation not found", systemImage: "paperplane",
+                                       description: Text("It may have been deleted."))
+            }
         }
     }
 }

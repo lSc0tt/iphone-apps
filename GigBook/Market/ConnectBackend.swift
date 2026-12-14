@@ -81,13 +81,33 @@ enum Connect {
         try? await chatsRef.document(chat).updateData(["read.\(uid)": FieldValue.serverTimestamp()])
     }
 
+    // MARK: Fans' cards
+
+    /// A fan's public card (fans/{uid}): the name and photo artists and venues see in messages.
+    /// Fans have no profile page, so this is all of them anyone sees.
+    static func fanCard(_ uid: String) async throws -> Identity? {
+        let snap = try await db.collection("fans").document(uid).getDocument()
+        guard let d = snap.data(), let name = d["name"] as? String, !name.trimmed.isEmpty else { return nil }
+        return Identity(uid: uid, role: .fan, name: name, photoURL: d["photoURL"] as? String ?? "")
+    }
+
+    static func saveFanCard(uid: String, name: String, photoURL: String) async throws {
+        try await db.collection("fans").document(uid).setData([
+            "id": uid,
+            "name": String(name.trimmed.prefix(60)),
+            "photoURL": String(photoURL.prefix(300)),
+            "updatedAt": FieldValue.serverTimestamp(),
+        ])
+    }
+
     // MARK: Activity
 
     /// Tells `to` about a like, comment, follow or review. Best effort: the like etc. has already
-    /// been saved, and a missed notice shouldn't undo it.
+    /// been saved, and a missed notice shouldn't undo it. Fans' likes don't send one (activity is
+    /// between artists and venues, whose profiles people can open).
     static func notify(_ kind: ActivityKind, to: String, from me: Identity?, postId: String = "", ref: String = "",
                        text: String = "", stars: Int? = nil) async {
-        guard let me, !to.isEmpty, to != me.uid else { return }
+        guard let me, me.role.hasProfile, !to.isEmpty, to != me.uid else { return }
         let id = Activity.docId(kind, from: me.uid, to: to, postId: postId, ref: ref)
         var data: [String: Any] = [
             "id": id,

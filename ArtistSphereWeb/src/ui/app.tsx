@@ -29,12 +29,13 @@ export function App() {
 
   useEffect(() => {
     if (state.kind === "ready") {
-      // Fans have no bookings, chats or payments to keep live (tickets load on their own).
+      // Fans have no bookings or payments to keep live (tickets load on their own), but they do
+      // have messages.
       if (hasProfile(state.role)) {
         BookingsModel.start(state.uid, state.role);
-        ConnectModel.start(state.uid);
         PayModel.start(state.uid);
       }
+      ConnectModel.start(state.uid);
       SocialModel.start(state.uid, state.role);
       void Push.start(state.uid);
     } else if (state.kind === "signedOut") {
@@ -69,23 +70,26 @@ interface Tab {
 }
 
 /**
- * Artists: Home · Discover · Gigs · Pay · Profile (booking requests are at the top of Gigs).
- * Venues: Home · Discover · Requests · Pay · Profile.
- * Fans: Home · Discover · Tickets · Profile. The same as the phones.
+ * Artists: Home · Discover · Messages · Gigs · Pay · Profile (booking requests are at the top of Gigs).
+ * Venues: Home · Discover · Messages · Requests · Pay · Profile.
+ * Fans: Home · Discover · Messages · Tickets · Profile. The same as the phones.
  */
 function Tabs({ role }: { role: Role }) {
   const blocked = useStore(blockedStore);
   useStores(BookingsModel.all, ConnectModel.chats, ConnectModel.activity, ConnectModel.seen);
   const me = Session.me;
   const waiting = () => BookingsModel.all.get().filter((b) => !blocked.has(otherParty(b, me)) && waitingOn(b, me)).length;
+  const messages: Tab = { id: "messages", label: "Messages", icon: <Send />, badge: () => ConnectModel.unreadChats(blockedStore.get()), root: () => <InboxScreen /> };
   const tabs: Tab[] = useMemo(() => role === "fan" ? [
     { id: "home", label: "Home", icon: <House />, badge: () => 0, root: () => <FeedScreen /> },
     { id: "discover", label: "Discover", icon: <Search />, badge: () => 0, root: () => <DiscoverScreen /> },
+    messages,
     { id: "tickets", label: "Tickets", icon: <TicketIcon />, badge: () => 0, root: () => <MyTicketsScreen /> },
     { id: "profile", label: "Profile", icon: <CircleUser />, badge: () => 0, root: () => <FanAccountScreen /> },
   ] : [
     { id: "home", label: "Home", icon: <House />, badge: () => 0, root: () => <FeedScreen /> },
     { id: "discover", label: "Discover", icon: <Search />, badge: () => 0, root: () => (role === "artist" ? <DiscoverScreen /> : <FindArtistsScreen />) },
+    messages,
     role === "artist"
       ? { id: "gigs", label: "Gigs", icon: <Music />, badge: waiting, root: () => <GigsScreen /> }
       : { id: "requests", label: "Requests", icon: <Inbox />, badge: waiting, root: () => <BookingsList asTab /> },
@@ -146,11 +150,10 @@ function Tabs({ role }: { role: Role }) {
               <span class="tab-icon">{t.icon}<Badge count={t.badge()} /></span>{t.label}
             </button></li>
           ))}
-          {/* Fans don't message, and get no activity (no public profile). */}
+          {/* Messages is a tab now. Fans get no activity (no public profile). */}
           {hasProfile(role) && (
             <>
               <li class="sep" />
-              <li><button onClick={() => openOnHome(() => <InboxScreen />)}><span class="tab-icon"><Send /><Badge count={ConnectModel.unreadChats(blocked)} /></span>Messages</button></li>
               <li><button onClick={() => openOnHome(() => <ActivityScreen />)}><span class="tab-icon"><Bell /><Badge count={ConnectModel.newActivity(blocked)} /></span>Activity</button></li>
             </>
           )}

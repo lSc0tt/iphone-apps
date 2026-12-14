@@ -31,7 +31,8 @@ export const needsProfile = () => new MarketError("Set up your profile first (Pr
 export const Social = {
   /** Your name, photo and city as they are on your profile right now. */
   async identity(uid: string, role: Role): Promise<Identity | null> {
-    if (role === "fan") return null; // no public profile
+    // No profile page; the name and photo on their fan card, for messages only.
+    if (role === "fan") return Connect.fanCard(uid);
     if (role === "artist") {
       const a = await Market.artist(uid);
       return a && a.name ? artistIdentity(a) : null;

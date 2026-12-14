@@ -190,6 +190,8 @@ final class Session: ObservableObject {
         await Tickets.deleteAll()
         if let profiles = role.profileCollection {
             try await Backend.db.collection(profiles).document(uid).delete()
+        } else {
+            try? await Backend.db.collection("fans").document(uid).delete()
         }
         // Firestore doesn't delete subcollections with their document, so the push list goes first.
         await Push.forgetAll(uid: uid)

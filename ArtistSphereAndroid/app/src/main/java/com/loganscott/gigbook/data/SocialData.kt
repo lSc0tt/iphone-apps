@@ -30,7 +30,8 @@ object Social {
     suspend fun identity(uid: String, role: Role): Identity? = when (role) {
         Role.ARTIST -> Market.artist(uid)?.takeIf { it.name.isNotEmpty() }?.identity
         Role.VENUE -> Market.venue(uid)?.takeIf { it.name.isNotEmpty() }?.identity
-        Role.FAN -> null  // no public profile
+        // No profile page; the name and photo on their fan card, for messages only.
+        Role.FAN -> Connect.fanCard(uid)
     }
 
     // MARK: Posts

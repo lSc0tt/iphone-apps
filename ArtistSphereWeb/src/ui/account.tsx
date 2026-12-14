@@ -19,7 +19,7 @@ import {
   Button, Card, Empty, Field, Footnote, LabeledRow, Loading, NavHost, Navigator, Screen, SectionTitle, confirmDialog, notice,
   openURL, promptDialog, showError, useBusy, useNav,
 } from "./kit";
-import { ArtistProfileEditor, ArtistProfileView, VenueProfileEditor, VenueProfileView } from "./profiles";
+import { ArtistProfileEditor, ArtistProfileView, PhotoRow, VenueProfileEditor, VenueProfileView } from "./profiles";
 
 // MARK: Installing (Chrome and Edge offer it; Safari has File → Add to Dock)
 
@@ -127,11 +127,36 @@ export function FanAccountScreen() {
           <LabeledRow label="Settings" onClick={() => nav.push(() => <AccountSettings />)} />
         </Card>
         <Footnote>Find venues and artists in Discover, and buy tickets from their Events tab. Your tickets are in the Tickets tab.</Footnote>
+        <FanCardEditor />
         <SectionTitle>Your city</SectionTitle>
         <CityField />
         <Footnote>Discover shows venues and artists here first. Only you can see this.</Footnote>
       </div>
     </Screen>
+  );
+}
+
+/**
+ * How a fan appears in messages: a name (needed to message anyone) and an optional photo, saved to
+ * their fan card (fans/{uid}).
+ */
+function FanCardEditor() {
+  const me = useStore(SocialModel.me);
+  const [name, setName] = useState(me?.name ?? "");
+  const [photo, setPhoto] = useState(me?.photoURL ?? "");
+  const [busy, run] = useBusy();
+  useEffect(() => { if (!SocialModel.me.get()) void quietly(() => SocialModel.refresh()); }, []);
+  useEffect(() => { setName(me?.name ?? ""); setPhoto(me?.photoURL ?? ""); }, [me]);
+  const changed = name.trim() !== (me?.name ?? "") || photo !== (me?.photoURL ?? "");
+  return (
+    <>
+      <SectionTitle>How you appear in messages</SectionTitle>
+      <PhotoRow url={photo} name={name} uid={Session.me} onChange={setPhoto} />
+      <Field value={name} onInput={setName} label="Your name" max={60} autoComplete="name" />
+      <Button busy={busy} disabled={!name.trim() || !changed}
+        onClick={() => void run(async () => { await Connect.saveFanCard(Session.me, name, photo); await SocialModel.refresh(); })}>Save</Button>
+      <Footnote>Artists and venues see this name and photo when you message them. Add a name to start a conversation.</Footnote>
+    </>
   );
 }
 
@@ -218,7 +243,8 @@ function Blocked() {
     void (async () => {
       for (const id of blocked) {
         // Anyone can block anyone (from posts and comments), so try both kinds of profile.
-        const n = (await quietly(async () => (await Market.artist(id))?.name ?? (await Market.venue(id))?.name)) ?? "Artist Sphere user";
+        const n = (await quietly(async () => (await Market.artist(id))?.name ?? (await Market.venue(id))?.name ?? (await Connect.fanCard(id))?.name))
+          ?? "Artist Sphere user";
         setNames((x) => ({ ...x, [id]: n }));
       }
     })();

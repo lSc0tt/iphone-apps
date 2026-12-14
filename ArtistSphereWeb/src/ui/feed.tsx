@@ -3,7 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import {
   ArrowUpRight, AudioLines, Bell, Camera, CircleArrowUp, CirclePlay, Disc3, Heart, ImagePlus, Link as LinkIcon, MapPin,
-  Megaphone, MessageCircle, Music, Send, Share2, SquarePen, Users, X,
+  Megaphone, MessageCircle, Music, Share2, SquarePen, Users, X,
 } from "lucide-preact";
 import { Links, Portfolio, hasProfile } from "../logic/market";
 import { money } from "../logic/payments";
@@ -28,7 +28,7 @@ import {
 } from "./kit";
 import { PlaceCard, PlaceLine, PlacePicker, PostMediaView, TagLine, TagPicker, placeFrom } from "./media";
 import { ProfileScreen, PitchForm } from "./profiles";
-import { BookingRequestForm, InboxScreen, ActivityScreen } from "./bookings";
+import { BookingRequestForm, ActivityScreen } from "./bookings";
 import { prefs } from "../data/backend";
 
 // MARK: The feed (Home tab)
@@ -86,9 +86,7 @@ export function FeedScreen() {
           <button class="icon-btn" aria-label="Activity" onClick={() => nav.push(() => <ActivityScreen />)}>
             <Bell size={22} /><Badge count={ConnectModel.newActivity(blocked)} />
           </button>
-          <button class="icon-btn" aria-label="Messages" onClick={() => nav.push(() => <InboxScreen />)}>
-            <Send size={21} /><Badge count={ConnectModel.unreadChats(blocked)} />
-          </button>
+          {/* Messages are their own tab now. */}
         </div>
       )}
       actions={fan ? undefined : <button class="icon-btn" aria-label="New post" title="New post" onClick={compose}><SquarePen size={22} /></button>}

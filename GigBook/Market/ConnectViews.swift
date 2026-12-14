@@ -34,10 +34,10 @@ struct InboxView: View {
     var body: some View {
         let me = session.uid ?? ""
         let chats = Inbox.visible(connect.chats, me: me, blocked: session.blocked)
+        // Opened by value, not a destination closure: this list redraws whenever a message comes
+        // in, and a redraw while a chat opens could otherwise push a blank screen.
         List(chats) { c in
-            NavigationLink {
-                ChatView(chat: c)
-            } label: {
+            NavigationLink(value: AppRoute.chat(c.id)) {
                 ChatRow(chat: c, me: me)
             }
         }
@@ -47,13 +47,19 @@ struct InboxView: View {
                 ContentUnavailableView {
                     Label("No messages yet", systemImage: "paperplane")
                 } description: {
-                    Text(session.role == .artist
-                         ? "Open any venue or artist and tap Message to say hi, ask about the room or plan a night together."
-                         : "Open any artist and tap Message to ask about their sound, their dates or their price.")
+                    Text(emptyText)
                 }
             }
         }
         .navigationTitle("Messages")
+    }
+
+    private var emptyText: String {
+        switch session.role {
+        case .artist: return "Open any venue or artist and tap Message to say hi, ask about the room or plan a night together."
+        case .venue: return "Open any artist and tap Message to ask about their sound, their dates or their price."
+        default: return "Open any artist or venue in Discover and tap Message to ask about a show."
+        }
     }
 }
 
@@ -104,15 +110,15 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    NavigationLink(value: AppRoute.profile(uid: other, role: chat.otherRole(of: me))) {
-                        VStack(spacing: 6) {
-                            Avatar(url: chat.otherPhoto(of: me), name: chat.otherName(of: me), size: 64)
-                            Text(chat.otherName(of: me)).font(.headline).foregroundStyle(.primary)
-                            Text("View profile").font(.caption).foregroundStyle(Color.brand)
+                    // Fans have no profile page, so their name is just a header.
+                    if chat.otherRole(of: me).hasProfile {
+                        NavigationLink(value: AppRoute.profile(uid: other, role: chat.otherRole(of: me))) {
+                            chatHeader(link: true)
                         }
-                        .padding(.vertical)
+                        .buttonStyle(.plain)
+                    } else {
+                        chatHeader(link: false)
                     }
-                    .buttonStyle(.plain)
                     if messages.isEmpty {
                         Text("Say hi. Keep it about gigs and music: messages can be reported.")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -176,6 +182,16 @@ struct ChatView: View {
         }
     }
 
+    private func chatHeader(link: Bool) -> some View {
+        VStack(spacing: 6) {
+            Avatar(url: chat.otherPhoto(of: me), name: chat.otherName(of: me), size: 64)
+            Text(chat.otherName(of: me)).font(.headline).foregroundStyle(.primary)
+            Text(link ? "View profile" : chat.otherRole(of: me).label)
+                .font(.caption).foregroundStyle(link ? Color.brand : Color.secondary)
+        }
+        .padding(.vertical)
+    }
+
     private func send() async {
         let text = draft
         draft = ""
@@ -213,7 +229,9 @@ struct ChatOpener: View {
             do {
                 if social.me == nil { await social.refresh() }
                 guard let me = social.me else {
-                    error = "Set up your profile first (Profile tab), so \(target.name) knows who's writing."
+                    error = session.role == .fan
+                        ? "Add your name in the Profile tab first, so \(target.name) knows who's writing."
+                        : "Set up your profile first (Profile tab), so \(target.name) knows who's writing."
                     return
                 }
                 chat = try await Connect.open(with: target, me: me)

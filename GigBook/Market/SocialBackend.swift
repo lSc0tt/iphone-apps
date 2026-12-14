@@ -31,7 +31,8 @@ enum Social {
             guard let v = try await Market.venue(uid), !v.name.isEmpty else { return nil }
             return v.identity
         case .fan:
-            return nil  // no public profile
+            // No profile page; the name and photo on their fan card, for messages only.
+            return try await Connect.fanCard(uid)
         }
     }
 

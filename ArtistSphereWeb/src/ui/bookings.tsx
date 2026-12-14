@@ -7,7 +7,7 @@ import {
 } from "lucide-preact";
 import {
   type ArtistKind, type ArtistProfile, type Booking, type BookingAction, type Message, type Service, type VenueKind, type VenueProfile,
-  ARTIST_KINDS, BookingRules, GENRES, MESSAGE_MAX, VENUE_KINDS, artistKindLabel,
+  ARTIST_KINDS, BookingRules, GENRES, MESSAGE_MAX, VENUE_KINDS, artistKindLabel, hasProfile, roleLabel,
   bookingStatusLabel, filterArtists, filterVenues, isOpen, otherName, otherParty, venueKindLabel, venueProblems, waitingOn,
 } from "../logic/market";
 import { PayMath, PayRules, money, priceText } from "../logic/payments";
@@ -432,7 +432,8 @@ export function InboxScreen() {
       {list.length === 0 && (
         <Empty title="No messages yet" icon={<Send size={40} />}
           detail={Session.role === "artist" ? "Open any venue or artist and click Message to say hi, ask about the room or plan a night together."
-            : "Open any artist and click Message to ask about their sound, their dates or their price."} />
+            : Session.role === "venue" ? "Open any artist and click Message to ask about their sound, their dates or their price."
+              : "Open any artist or venue in Discover and click Message to ask about a show."} />
       )}
       <div class="list">
         {list.map((c) => {
@@ -470,6 +471,7 @@ export function ChatScreen({ chat }: { chat: Chat }) {
     if (messages.length && messages[messages.length - 1].from !== me && !document.hidden) void Connect.markRead(chat.id, me);
   }, [messages]);
   const isBlocked = blocked.has(other);
+  const linked = hasProfile(chatOtherRole(chat, me));
   const send = () => {
     const text = draft;
     setDraft("");
@@ -480,10 +482,11 @@ export function ChatScreen({ chat }: { chat: Chat }) {
       bottom={isBlocked
         ? <div class="pad"><Footnote>You blocked {chatOtherName(chat, me)}. Unblock in Profile → Settings → Blocked to message again.</Footnote></div>
         : <MessageComposer draft={draft} setDraft={setDraft} onSend={send} />}>
-      <button class="chat-head plain" onClick={() => nav.push(() => <ProfileScreen uid={other} role={chatOtherRole(chat, me)} />)}>
+      {/* Fans have no profile page, so their name is just a header. */}
+      <button class="chat-head plain" disabled={!linked} onClick={() => linked && nav.push(() => <ProfileScreen uid={other} role={chatOtherRole(chat, me)} />)}>
         <Avatar url={chatOtherPhoto(chat, me)} name={chatOtherName(chat, me)} size={64} />
         <b>{chatOtherName(chat, me)}</b>
-        <span class="accent small">View profile</span>
+        {linked ? <span class="accent small">View profile</span> : <span class="muted small">{roleLabel(chatOtherRole(chat, me))}</span>}
         {messages.length === 0 && <Footnote>Say hi. Keep it about gigs and music: messages can be reported.</Footnote>}
       </button>
       <div class="messages pad">{messages.map((m) => <MessageBubble m={m} mine={m.from === me} />)}</div>
@@ -501,7 +504,9 @@ export function ChatOpener({ target }: { target: Identity }) {
       try {
         if (!SocialModel.me.get()) await SocialModel.refresh();
         const me = SocialModel.me.get();
-        if (!me) setError(`Set up your profile first (Profile tab), so ${target.name} knows who's writing.`);
+        if (!me) setError(Session.role === "fan"
+          ? `Add your name in the Profile tab first, so ${target.name} knows who's writing.`
+          : `Set up your profile first (Profile tab), so ${target.name} knows who's writing.`);
         else setChat(await Connect.open(target, me));
       } catch (e) { setError(friendly(e)); }
     })();

@@ -92,11 +92,38 @@ fun FanAccountScreen() {
                 LabeledRow("Settings", "") { nav.push { AccountSettings() } }
             }
             Footnote("Find venues and artists in Discover, and buy tickets from their Events tab. Your tickets are in the Tickets tab.")
+            FanCardEditor()
             SectionTitle("Your city")
             CityField()
             Footnote("Discover shows venues and artists here first. Only you can see this.")
         }
     }
+}
+
+/**
+ * How a fan appears in messages: a name (needed to message anyone) and an optional photo, saved to
+ * their fan card (fans/{uid}).
+ */
+@Composable
+private fun FanCardEditor() {
+    val scope = rememberCoroutineScope()
+    val busy = rememberBusy()
+    var name by remember { mutableStateOf("") }
+    var photo by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        if (SocialModel.me == null) runCatching { SocialModel.refresh() }
+        name = SocialModel.me?.name ?: ""
+        photo = SocialModel.me?.photoURL ?: ""
+    }
+    val changed = name.trim() != (SocialModel.me?.name ?: "") || photo != (SocialModel.me?.photoURL ?: "")
+    SectionTitle("How you appear in messages")
+    PhotoRow(photo, name, Session.me) { photo = it }
+    Field(name, { name = it.take(60) }, "Your name")
+    PrimaryButton(if (busy.working) "Saving..." else "Save", enabled = !busy.working && name.isNotBlank() && changed) {
+        scope.launch { busy.run { Connect.saveFanCard(Session.me, name, photo); SocialModel.refresh() } }
+    }
+    Footnote("Artists and venues see this name and photo when you message them. Add a name to start a conversation.")
+    Notice(busy.error) { busy.error = null }
 }
 
 /** A fan's city, saved when they press Done or leave the field. On their Profile tab and at the top of Discover. */
@@ -167,8 +194,9 @@ private fun Blocked() {
     val names = remember { mutableStateMapOf<String, String>() }
     LaunchedEffect(Unit) {
         for (id in Session.blocked) {
-            // Anyone can block anyone (from posts and comments), so try both kinds of profile.
-            names[id] = runCatching { Market.artist(id)?.name ?: Market.venue(id)?.name }.getOrNull() ?: "Artist Sphere user"
+            // Anyone can block anyone (from posts, comments and messages), so try each kind.
+            names[id] = runCatching { Market.artist(id)?.name ?: Market.venue(id)?.name ?: Connect.fanCard(id)?.name }.getOrNull()
+                ?: "Artist Sphere user"
         }
     }
     Screen("Blocked") { pad ->

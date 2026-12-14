@@ -148,6 +148,19 @@ service cloud.firestore {
       allow delete: if signedIn() && me() == uid;
     }
 
+    // A fan's public card: the name and photo artists and venues see in messages. Fans have no
+    // profile page; this is only shown in chats (FanProfile in GigBook/Logic/Connect.swift).
+    match /fans/{uid} {
+      allow get: if signedIn();
+      allow create, update: if signedIn() && me() == uid && roleOf(uid) == 'fan'
+        && request.resource.data.keys().hasOnly(['id', 'name', 'photoURL', 'updatedAt'])
+        && request.resource.data.id == uid
+        && str(request.resource.data.name, 60) && request.resource.data.name.size() > 0
+        && str(request.resource.data.photoURL, 300)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && me() == uid;
+    }
+
     // Bookings: only the venue and the artist see them. A venue asks an artist, or an artist pitches a
     // venue; then the side that didn't make the last offer answers (accept, counter, decline), the
     // side that did can withdraw, and either can cancel a confirmed booking. Same as BookingRules in
@@ -245,6 +258,15 @@ service cloud.firestore {
       return role == roleOf(me())
         && ((role == 'artist' && get(artistDoc(me())).data.name == name && get(artistDoc(me())).data.photoURL == photo)
          || (role == 'venue' && get(venueDoc(me())).data.name == name && get(venueDoc(me())).data.photoURL == photo));
+    }
+
+    // In messages, fans count too: their name and photo must be the ones on their fan card. (Posts,
+    // comments, follows and activity stay with bylineIsMine: artists and venues only.)
+    function chatBylineIsMine(role, name, photo) {
+      return bylineIsMine(role, name, photo)
+        || (role == 'fan' && roleOf(me()) == 'fan'
+            && get(/databases/$(database)/documents/fans/$(me())).data.name == name
+            && get(/databases/$(database)/documents/fans/$(me())).data.photoURL == photo);
     }
 
     function cityIsMine(role, city) {
@@ -449,12 +471,15 @@ service cloud.firestore {
           && d.members is list && d.members.size() == 2 && d.members[0] < d.members[1]
           && cid == d.members[0] + '_' + d.members[1]
           && me() in d.members
-          && roleOf(otherOf(d)) in ['artist', 'venue']
+          // Anyone can message an artist or a venue; fans can't message each other (they have no
+          // profiles to find each other by).
+          && roleOf(otherOf(d)) in ['artist', 'venue', 'fan']
+          && !(roleOf(me()) == 'fan' && roleOf(otherOf(d)) == 'fan')
           && !hasBlocked(otherOf(d), me()) && !hasBlocked(me(), otherOf(d))
           && d.names is map && d.names.keys().hasOnly(d.members)
           && d.photos is map && d.photos.keys().hasOnly(d.members)
           && d.roles is map && d.roles.keys().hasOnly(d.members)
-          && bylineIsMine(d.roles[me()], d.names[me()], d.photos[me()])
+          && chatBylineIsMine(d.roles[me()], d.names[me()], d.photos[me()])
           && d.roles[otherOf(d)] == roleOf(otherOf(d))
           && str(d.names[otherOf(d)], 80) && str(d.photos[otherOf(d)], 300)
           && d.lastText == '' && d.lastFrom == ''

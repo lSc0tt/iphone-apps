@@ -196,7 +196,9 @@ object Session {
         Connect.deleteEverything(ready.uid)
         // Events: unsold ones go; ones with sales are cancelled (buyers' orders are kept for refunds).
         Tickets.deleteAll()
-        ready.role.profileCollection?.let { Backend.db.collection(it).document(ready.uid).delete().await() }
+        val profiles = ready.role.profileCollection
+        if (profiles != null) Backend.db.collection(profiles).document(ready.uid).delete().await()
+        else runCatching { Backend.db.collection("fans").document(ready.uid).delete().await() }
         // Firestore doesn't delete subcollections with their document, so the push list goes first.
         Push.forgetAll(ready.uid)
         Backend.db.collection("users").document(ready.uid).delete().await()

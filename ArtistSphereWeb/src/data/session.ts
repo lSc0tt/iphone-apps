@@ -117,6 +117,7 @@ export const Session = {
     await cleanup(s.uid, s.role);
     const profiles = profileCollection(s.role);
     if (profiles) await deleteDoc(doc(db, profiles, s.uid));
+    else await quietly(() => deleteDoc(doc(db, "fans", s.uid)));
     await deleteDoc(doc(db, "users", s.uid));
     await deleteUser(user);
     Session.chosenRole = null;

@@ -60,12 +60,13 @@ struct RootView: View {
         }
         .onChange(of: session.state, initial: true) { _, state in
             if case .ready(let uid, let role) = state {
-                // Fans have no bookings, chats or payments to keep live (tickets load on their own).
+                // Fans have no bookings or payments to keep live (tickets load on their own), but
+                // they do have messages.
                 if role.hasProfile {
                     bookings.start(uid: uid, role: role)
-                    connect.start(uid: uid)
                     pay.start(uid: uid)
                 }
+                connect.start(uid: uid)
                 social.start(uid: uid, role: role)
                 Push.start(uid: uid)
             } else {
@@ -90,13 +91,14 @@ struct ArtistTabs: View {
     @Environment(\.modelContext) private var context
 
     var body: some View {
-        // iPhone tab bars fit five, so artists' booking requests are at the top of Gigs (with
-        // Money and the map), and the waiting count is on the Gigs tab.
+        // Six tabs: the iPhone shows four and puts Pay and Profile under More. Booking requests are
+        // at the top of Gigs (with Money and the map), and the waiting count is on the Gigs tab.
         TabView {
             FeedView()
                 .tabItem { Label("Home", systemImage: "house") }
             DiscoverView()
                 .tabItem { Label("Discover", systemImage: "magnifyingglass") }
+            MessagesTab()
             GigsView()
                 .tabItem { Label("Gigs", systemImage: "music.mic") }
                 .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
@@ -154,6 +156,7 @@ struct VenueTabs: View {
                 .tabItem { Label("Home", systemImage: "house") }
             FindArtistsView()
                 .tabItem { Label("Discover", systemImage: "magnifyingglass") }
+            MessagesTab()
             BookingsInbox()
                 .tabItem { Label("Requests", systemImage: "tray") }
                 .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
@@ -165,7 +168,19 @@ struct VenueTabs: View {
     }
 }
 
-/// Fans: the feed, artists and venues near them, the tickets they've bought, and their account.
+/// Direct messages, as their own tab for everyone, with the unread count on it.
+struct MessagesTab: View {
+    @EnvironmentObject private var session: Session
+    @EnvironmentObject private var connect: ConnectModel
+
+    var body: some View {
+        NavigationStack { InboxView().appRoutes() }
+            .tabItem { Label("Messages", systemImage: "paperplane") }
+            .badge(connect.unreadChats(blocked: session.blocked))
+    }
+}
+
+/// Fans: the feed, artists and venues near them, messages, the tickets they've bought, and their account.
 struct FanTabs: View {
     var body: some View {
         TabView {
@@ -173,6 +188,7 @@ struct FanTabs: View {
                 .tabItem { Label("Home", systemImage: "house") }
             DiscoverView()
                 .tabItem { Label("Discover", systemImage: "magnifyingglass") }
+            MessagesTab()
             NavigationStack { MyTicketsView().appRoutes() }
                 .tabItem { Label("Tickets", systemImage: "ticket") }
             NavigationStack { FanAccountView().appRoutes() }

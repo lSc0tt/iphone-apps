@@ -59,11 +59,31 @@ object Connect {
         runCatching { chats.document(chat).update("read.$uid", FieldValue.serverTimestamp()).await() }
     }
 
-    /** Tells `to` about a like, comment, follow, review or tag. Best effort. */
+    /**
+     * A fan's public card (fans/{uid}): the name and photo artists and venues see in messages. Fans
+     * have no profile page, so this is all of them anyone sees.
+     */
+    suspend fun fanCard(uid: String): Identity? {
+        val d = db.collection("fans").document(uid).get().await().data ?: return null
+        val name = (d["name"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        return Identity(uid, Role.FAN, name, d["photoURL"] as? String ?: "")
+    }
+
+    suspend fun saveFanCard(uid: String, name: String, photoURL: String) {
+        db.collection("fans").document(uid).set(mapOf(
+            "id" to uid, "name" to name.trim().take(60), "photoURL" to photoURL.take(300),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )).await()
+    }
+
+    /**
+     * Tells `to` about a like, comment, follow, review or tag. Best effort. Fans' likes don't send
+     * one (activity is between artists and venues, whose profiles people can open).
+     */
     suspend fun notify(kind: ActivityKind, to: String, from: Identity?, postId: String = "", ref: String = "",
                        text: String = "", stars: Int? = null) {
         val me = from ?: return
-        if (to.isEmpty() || to == me.uid) return
+        if (!me.role.hasProfile || to.isEmpty() || to == me.uid) return
         val id = Activity.docId(kind, me.uid, to, postId, ref)
         val data = buildMap<String, Any> {
             put("id", id); put("to", to); put("from", me.uid); put("fromRole", me.role.raw); put("fromName", me.name)

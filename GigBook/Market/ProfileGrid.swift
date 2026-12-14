@@ -353,8 +353,8 @@ struct PostTile: View {
 
 // MARK: Pieces for the header and the About tab
 
-/// Follow and Message, under someone else's profile header. Fans (no profile, so they don't follow
-/// or message) get a way to their shows and tickets instead.
+/// Follow and Message, under someone else's profile header. Fans (no profile, so they don't follow)
+/// get a way to the shows and tickets, and Message.
 struct FollowButtons: View {
     @ObservedObject var stats: ProfileSocial
     let target: Identity
@@ -367,12 +367,15 @@ struct FollowButtons: View {
 
     var body: some View {
         if session.role == .fan {
-            Button {
-                stats.tab = .events
-            } label: {
-                Label("Shows and tickets", systemImage: "ticket").frame(maxWidth: .infinity)
+            HStack {
+                Button {
+                    stats.tab = .events
+                } label: {
+                    Label("Shows and tickets", systemImage: "ticket").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                MessageButton(stats: stats)
             }
-            .buttonStyle(.borderedProminent)
         } else {
             followAndMessage
         }

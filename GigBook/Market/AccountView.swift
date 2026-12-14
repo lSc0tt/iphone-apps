@@ -110,6 +110,7 @@ struct FanAccountView: View {
             } footer: {
                 Text("Find venues and artists in Discover, and buy tickets from their Events tab. Your tickets are in the Tickets tab.")
             }
+            FanCardSection()
             Section {
                 CityField()
             } header: {
@@ -122,6 +123,63 @@ struct FanAccountView: View {
             }
         }
         .navigationTitle("Profile")
+    }
+}
+
+/// How a fan appears in messages: a name (needed to message anyone) and an optional photo, saved
+/// to their fan card (fans/{uid}).
+struct FanCardSection: View {
+    @EnvironmentObject private var session: Session
+    @EnvironmentObject private var social: SocialModel
+    @State private var name = ""
+    @State private var photoURL = ""
+    @State private var loaded = false
+    @State private var saving = false
+    @State private var error: String?
+
+    private var changed: Bool {
+        name.trimmed != (social.me?.name ?? "") || photoURL != (social.me?.photoURL ?? "")
+    }
+
+    var body: some View {
+        Section {
+            if let uid = session.uid {
+                PhotoRow(url: $photoURL, name: name, uid: uid)
+            }
+            TextField("Your name", text: $name)
+                .textContentType(.name)
+                .onChange(of: name) { _, v in if v.count > 60 { name = String(v.prefix(60)) } }
+            Button(saving ? "Saving..." : "Save") { Task { await save() } }
+                .disabled(saving || name.trimmed.isEmpty || !changed)
+        } header: {
+            Text("How you appear in messages")
+        } footer: {
+            Text("Artists and venues see this name and photo when you message them. Add a name to start a conversation.")
+        }
+        .task {
+            guard !loaded else { return }
+            if social.me == nil { await social.refresh() }
+            name = social.me?.name ?? ""
+            photoURL = social.me?.photoURL ?? ""
+            loaded = true
+        }
+        .alert("Couldn't save", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func save() async {
+        guard let uid = session.uid else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            try await Connect.saveFanCard(uid: uid, name: name, photoURL: photoURL)
+            await social.refresh()
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }
 
@@ -261,11 +319,13 @@ struct BlockedView: View {
         .navigationTitle("Blocked")
         .task {
             for id in session.blocked {
-                // Anyone can block anyone now (from posts and comments), so try both kinds of profile.
+                // Anyone can block anyone (from posts, comments and messages), so try each kind.
                 if let a = try? await Market.artist(id) {
                     names[id] = a.name
+                } else if let v = try? await Market.venue(id) {
+                    names[id] = v.name
                 } else {
-                    names[id] = (try? await Market.venue(id))?.name
+                    names[id] = (try? await Connect.fanCard(id))?.name
                 }
             }
         }

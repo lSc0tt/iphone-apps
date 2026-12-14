@@ -38,7 +38,7 @@ import { ProfileEventsTab } from "./tickets";
 // MARK: Shared pieces
 
 /** Picks a photo and uploads it, then sets the URL. */
-function PhotoRow({ url, name, uid, onChange }: { url: string; name: string; uid: string; onChange: (u: string) => void }) {
+export function PhotoRow({ url, name, uid, onChange }: { url: string; name: string; uid: string; onChange: (u: string) => void }) {
   const [uploading, setUploading] = useState(false);
   async function pick() {
     const [f] = await pickFiles("image/*", false);
@@ -411,15 +411,21 @@ function ProfilePage(p: {
 }
 
 /**
- * Follow and Message, under someone else's profile header. Fans (no profile, so they don't follow
- * or message) get a way to their shows and tickets instead.
+ * Follow and Message, under someone else's profile header. Fans (no profile, so they don't follow)
+ * get a way to the shows and tickets, and Message.
  */
 function FollowButtons({ stats, setStats, target }: { stats: ProfileStats; setStats: (s: ProfileStats) => void; target: Identity }) {
   const nav = useNav();
   const following = useStore(SocialModel.following).has(target.uid);
   const [busy, run] = useBusy();
   if (Session.role === "fan") {
-    return <Button icon={<Ticket size={18} />} onClick={() => setStats({ ...stats, tab: "events" })}>Shows and tickets</Button>;
+    // Fans don't follow (no profile), but they can see the shows and message.
+    return (
+      <div class="two">
+        <Button icon={<Ticket size={18} />} onClick={() => setStats({ ...stats, tab: "events" })}>Shows and tickets</Button>
+        <Button kind="secondary" icon={<Send size={17} />} onClick={() => nav.push(() => <ChatOpener target={target} />)}>Message</Button>
+      </div>
+    );
   }
   const toggle = () => run(async () => {
     const now = await SocialModel.toggleFollow(target);

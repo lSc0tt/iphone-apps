@@ -430,9 +430,11 @@ fun InboxScreen() {
     Screen("Messages") { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (chats.isEmpty()) item {
-                Empty("No messages yet", Icons.AutoMirrored.Outlined.Send,
-                    if (Session.role == Role.ARTIST) "Open any venue or artist and tap Message to say hi, ask about the room or plan a night together."
-                    else "Open any artist and tap Message to ask about their sound, their dates or their price.")
+                Empty("No messages yet", Icons.AutoMirrored.Outlined.Send, when (Session.role) {
+                    Role.ARTIST -> "Open any venue or artist and tap Message to say hi, ask about the room or plan a night together."
+                    Role.VENUE -> "Open any artist and tap Message to ask about their sound, their dates or their price."
+                    else -> "Open any artist or venue in Discover and tap Message to ask about a show."
+                })
             }
             items(chats, key = { it.id }) { c ->
                 val unread = c.isUnread(me)
@@ -490,11 +492,14 @@ fun ChatScreen(chat: Chat) {
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().clickable { nav.push { ProfileScreen(other, chat.otherRole(me)) } }.padding(vertical = 12.dp),
+                // Fans have no profile page, so their name is just a header.
+                val linked = chat.otherRole(me).hasProfile
+                Column(Modifier.fillMaxWidth().clickable(enabled = linked) { nav.push { ProfileScreen(other, chat.otherRole(me)) } }.padding(vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Avatar(chat.otherPhoto(me), chat.otherName(me), 64.dp)
                     Text(chat.otherName(me), fontWeight = FontWeight.Bold)
-                    Text("View profile", color = Pink, style = MaterialTheme.typography.labelMedium)
+                    if (linked) Text("View profile", color = Pink, style = MaterialTheme.typography.labelMedium)
+                    else Footnote(chat.otherRole(me).label)
                     if (messages.isEmpty()) Footnote("Say hi. Keep it about gigs and music: messages can be reported.")
                 }
             }
@@ -513,7 +518,8 @@ fun ChatOpener(target: Identity) {
         try {
             if (SocialModel.me == null) SocialModel.refresh()
             val me = SocialModel.me
-            if (me == null) error = "Set up your profile first (Profile tab), so ${target.name} knows who's writing."
+            if (me == null) error = if (Session.role == Role.FAN) "Add your name in the Profile tab first, so ${target.name} knows who's writing."
+                else "Set up your profile first (Profile tab), so ${target.name} knows who's writing."
             else chat = Connect.open(target, me)
         } catch (e: Exception) { error = e.friendly }
     }

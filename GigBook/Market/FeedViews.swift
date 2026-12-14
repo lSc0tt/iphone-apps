@@ -74,12 +74,7 @@ struct FeedView: View {
                             BadgedIcon(systemImage: "bell", count: connect.newActivity(blocked: session.blocked))
                         }
                         .accessibilityLabel("Activity")
-                        NavigationLink {
-                            InboxView()
-                        } label: {
-                            BadgedIcon(systemImage: "paperplane", count: connect.unreadChats(blocked: session.blocked))
-                        }
-                        .accessibilityLabel("Messages")
+                        // Messages are their own tab now.
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Button {

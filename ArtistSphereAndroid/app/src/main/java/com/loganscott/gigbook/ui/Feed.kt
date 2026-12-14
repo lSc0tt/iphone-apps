@@ -80,9 +80,7 @@ fun FeedScreen() {
             IconButton({ nav.push { ActivityScreen() } }) {
                 BadgedIcon(Icons.Outlined.Notifications, ConnectModel.newActivity(Session.blocked), "Activity")
             }
-            IconButton({ nav.push { InboxScreen() } }) {
-                BadgedIcon(Icons.AutoMirrored.Outlined.Send, ConnectModel.unreadChats(Session.blocked), "Messages")
-            }
+            // Messages are their own tab now.
         }
     }), actions = {
         if (!fan) IconButton({

@@ -63,9 +63,27 @@ export const Connect = {
 
   markRead: (chat: string, uid: string) => quietly(() => updateDoc(doc(db, "chats", chat), { [`read.${uid}`]: serverTimestamp() })),
 
-  /** Tells `to` about a like, comment, follow, review or tag. Best effort. */
+  /**
+   * A fan's public card (fans/{uid}): the name and photo artists and venues see in messages. Fans
+   * have no profile page, so this is all of them anyone sees.
+   */
+  async fanCard(uid: string): Promise<Identity | null> {
+    const d = (await getDoc(doc(db, "fans", uid))).data();
+    const name = typeof d?.name === "string" ? d.name.trim() : "";
+    if (!name) return null;
+    return { uid, role: "fan", name, photoURL: typeof d?.photoURL === "string" ? d.photoURL : "", city: "" };
+  },
+
+  async saveFanCard(uid: string, name: string, photoURL: string) {
+    await setDoc(doc(db, "fans", uid), { id: uid, name: name.trim().slice(0, 60), photoURL: photoURL.slice(0, 300), updatedAt: serverTimestamp() });
+  },
+
+  /**
+   * Tells `to` about a like, comment, follow, review or tag. Best effort. Fans' likes don't send one
+   * (activity is between artists and venues, whose profiles people can open).
+   */
   async notify(kind: ActivityKind, to: string, from: Identity | null, o: { postId?: string; ref?: string; text?: string; stars?: number } = {}) {
-    if (!from || !to || to === from.uid) return;
+    if (!from || from.role === "fan" || !to || to === from.uid) return;
     const id = activityDocId(kind, from.uid, to, o.postId ?? "", o.ref ?? "");
     const data: Record<string, unknown> = {
       id, to, from: from.uid, fromRole: from.role, fromName: from.name, fromPhotoURL: from.photoURL, kind,

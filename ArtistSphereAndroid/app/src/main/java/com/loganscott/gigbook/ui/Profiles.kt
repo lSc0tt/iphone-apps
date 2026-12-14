@@ -431,11 +431,15 @@ private fun Count(n: Int, one: String, many: String, loaded: Boolean, modifier: 
  */
 @Composable
 private fun FollowButtons(stats: ProfileSocial, target: Identity) {
+    val nav = LocalNav.current
     if (Session.role == Role.FAN) {
-        PrimaryButton("Shows and tickets", icon = Icons.Default.ConfirmationNumber) { stats.tab = ProfileTab.EVENTS }
+        // Fans don't follow (no profile), but they can see the shows and message.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton("Shows and tickets", Modifier.weight(1f), icon = Icons.Default.ConfirmationNumber) { stats.tab = ProfileTab.EVENTS }
+            SecondaryButton("Message", Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.Send) { nav.push { ChatOpener(target) } }
+        }
         return
     }
-    val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val busy = rememberBusy()
     val following = target.uid in SocialModel.following
