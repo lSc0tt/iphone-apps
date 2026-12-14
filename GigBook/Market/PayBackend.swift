@@ -151,11 +151,17 @@ final class PayModel: ObservableObject {
         guard self.uid != uid else { return }
         stop()
         self.uid = uid
-        paymentsListener = Pay.listenPayments(uid: uid) { [weak self] in
-            self?.payments = $0
-            self?.loaded = true
+        // Published only when something changed: every publish redraws the tab bar and the Pay
+        // screen, and a redraw while a screen is opening can leave a blank screen pushed.
+        paymentsListener = Pay.listenPayments(uid: uid) { [weak self] list in
+            guard let self else { return }
+            if payments != list { payments = list }
+            if !loaded { loaded = true }
         }
-        payoutListener = Pay.listenPayout(uid: uid) { [weak self] in self?.payout = $0 }
+        payoutListener = Pay.listenPayout(uid: uid) { [weak self] p in
+            guard let self, payout != p else { return }
+            payout = p
+        }
     }
 
     func stop() {

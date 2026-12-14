@@ -16,6 +16,13 @@ import Foundation
 
 /// Limits. firebase/functions/tickets.js checks the same ones: change both together.
 enum TicketRules {
+    /// Who buys tickets in the app (and has Your tickets). Fans, and venues buying to other shows.
+    /// Artists sell tickets to their own shows rather than buy them.
+    static func canBuy(_ role: Role?) -> Bool { role == .venue || role == .fan }
+
+    /// Who sells tickets (makes events): the artists and venues putting on the show.
+    static func canSell(_ role: Role?) -> Bool { role == .artist || role == .venue }
+
     static let titleLength = 100
     static let detailsLength = 2000
     static let tierNameLength = 60

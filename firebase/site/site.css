@@ -152,6 +152,31 @@ footer a:hover { color: #fff; }
 .receipt .last { border-bottom: 0; }
 .receipt .last dd { color: var(--pink); font-size: 22px; }
 
+.desk-link { margin: 18px 0 0; font-size: 17px; }
+.desk-link a { color: #fff; text-decoration: none; border-bottom: 1px solid var(--pink); }
+.desk-link a:hover { color: var(--pink); }
+
+/* The web app, installable on a computer (artistsphere.app/app). */
+.desktop {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center;
+  border-top: 1px solid var(--line); padding-top: 64px; padding-bottom: 80px;
+}
+.desktop p { color: var(--gray); font-size: 19px; max-width: 30em; margin: 0 0 28px; }
+.cta {
+  display: inline-block; padding: 14px 26px; border-radius: 999px;
+  background: var(--pink); color: #fff; font-weight: 700; font-size: 18px; text-decoration: none;
+}
+.cta:hover { background: #ff2a72; }
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { position: relative; padding: 14px 0 14px 44px; border-bottom: 1px solid var(--line); color: var(--gray); counter-increment: step; }
+.steps li:last-child { border-bottom: 0; }
+.steps li b { color: #fff; font-weight: 600; }
+.steps li::before {
+  content: counter(step); position: absolute; left: 0; top: 14px;
+  width: 28px; height: 28px; border-radius: 50%; background: var(--pink); color: #fff;
+  font: 600 15px/28px var(--round); text-align: center;
+}
+
 .ask { border-top: 1px solid var(--line); padding-top: 56px; }
 .ask p { color: var(--gray); font-size: 19px; margin: 0; }
 
@@ -294,7 +319,7 @@ footer a:hover { color: #fff; }
   .globe { order: -1; max-width: 240px; justify-self: center; }
   .lede { margin-left: auto; margin-right: auto; font-size: 18px; }
   .hero .get { justify-content: center; }
-  .sides, .pay { grid-template-columns: 1fr; gap: 40px; padding-top: 48px; padding-bottom: 56px; }
+  .sides, .pay, .desktop { grid-template-columns: 1fr; gap: 40px; padding-top: 48px; padding-bottom: 56px; }
   .sides > div, .sides > div + div { padding: 0; border: 0; }
   .home h2 { font-size: 28px; }
   .ask { padding-top: 48px; }

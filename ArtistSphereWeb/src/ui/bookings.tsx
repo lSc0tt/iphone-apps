@@ -1,0 +1,552 @@
+// Discover, booking requests, one booking with its messages, direct messages and the activity list.
+// The web version of ui/Bookings.kt.
+
+import { useEffect, useRef, useState } from "preact/hooks";
+import {
+  Bell, Building2, CircleArrowUp, CircleDollarSign, Heart, Inbox as InboxIcon, MessageCircle, Music, Search, Send, SquareUser, Star, UserPlus,
+} from "lucide-preact";
+import {
+  type ArtistKind, type ArtistProfile, type Booking, type BookingAction, type Message, type Service, type VenueKind, type VenueProfile,
+  ARTIST_KINDS, BookingRules, GENRES, MESSAGE_MAX, VENUE_KINDS, artistKindLabel,
+  bookingStatusLabel, filterArtists, filterVenues, isOpen, otherName, otherParty, venueKindLabel, venueProblems, waitingOn,
+} from "../logic/market";
+import { PayMath, PayRules, money, priceText } from "../logic/payments";
+import { GigPlan, nextShowTime } from "../logic/gigs";
+import { type Identity, type Review, canReview } from "../logic/social";
+import {
+  type Activity, type Chat, ActivityFeed, Inbox, activitySummary, chatIsUnread, chatOther, chatOtherName, chatOtherPhoto, chatOtherRole,
+} from "../logic/connect";
+import { MarketError, friendly, quietly } from "../data/backend";
+import { Connect, ConnectModel } from "../data/connect";
+import { BookingsModel, Market } from "../data/market";
+import { PayModel } from "../data/pay";
+import { Session, blockedStore, cityStore } from "../data/session";
+import { Social, SocialModel } from "../data/social";
+import { useStore, useStores } from "../data/store";
+import { CityField } from "./account";
+import {
+  Avatar, Button, Card, DateTimeRow, Empty, Field, FormScreen, Footnote, LabeledRow, Loading, MinutesStepper, NumberField,
+  Picker, Screen, SectionTitle, Segmented, Stars, Toggle, confirmDialog, fmt, useBusy, useNav, showError,
+} from "./kit";
+import { ArtistProfileView, ProfileScreen, ReportBlockMenu, ReviewForm, VenueProfileView } from "./profiles";
+import { PostLoader } from "./feed";
+import { PayForm, PaymentDetail, PaymentRow } from "./pay";
+
+// MARK: Discover (artists and fans): venues and artists, the ones in your city first
+
+export function DiscoverScreen() {
+  const nav = useNav();
+  const blocked = useStore(blockedStore);
+  const me = useStore(SocialModel.me);
+  const [venuesTab, setVenuesTab] = useState(true);
+  const [text, setText] = useState("");
+  const [kind, setKind] = useState<VenueKind | null>(null);
+  const [venues, setVenues] = useState<VenueProfile[]>([]);
+  const [artists, setArtists] = useState<ArtistProfile[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setLoading(true);
+    void (async () => {
+      try {
+        if (venuesTab) setVenues(await Market.venues());
+        else setArtists(await Market.artists(null));
+        setError(null);
+      } catch (e) { setError(friendly(e)); }
+      setLoading(false);
+    })();
+  }, [venuesTab]);
+  // Fans have no profile, so their city is the private one on their account.
+  const fan = Session.role === "fan";
+  const fanCity = useStore(cityStore);
+  const city = fan ? fanCity : me?.city ?? "";
+  const shownVenues = filterVenues(venues, { text, city, kind, blocked });
+  const shownArtists = filterArtists(artists, { text, city, blocked: new Set([...blocked, Session.me]) });
+  return (
+    <Screen title="Discover" back={false}>
+      <div class="pad column">
+        {fan && (
+          <>
+            <SectionTitle>Near you</SectionTitle>
+            <CityField />
+            <Footnote>{city ? `Venues and artists in ${city} come first.` : "Add your city to see venues and artists there first."}</Footnote>
+          </>
+        )}
+        <SearchField text={text} onInput={setText} placeholder={venuesTab ? "Venue, city or genre" : "Name, genre or style"} />
+        <Segmented options={[true, false]} selected={venuesTab} text={(v) => (v ? "Venues" : "Artists")} onSelect={setVenuesTab} />
+        {venuesTab && <Picker label="Type" options={[null, ...VENUE_KINDS.map((k) => k[0])]} selected={kind} text={(k) => (k ? venueKindLabel(k) : "Any type")} onSelect={setKind} />}
+      </div>
+      {venuesTab ? (
+        <>
+          {shownVenues.length === 0 && (loading ? <Loading /> : <Empty title="No venues found" icon={<Building2 size={40} />} detail={error ?? "Try another type or search. New venues join every week."} />)}
+          <div class="list">{shownVenues.map((v) => <VenueRow v={v} onClick={() => nav.push(() => <VenueProfileView venue={v} />)} />)}</div>
+        </>
+      ) : (
+        <>
+          {shownArtists.length === 0 && (loading ? <Loading /> : <Empty title="No artists found" icon={<Music size={40} />} detail={error ?? "Try another search."} />)}
+          <div class="list">{shownArtists.map((a) => <ArtistRow a={a} onClick={() => nav.push(() => <ArtistProfileView artist={a} />)} />)}</div>
+        </>
+      )}
+    </Screen>
+  );
+}
+
+/** The venues' Discover tab: search artists by genre, type and budget. */
+export function FindArtistsScreen() {
+  const nav = useNav();
+  const blocked = useStore(blockedStore);
+  const [results, setResults] = useState<ArtistProfile[]>([]);
+  const [genre, setGenre] = useState<string | null>(null);
+  const [kind, setKind] = useState<ArtistKind | null>(null);
+  const [text, setText] = useState("");
+  const [maxPrice, setMaxPrice] = useState(0);
+  const [city, setCity] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setLoading(true);
+    void (async () => {
+      try { setResults(await Market.artists(genre)); setError(null); } catch (e) { setError(friendly(e)); }
+      setLoading(false);
+    })();
+  }, [genre]);
+  // Artists from the venue's own city come first.
+  useEffect(() => { void quietly(() => Market.venue(Session.me)).then((v) => setCity(v?.city ?? "")); }, []);
+  const shown = filterArtists(results, { text, city, maxPrice, kind, blocked });
+  return (
+    <Screen title="Find artists" back={false}>
+      <div class="pad column">
+        <SearchField text={text} onInput={setText} placeholder="Name, genre or style" />
+        <div class="filters">
+          <Picker label="Genre" options={[null, ...GENRES]} selected={genre} text={(g) => g ?? "Any genre"} onSelect={setGenre} />
+          <Picker label="Type" options={[null, ...ARTIST_KINDS.map((k) => k[0])]} selected={kind} text={(k) => (k ? artistKindLabel(k) : "Any type")} onSelect={setKind} />
+          <Picker label="Budget" options={[0, 100, 200, 300, 500, 750, 1000, 2000]} selected={maxPrice} text={(p) => (p === 0 ? "Any budget" : `Up to ${money(p)}`)} onSelect={setMaxPrice} />
+        </div>
+      </div>
+      {shown.length === 0 && (loading ? <Loading /> : <Empty title="No artists found" icon={<Music size={40} />} detail={error ?? "Try another genre or a wider budget. New artists join every week."} />)}
+      <div class="list">{shown.map((a) => <ArtistRow a={a} onClick={() => nav.push(() => <ArtistProfileView artist={a} />)} />)}</div>
+    </Screen>
+  );
+}
+
+export const SearchField = ({ text, onInput, placeholder }: { text: string; onInput: (v: string) => void; placeholder: string }) => (
+  <label class="search"><Search size={18} /><input type="search" value={text} placeholder={placeholder} onInput={(e) => onInput(e.currentTarget.value)} /></label>
+);
+
+function VenueRow({ v, onClick }: { v: VenueProfile; onClick: () => void }) {
+  return (
+    <button class="list-row" onClick={onClick}>
+      <Avatar url={v.photoURL} name={v.name} size={52} />
+      <span class="grow">
+        <b>{v.name}</b>
+        <small class="muted block">{[venueKindLabel(v.kind), v.city].filter(Boolean).join(" · ")}</small>
+        {v.genres.length > 0 && <small class="muted block">{v.genres.slice(0, 3).join(", ")}</small>}
+      </span>
+      <span class="end">
+        {v.capacity > 0 && <small class="muted block">{v.capacity} cap</small>}
+        {v.typicalPay && <b class="small">{v.typicalPay}</b>}
+      </span>
+    </button>
+  );
+}
+
+function ArtistRow({ a, onClick }: { a: ArtistProfile; onClick: () => void }) {
+  return (
+    <button class="list-row" onClick={onClick}>
+      <Avatar url={a.photoURL} name={a.name} size={52} />
+      <span class="grow">
+        <b>{a.name}</b>
+        <small class="muted block">{[artistKindLabel(a.kind), a.city].filter(Boolean).join(" · ")}</small>
+        <small class="muted block">{a.genres.slice(0, 3).join(", ")}</small>
+      </span>
+      {a.minPrice > 0 && <span class="end"><small class="muted block">from</small><b>{money(a.minPrice)}</b></span>}
+    </button>
+  );
+}
+
+// MARK: Requesting
+
+/** A venue asking an artist. `date`: the day from an artist's open-date post, if booking from one. */
+export function BookingRequestForm({ artist, service, date }: { artist: ArtistProfile; service: Service | null; date?: Date | null }) {
+  const nav = useNav();
+  const [serviceId, setServiceId] = useState(service?.id ?? "");
+  const [start, setStart] = useState(date ?? nextShowTime());
+  const [loadIn, setLoadIn] = useState<Date | null>(null);
+  const [setMinutes, setSetMinutes] = useState(service?.minutes ?? 60);
+  const [offer, setOffer] = useState(service?.price ?? 0);
+  const [message, setMessage] = useState("");
+  const [busy, run] = useBusy();
+  const send = () => run(async () => {
+    const uid = Session.me;
+    const v = await Market.venue(uid);
+    if (!v || venueProblems(v).length) throw new MarketError(`Set up your venue profile first (Profile tab), so ${artist.name} knows who's asking.`);
+    const s = artist.services.find((x) => x.id === serviceId);
+    await Market.request({
+      id: "", venueId: uid, artistId: artist.id, venueName: v.name, artistName: artist.name, venueAddress: v.address,
+      venueLatitude: v.latitude, venueLongitude: v.longitude, venueContactName: v.contactName, venuePhone: v.phone, venueEmail: v.email,
+      serviceName: s?.name ?? "", date: start, loadIn, setMinutes, offer, status: "pending", lastBy: uid, createdAt: new Date(), updatedAt: new Date(),
+    }, message);
+    nav.pop();
+  }, "Couldn't send");
+  const picked = artist.services.find((x) => x.id === serviceId) ?? artist.services[0];
+  return (
+    <FormScreen title="Booking request" confirm="Send" busy={busy} confirmEnabled={offer >= 0} onConfirm={send}>
+      <SectionTitle>Book {artist.name}</SectionTitle>
+      {picked && (
+        <Picker label="Service" options={artist.services} selected={picked} text={(s) => `${s.name} · ${priceText(s.price)}`} onSelect={(s) => {
+          setServiceId(s.id);
+          setSetMinutes(s.minutes);
+          if (s.price > 0) setOffer(s.price);
+        }} />
+      )}
+      <TimesFields start={start} onStart={setStart} loadIn={loadIn} onLoadIn={setLoadIn} minutes={setMinutes} onMinutes={setSetMinutes} />
+      <NumberField value={offer} onChange={setOffer} label="Your offer" />
+      <SectionTitle>Message</SectionTitle>
+      <Field value={message} onInput={setMessage} label="Message" multiline rows={4} max={MESSAGE_MAX} />
+      <Footnote>The night, the crowd, what you need. {artist.name} can accept, decline or send a counter offer.</Footnote>
+    </FormScreen>
+  );
+}
+
+/** Set start, an optional load-in, and the set length. */
+function TimesFields(p: { start: Date; onStart: (d: Date) => void; loadIn: Date | null; onLoadIn: (d: Date | null) => void; minutes: number; onMinutes: (m: number) => void }) {
+  return (
+    <>
+      <DateTimeRow label="Set starts" value={p.start} onChange={p.onStart} notBefore={new Date()} />
+      <Toggle label="Load-in time" checked={p.loadIn != null} onChange={(on) => p.onLoadIn(on ? new Date(p.start.getTime() - 3600_000) : null)} />
+      {p.loadIn && <DateTimeRow label="Load-in" value={p.loadIn} onChange={p.onLoadIn} />}
+      <MinutesStepper label="Set length" minutes={p.minutes} onChange={p.onMinutes} />
+    </>
+  );
+}
+
+// MARK: The list of requests
+
+/** Every booking, grouped by who has to answer. The venues' Requests tab; at the top of Gigs for artists. */
+export function BookingsList({ asTab }: { asTab?: boolean }) {
+  const nav = useNav();
+  const all = useStore(BookingsModel.all);
+  const loaded = useStore(BookingsModel.loaded);
+  const blocked = useStore(blockedStore);
+  const me = Session.me;
+  const list = all.filter((b) => !blocked.has(otherParty(b, me)));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const waiting = list.filter((b) => waitingOn(b, me));
+  const open = list.filter((b) => isOpen(b.status) && !waitingOn(b, me));
+  const booked = list.filter((b) => b.status === "accepted" && b.date >= today);
+  const rest = list.filter((b) => !isOpen(b.status) && !booked.includes(b));
+  return (
+    <Screen title="Requests" back={!asTab}>
+      {loaded && list.length === 0 && (
+        <Empty title="No booking requests yet" icon={<InboxIcon size={40} />}
+          detail={Session.role === "artist" ? "Pitch a venue from Discover, answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+            : "Find an artist and click Request a booking, or post a gig opening and let artists come to you."} />
+      )}
+      {!loaded && <Loading />}
+      {([["Waiting on you", waiting], ["Waiting on them", open], ["Booked", booked], ["Past and closed", rest]] as const).map(([title, items]) => items.length > 0 && (
+        <>
+          <div class="pad-x"><SectionTitle>{title}</SectionTitle></div>
+          <div class="list">{items.map((b) => <BookingRow b={b} me={me} onClick={() => nav.push(() => <BookingDetail id={b.id} />)} />)}</div>
+        </>
+      ))}
+    </Screen>
+  );
+}
+
+function BookingRow({ b, me, onClick }: { b: Booking; me: string; onClick: () => void }) {
+  const tone = b.status === "accepted" ? "good" : waitingOn(b, me) ? "warn" : "muted";
+  return (
+    <button class="list-row" onClick={onClick}>
+      <span class="grow">
+        <b>{otherName(b, me)}</b>
+        <small class="muted block">{fmt.dateTime(b.date)}</small>
+        {b.serviceName && <small class="muted block">{b.serviceName}</small>}
+      </span>
+      <span class="end"><span>{money(b.offer)}</span><small class={`block bold ${tone}`}>{bookingStatusLabel[b.status]}</small></span>
+    </button>
+  );
+}
+
+// MARK: One booking
+
+function BookingDetail({ id }: { id: string }) {
+  const nav = useNav();
+  const all = useStore(BookingsModel.all);
+  useStores(PayModel.payments);
+  const me = Session.me;
+  const booking = all.find((b) => b.id === id);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, setDraft] = useState("");
+  const [artist, setArtist] = useState<ArtistProfile | null>(null);
+  const [venue, setVenue] = useState<VenueProfile | null>(null);
+  const [myReview, setMyReview] = useState<Review | null>(null);
+  const [reviewChecked, setReviewChecked] = useState(false);
+  const [busy, run] = useBusy();
+  useEffect(() => Market.listenMessages(id, setMessages), [id]);
+  useEffect(() => {
+    if (!booking) return;
+    void (async () => {
+      if (Session.role === "venue") setArtist((await quietly(() => Market.artist(booking.artistId))) ?? null);
+      else setVenue((await quietly(() => Market.venue(booking.venueId))) ?? null);
+      if (canReview(booking, me)) {
+        setMyReview(await Social.review(booking.id, me));
+        setReviewChecked(true);
+      }
+    })();
+  }, [id, !!booking]);
+  if (!booking) return <Screen title="Booking"><Empty title="Booking not available" icon={<InboxIcon size={40} />} /></Screen>;
+
+  const actions = BookingRules.actions(booking, me);
+  const other = otherName(booking, me);
+  async function act(a: BookingAction) {
+    if (a === "counter") { nav.push(() => <CounterForm booking={booking!} />); return; }
+    const when = fmt.dateTime(booking!.date);
+    const msg = a === "accept"
+      ? (me === booking!.venueId ? `Book ${booking!.artistName} for ${money(booking!.offer)} on ${when}? It goes in their gig tracker.`
+        : `Book this gig for ${money(booking!.offer)} on ${when}?`)
+      : a === "decline" ? "Turn down this request?"
+        : booking!.status === "accepted" ? "Cancel a confirmed gig? Let them know why in a message." : "Withdraw your offer?";
+    const label = BookingRules.label(a, booking!, me, money(booking!.offer));
+    if (await confirmDialog(label, msg, label, a !== "accept")) await run(() => Market.answer(booking!, a, me));
+  }
+  const paid = PayModel.forBooking(booking.id);
+  const send = () => {
+    const text = draft;
+    setDraft("");
+    void run(() => Market.send(text, booking.id, me));
+  };
+  return (
+    <Screen title={bookingStatusLabel[booking.status]} actions={<ReportBlockMenu target={otherParty(booking, me)} kind={`booking:${booking.id}`} name={other} onBlocked={() => nav.pop()} />}
+      bottom={<MessageComposer draft={draft} setDraft={setDraft} onSend={send} />}>
+      <div class="pad column">
+        <SectionTitle>{other}</SectionTitle>
+        <Card>
+          <LabeledRow label="Status" value={bookingStatusLabel[booking.status]} bold />
+          <LabeledRow label="Set starts" value={fmt.dateTime(booking.date)} />
+          {booking.loadIn && <LabeledRow label="Load-in" value={fmt.time(booking.loadIn)} />}
+          {booking.setMinutes > 0 && <LabeledRow label="Set length" value={GigPlan.setLength(booking.setMinutes)} />}
+          {booking.serviceName && <LabeledRow label="Service" value={booking.serviceName} />}
+          <LabeledRow label={booking.status === "countered" ? "Counter offer" : "Offer"} value={money(booking.offer)} />
+          {isOpen(booking.status) && <Footnote>{waitingOn(booking, me) ? "Your answer is needed." : `Waiting for ${other} to answer.`}</Footnote>}
+        </Card>
+        {actions.length > 0 && (
+          <div class="column tight">
+            {actions.map((a) => <Button kind={a === "accept" ? "primary" : "secondary"} disabled={busy} onClick={() => void act(a)}>{BookingRules.label(a, booking, me, money(booking.offer))}</Button>)}
+            {Session.role === "artist" && actions.includes("accept") && <Footnote>Accepting adds the gig to your Gigs tab with the venue, pay, contact and times filled in.</Footnote>}
+          </div>
+        )}
+        {booking.status === "accepted" && (
+          <>
+            <SectionTitle>Payment</SectionTitle>
+            <Card>
+              {paid.map((p) => <PaymentRow p={p} me={me} onClick={() => nav.push(() => <PaymentDetail p={p} />)} />)}
+              {/* The venue pays the artist; the artist just sees the payment arrive. */}
+              {PayRules.canPay(Session.role) ? (
+                <button class="text-btn icon" onClick={() => {
+                  // Offered the agreed fee less what the venue has already sent.
+                  const sent = paid.filter((p) => p.from === me && p.status === "succeeded").reduce((s, p) => s + p.amount, 0);
+                  const left = Math.max(0, PayMath.cents(booking.offer) - sent);
+                  const note = booking.serviceName ? `${booking.serviceName}, ${fmt.date(booking.date)}` : `Gig on ${fmt.date(booking.date)}`;
+                  const person = { uid: booking.artistId, name: booking.artistName, role: "artist" as const, photoURL: "" };
+                  nav.push(() => <PayForm person={person} amount={PayMath.dollars(left)} bookingId={booking.id} startNote={note} />);
+                }}><CircleDollarSign size={18} />Pay {other}</button>
+              ) : paid.length === 0 && <div class="pad"><Footnote>No payment yet.</Footnote></div>}
+            </Card>
+            <Footnote>{PayRules.canPay(Session.role)
+              ? "Pay the artist through Artist Sphere from your bank account or by card. They get the full amount, and the gig is marked paid in their tracker."
+              : `When ${booking.venueName} pays you through Artist Sphere, it shows here and the gig is marked paid in your tracker. Set up payouts in the Pay tab so the money has somewhere to go.`}</Footnote>
+          </>
+        )}
+        {canReview(booking, me) && reviewChecked && (myReview
+          ? <p>Your review <Stars value={myReview.stars} /></p>
+          : (
+            <div>
+              <button class="text-btn icon" onClick={() => nav.push(() => <ReviewForm booking={booking} onDone={setMyReview} />)}><Star size={18} />Rate {other}</button>
+              <Footnote>Reviews show on profiles and help artists and venues pick who to work with.</Footnote>
+            </div>
+          ))}
+        {artist && <button class="text-btn" onClick={() => nav.push(() => <ArtistProfileView artist={artist} />)}>View {artist.name}'s profile</button>}
+        {venue && <button class="text-btn" onClick={() => nav.push(() => <VenueProfileView venue={venue} />)}>View {venue.name}</button>}
+        <SectionTitle>Messages</SectionTitle>
+        {messages.length === 0 && <Footnote>No messages yet.</Footnote>}
+        <div class="messages">{messages.map((m) => <MessageBubble m={m} mine={m.from === me} />)}</div>
+      </div>
+    </Screen>
+  );
+}
+
+function MessageComposer({ draft, setDraft, onSend, disabled }: { draft: string; setDraft: (s: string) => void; onSend: () => void; disabled?: boolean }) {
+  return (
+    <form class="composer" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) onSend(); }}>
+      <textarea rows={1} placeholder="Message" value={draft} maxLength={MESSAGE_MAX} disabled={disabled}
+        onInput={(e) => setDraft(e.currentTarget.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (draft.trim()) onSend(); } }} />
+      <button class="icon-btn accent" aria-label="Send" disabled={!draft.trim() || disabled}><CircleArrowUp size={30} /></button>
+    </form>
+  );
+}
+
+export function MessageBubble({ m, mine }: { m: Message; mine: boolean }) {
+  return (
+    <div class={"bubble-row" + (mine ? " mine" : "")}>
+      <div class="bubble pre">{m.text}</div>
+      <small class="muted">{fmt.dateTime(m.at)}</small>
+    </div>
+  );
+}
+
+function CounterForm({ booking }: { booking: Booking }) {
+  const nav = useNav();
+  const [date, setDate] = useState(booking.date);
+  const [loadIn, setLoadIn] = useState(booking.loadIn);
+  const [setMinutes, setSetMinutes] = useState(booking.setMinutes);
+  const [offer, setOffer] = useState(booking.offer);
+  const [note, setNote] = useState("");
+  const [busy, run] = useBusy();
+  return (
+    <FormScreen title="Counter offer" confirm="Send" busy={busy} confirmEnabled={offer >= 0} onConfirm={() => run(async () => {
+      await Market.counter(booking, date, loadIn, setMinutes, offer, Session.me);
+      const summary = `Counter offer: ${money(offer)}, ${fmt.dateTime(date)}.`;
+      await Market.send(note.trim() ? `${summary}\n${note}` : summary, booking.id, Session.me);
+      nav.pop();
+    }, "Couldn't send")}>
+      <SectionTitle>Change what you need</SectionTitle>
+      <NumberField value={offer} onChange={setOffer} label="Offer" />
+      <TimesFields start={date} onStart={setDate} loadIn={loadIn} onLoadIn={setLoadIn} minutes={setMinutes} onMinutes={setSetMinutes} />
+      <Field value={note} onInput={setNote} label="Why (optional)" multiline rows={3} />
+    </FormScreen>
+  );
+}
+
+// MARK: Messages
+
+export function InboxScreen() {
+  const nav = useNav();
+  const chats = useStore(ConnectModel.chats);
+  const blocked = useStore(blockedStore);
+  const me = Session.me;
+  const list = Inbox.visible(chats, me, blocked);
+  return (
+    <Screen title="Messages">
+      {list.length === 0 && (
+        <Empty title="No messages yet" icon={<Send size={40} />}
+          detail={Session.role === "artist" ? "Open any venue or artist and click Message to say hi, ask about the room or plan a night together."
+            : "Open any artist and click Message to ask about their sound, their dates or their price."} />
+      )}
+      <div class="list">
+        {list.map((c) => {
+          const unread = chatIsUnread(c, me);
+          return (
+            <button class="list-row" onClick={() => nav.push(() => <ChatScreen chat={c} />)}>
+              <Avatar url={chatOtherPhoto(c, me)} name={chatOtherName(c, me)} size={48} />
+              <span class="grow">
+                <span class="spread"><b>{chatOtherName(c, me)}</b><small class="muted">{fmt.relative(c.lastAt)}</small></span>
+                <small class={"block clamp2" + (unread ? " bold" : " muted")}>{(c.lastFrom === me ? "You: " : "") + c.lastText}</small>
+              </span>
+              {unread && <span class="dot" />}
+            </button>
+          );
+        })}
+      </div>
+    </Screen>
+  );
+}
+
+export function ChatScreen({ chat }: { chat: Chat }) {
+  const nav = useNav();
+  const blocked = useStore(blockedStore);
+  const me = Session.me;
+  const other = chatOther(chat, me);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, setDraft] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    void Connect.markRead(chat.id, me);
+    return Connect.listenMessages(chat.id, setMessages);
+  }, [chat.id]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+    if (messages.length && messages[messages.length - 1].from !== me && !document.hidden) void Connect.markRead(chat.id, me);
+  }, [messages]);
+  const isBlocked = blocked.has(other);
+  const send = () => {
+    const text = draft;
+    setDraft("");
+    Connect.send(text, chat.id, me).catch((e) => { setDraft(text); void showError(e, "Couldn't send"); });
+  };
+  return (
+    <Screen title={chatOtherName(chat, me)} actions={<ReportBlockMenu target={other} kind={`chat:${chat.id}`} name={chatOtherName(chat, me)} />}
+      bottom={isBlocked
+        ? <div class="pad"><Footnote>You blocked {chatOtherName(chat, me)}. Unblock in Profile → Settings → Blocked to message again.</Footnote></div>
+        : <MessageComposer draft={draft} setDraft={setDraft} onSend={send} />}>
+      <button class="chat-head plain" onClick={() => nav.push(() => <ProfileScreen uid={other} role={chatOtherRole(chat, me)} />)}>
+        <Avatar url={chatOtherPhoto(chat, me)} name={chatOtherName(chat, me)} size={64} />
+        <b>{chatOtherName(chat, me)}</b>
+        <span class="accent small">View profile</span>
+        {messages.length === 0 && <Footnote>Say hi. Keep it about gigs and music: messages can be reported.</Footnote>}
+      </button>
+      <div class="messages pad">{messages.map((m) => <MessageBubble m={m} mine={m.from === me} />)}</div>
+      <div ref={end} />
+    </Screen>
+  );
+}
+
+/** Opens (or starts) the chat with someone, then shows it. */
+export function ChatOpener({ target }: { target: Identity }) {
+  const [chat, setChat] = useState<Chat | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void (async () => {
+      try {
+        if (!SocialModel.me.get()) await SocialModel.refresh();
+        const me = SocialModel.me.get();
+        if (!me) setError(`Set up your profile first (Profile tab), so ${target.name} knows who's writing.`);
+        else setChat(await Connect.open(target, me));
+      } catch (e) { setError(friendly(e)); }
+    })();
+  }, [target.uid]);
+  if (chat) return <ChatScreen chat={chat} />;
+  return <Screen title={target.name}>{error ? <Empty title="Can't message yet" icon={<Send size={40} />} detail={error} /> : <Loading />}</Screen>;
+}
+
+// MARK: Activity
+
+const ACTIVITY_ICONS: Record<Activity["kind"], [preact.ComponentChildren, string]> = {
+  like: [<Heart size={12} fill="currentColor" />, "#e91e63"],
+  comment: [<MessageCircle size={12} fill="currentColor" />, "#2196f3"],
+  follow: [<UserPlus size={12} />, "#fe0557"],
+  review: [<Star size={12} fill="currentColor" />, "#ff9800"],
+  tag: [<SquareUser size={12} />, "#4caf50"],
+};
+
+export function ActivityScreen() {
+  const nav = useNav();
+  const activity = useStore(ConnectModel.activity);
+  const blocked = useStore(blockedStore);
+  const [seenBefore] = useState(ConnectModel.seen.get());
+  useEffect(() => ConnectModel.markActivitySeen(), []);
+  const list = ActivityFeed.visible(activity, blocked);
+  return (
+    <Screen title="Activity">
+      {list.length === 0 && <Empty title="Nothing yet" icon={<Bell size={40} />} detail="Likes, comments, tags, new followers and reviews show up here. Post a clip or a gig to get things going." />}
+      <div class="list">
+        {list.map((a) => {
+          const [icon, color] = ACTIVITY_ICONS[a.kind];
+          return (
+            <button class="list-row top" onClick={() => nav.push(() => (a.kind === "follow" || a.kind === "review"
+              ? <ProfileScreen uid={a.from} role={a.fromRole} /> : <PostLoader id={a.postId} />))}>
+              <span class="avatar-badge">
+                <Avatar url={a.fromPhotoURL} name={a.fromName} size={44} />
+                <span style={{ background: color }}>{icon}</span>
+              </span>
+              <span class="grow"><span class="clamp3"><b>{a.fromName}</b> {activitySummary(a)}</span><small class="muted block">{fmt.relative(a.at)}</small></span>
+              {a.at.getTime() > seenBefore && <span class="dot" />}
+            </button>
+          );
+        })}
+      </div>
+    </Screen>
+  );
+}
+

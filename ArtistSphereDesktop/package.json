@@ -1,0 +1,41 @@
+{
+  "name": "artistsphere-desktop",
+  "productName": "Artist Sphere",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Artist Sphere for Windows",
+  "author": "Logan Scott",
+  "main": "main.js",
+  "scripts": {
+    "web": "node scripts/build-web.mjs",
+    "start": "npm run web && electron .",
+    "smoke": "electron . --smoke",
+    "dist": "npm run web && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.artistsphere.desktop",
+    "productName": "Artist Sphere",
+    "copyright": "© 2026 Logan Scott",
+    "directories": { "output": "dist", "buildResources": "assets" },
+    "files": ["main.js", "web/**/*", "assets/icon.png", "package.json"],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png",
+      "executableName": "ArtistSphere"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Artist Sphere",
+      "runAfterFinish": true,
+      "artifactName": "ArtistSphere-Setup-${version}.${ext}"
+    }
+  }
+}

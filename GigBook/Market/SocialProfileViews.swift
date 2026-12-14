@@ -225,7 +225,7 @@ struct PitchForm: View {
             } header: {
                 Text("Message")
             } footer: {
-                Text("Say who you are and why you'd fit the room; your profile links your mixes. \(venue.name) can accept, decline or send a counter offer.")
+                Text("Say who you are and why you'd fit the room; your profile links your mixes. \(venue.name) can book you, decline or send a counter offer.")
             }
         }
         .navigationTitle(opening == nil ? "Ask to play" : "I'm interested")
@@ -283,7 +283,7 @@ struct PitchForm: View {
     }
 }
 
-// MARK: Discover (artists): venues to play and other artists
+// MARK: Discover (artists and fans): venues and artists, the ones in your city first
 
 struct DiscoverView: View {
     enum Tab: String, CaseIterable { case venues = "Venues", artists = "Artists" }
@@ -295,13 +295,24 @@ struct DiscoverView: View {
     @State private var venueKind: VenueKind?
     @State private var venues: [VenueProfile] = []
     @State private var artists: [ArtistProfile] = []
+    @State private var loadedTabs: Set<Tab> = []
     @State private var loading = false
     @State private var error: String?
 
     var body: some View {
-        let city = social.me?.city ?? ""
+        // Fans have no profile, so their city is the private one on their account.
+        let city = session.role == .fan ? session.city : social.me?.city ?? ""
         NavigationStack {
             List {
+                if session.role == .fan {
+                    Section {
+                        CityField()
+                    } header: {
+                        Text("Near you")
+                    } footer: {
+                        Text(city.isEmpty ? "Add your city to see venues and artists there first." : "Venues and artists in \(city) come first.")
+                    }
+                }
                 Section {
                     Picker("Show", selection: $tab) {
                         ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -338,8 +349,11 @@ struct DiscoverView: View {
             .overlay { if loading && venues.isEmpty && artists.isEmpty { ProgressView() } }
             .searchable(text: $text, prompt: Text(tab == .venues ? "Venue, city or genre" : "Name, genre or style"))
             .navigationTitle("Discover")
+            .appRoutes()
             .refreshable { await load() }
-            .task(id: tab) { await load() }
+            // Each tab loads once, not again every time you come back from a profile (that reload
+            // jumped the list back to the top). Pull down to refresh.
+            .task(id: tab) { if !loadedTabs.contains(tab) { await load() } }
         }
     }
 
@@ -348,6 +362,7 @@ struct DiscoverView: View {
         defer { loading = false }
         do {
             if tab == .venues { venues = try await Social.venues() } else { artists = try await Market.artists(genre: nil) }
+            loadedTabs.insert(tab)
             error = nil
         } catch {
             self.error = error.localizedDescription

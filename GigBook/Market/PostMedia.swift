@@ -67,7 +67,7 @@ struct PostMediaView: View {
         Button {
             viewing = true
         } label: {
-            Color.purple.opacity(0.08)
+            Color.brand.opacity(0.08)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
                 .overlay {
@@ -160,7 +160,7 @@ struct PlaceMapCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 Map(initialPosition: .region(MKCoordinateRegion(center: place.coordinate, latitudinalMeters: 1200, longitudinalMeters: 1200)),
                     interactionModes: []) {
-                    Marker(place.name, coordinate: place.coordinate).tint(.purple)
+                    Marker(place.name, coordinate: place.coordinate).tint(Color.brand)
                 }
                 .frame(height: 130)
                 .allowsHitTesting(false)
@@ -192,7 +192,7 @@ struct PlaceSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
                 Map(initialPosition: .region(MKCoordinateRegion(center: place.coordinate, latitudinalMeters: 1500, longitudinalMeters: 1500))) {
-                    Marker(place.name, coordinate: place.coordinate).tint(.purple)
+                    Marker(place.name, coordinate: place.coordinate).tint(Color.brand)
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(place.name).font(.title3.bold())
@@ -320,7 +320,7 @@ struct TagPicker: View {
                 Spacer()
                 Image(systemName: on ? "checkmark.circle.fill" : "plus.circle")
                     .font(.title3)
-                    .foregroundStyle(on ? Color.purple : Color.secondary)
+                    .foregroundStyle(on ? Color.brand : Color.secondary)
             }
         }
         .accessibilityLabel("\(t.name), \(t.role.label)")

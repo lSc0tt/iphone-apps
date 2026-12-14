@@ -13,9 +13,11 @@ final class BookingsModel: ObservableObject {
         guard key != uid + role.rawValue else { return }
         key = uid + role.rawValue
         listener?.remove()
+        // Published only when something changed (each publish redraws the whole tab bar).
         listener = Market.listenBookings(uid: uid, role: role) { [weak self] list in
-            self?.all = list
-            self?.loaded = true
+            guard let self else { return }
+            if all != list { all = list }
+            if !loaded { loaded = true }
         }
     }
 
@@ -42,6 +44,8 @@ struct FindArtistsView: View {
     @EnvironmentObject private var session: Session
     @State private var results: [ArtistProfile] = []
     @State private var genre: String?
+    /// The genre `results` were loaded for (.some(nil) is "any genre"); nil until the first load.
+    @State private var loadedGenre: String??
     @State private var kind: ArtistKind?
     @State private var text = ""
     @State private var maxPrice = 0.0
@@ -82,8 +86,10 @@ struct FindArtistsView: View {
             .overlay { if loading && results.isEmpty { ProgressView() } }
             .searchable(text: $text, prompt: "Name, genre or style")
             .navigationTitle("Find artists")
+            .appRoutes()
             .refreshable { await load() }
-            .task(id: genre) { await load() }
+            // Once per genre, not again every time you come back from a profile. Pull to refresh.
+            .task(id: genre) { if loadedGenre != .some(genre) { await load() } }
             .task {
                 // Artists from the venue's own city come first.
                 if let uid = session.uid, let v = try? await Market.venue(uid) { city = v.city }
@@ -96,6 +102,7 @@ struct FindArtistsView: View {
         defer { loading = false }
         do {
             results = try await Market.artists(genre: genre)
+            loadedGenre = .some(genre)
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -233,7 +240,7 @@ struct BookingRequestForm: View {
 /// The venues' Requests tab.
 struct BookingsInbox: View {
     var body: some View {
-        NavigationStack { BookingsList() }
+        NavigationStack { BookingsList().appRoutes() }
     }
 }
 
@@ -351,7 +358,8 @@ struct BookingDetail: View {
             if !actions.isEmpty {
                 Section {
                     ForEach(actions, id: \.self) { a in
-                        Button(a.label, role: a == .decline || a == .cancel ? .destructive : nil) {
+                        Button(BookingRules.label(a, for: booking, me: me, price: money(booking.offer)),
+                               role: a == .decline || a == .cancel ? .destructive : nil) {
                             if a == .counter { countering = true } else { confirm = a }
                         }
                         .disabled(working)
@@ -367,15 +375,20 @@ struct BookingDetail: View {
                 let paid = pay.forBooking(booking.id)
                 Section {
                     ForEach(paid) { p in
-                        NavigationLink { PaymentDetail(payment: p) } label: { PaymentRow(payment: p, me: me) }
+                        NavigationLink(value: AppRoute.payment(p.id)) { PaymentRow(payment: p, me: me) }
                     }
-                    Button("Pay \(booking.otherName(of: me))", systemImage: "dollarsign.circle") { paying = true }
+                    // The venue pays the artist; the artist just sees the payment arrive.
+                    if PayRules.canPay(session.role) {
+                        Button("Pay \(booking.otherName(of: me))", systemImage: "dollarsign.circle") { paying = true }
+                    } else if paid.isEmpty {
+                        Text("No payment yet.").foregroundStyle(.secondary)
+                    }
                 } header: {
                     Text("Payment")
                 } footer: {
-                    Text(session.role == .venue
+                    Text(PayRules.canPay(session.role)
                          ? "Pay the artist through Artist Sphere from your bank account or by card. They get the full amount, and the gig is marked paid in their tracker."
-                         : "Venues usually pay you, but you can pay them too (a room fee or a deposit back).")
+                         : "When \(booking.venueName) pays you through Artist Sphere, it shows here and the gig is marked paid in your tracker. Set up payouts in the Pay tab so the money has somewhere to go.")
                 }
             }
 
@@ -462,14 +475,19 @@ struct BookingDetail: View {
                                                           : "\(booking.serviceName), \(booking.date.formatted(date: .abbreviated, time: .omitted))")
             }
         }
-        .confirmationDialog(confirm?.label ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+        .confirmationDialog(confirm.map { BookingRules.label($0, for: booking, me: me, price: money(booking.offer)) } ?? "",
+                            isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             titleVisibility: .visible) {
             if let a = confirm {
-                Button(a.label, role: a == .accept ? nil : .destructive) { Task { await run(a) } }
+                Button(BookingRules.label(a, for: booking, me: me, price: money(booking.offer)),
+                       role: a == .accept ? nil : .destructive) { Task { await run(a) } }
             }
         } message: {
             if confirm == .accept {
-                Text("Book this gig for \(money(booking.offer)) on \(booking.date.formatted(date: .abbreviated, time: .shortened))?")
+                let when = booking.date.formatted(date: .abbreviated, time: .shortened)
+                Text(me == booking.venueId
+                     ? "Book \(booking.artistName) for \(money(booking.offer)) on \(when)? It goes in their gig tracker."
+                     : "Book this gig for \(money(booking.offer)) on \(when)?")
             } else if confirm == .decline {
                 Text("Turn down this request?")
             } else {
@@ -501,7 +519,7 @@ struct MessageBubble: View {
                 Text(message.text)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(mine ? Color.purple : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 16))
+                    .background(mine ? Color.brand : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 16))
                     .foregroundStyle(mine ? Color.white : Color.primary)
                 Text(message.at.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
             }

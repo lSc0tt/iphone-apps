@@ -15,6 +15,7 @@ struct PayView: View {
     @State private var choosing = false
     @State private var working = false
     @State private var error: String?
+    @State private var refreshedFor: String?
 
     private var me: String { session.uid ?? "" }
 
@@ -25,32 +26,34 @@ struct PayView: View {
         NavigationStack {
             List {
                 payoutsSection
-                Section {
-                    Button {
-                        choosing = true
-                    } label: {
-                        Label("Pay someone", systemImage: "paperplane.fill").font(.headline)
+                // Venues pay the artists they book; artists are the ones getting paid (PayRules).
+                if PayRules.canPay(session.role) {
+                    Section {
+                        Button {
+                            choosing = true
+                        } label: {
+                            Label("Pay an artist", systemImage: "paperplane.fill").font(.headline)
+                        }
+                    } footer: {
+                        Text("Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card or Apple Pay. They get the full amount; a service fee is added on top.")
                     }
-                } footer: {
-                    Text(session.role == .venue
-                         ? "Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card or Apple Pay. They get the full amount; a service fee is added on top."
-                         : "Pay a venue you've booked or messaged, from your bank account (lowest fee) or by card or Apple Pay. They get the full amount; a service fee is added on top.")
                 }
                 Section {
-                    NavigationLink {
-                        MyTicketsView()
-                    } label: {
-                        Label("Your tickets", systemImage: "qrcode")
+                    // Artists sell tickets to their shows; they don't buy them in the app (TicketRules).
+                    if TicketRules.canBuy(session.role) {
+                        NavigationLink(value: AppRoute.myTickets) {
+                            Label("Your tickets", systemImage: "qrcode")
+                        }
                     }
-                    NavigationLink {
-                        EventsView()
-                    } label: {
+                    NavigationLink(value: AppRoute.events) {
                         Label("Sell tickets", systemImage: "ticket").font(.headline)
                     }
                 } header: {
                     Text("Tickets")
                 } footer: {
-                    Text("Your tickets: shows you've bought tickets to, ready to scan at the door. Sell tickets: people buy right in the app with a card or Apple Pay, and you scan them in at the door.")
+                    Text(TicketRules.canBuy(session.role)
+                         ? "Your tickets: shows you've bought tickets to, ready to scan at the door. Sell tickets: people buy right in the app with a card or Apple Pay, and you scan them in at the door."
+                         : "Sell tickets to your shows: fans buy from your ticket link with a card or Apple Pay, and you scan them in at the door.")
                 }
                 if t.received > 0 || t.sent > 0 {
                     Section("\(String(year)) through Artist Sphere") {
@@ -63,14 +66,20 @@ struct PayView: View {
                         Text("No payments yet.").foregroundStyle(.secondary)
                     }
                     ForEach(list) { p in
-                        NavigationLink { PaymentDetail(payment: p) } label: { PaymentRow(payment: p, me: me) }
+                        NavigationLink(value: AppRoute.payment(p.id)) { PaymentRow(payment: p, me: me) }
                     }
                 }
             }
             .navigationTitle("Pay")
+            .appRoutes()
             .refreshable { await refresh() }
-            // Stripe may have finished checking someone's details since the last visit.
-            .task(id: me) { await refresh() }
+            // Stripe may have finished checking someone's details since the last visit. Once per
+            // account, not every time you come back from a screen (pull down to check again).
+            .task(id: me) {
+                guard refreshedFor != me else { return }
+                refreshedFor = me
+                await refresh()
+            }
             // The form opens once the picker has gone (two sheets can't overlap).
             .sheet(isPresented: $choosing, onDismiss: {
                 paying = picked
@@ -173,7 +182,7 @@ struct PaymentRow: View {
         HStack {
             Image(systemName: sent ? "arrow.up.right.circle.fill" : "arrow.down.left.circle.fill")
                 .font(.title2)
-                .foregroundStyle(sent ? Color.purple : Color.green)
+                .foregroundStyle(sent ? Color.brand : Color.green)
             VStack(alignment: .leading, spacing: 2) {
                 Text(sent ? "To \(payment.otherName(of: me))" : "From \(payment.otherName(of: me))").font(.headline)
                 Text(payment.note.isEmpty ? payment.createdAt.formatted(date: .abbreviated, time: .shortened) : payment.note)
@@ -332,7 +341,7 @@ struct PayForm: View {
                                     .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
                             }
                             Image(systemName: method == m ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(method == m ? Color.purple : Color.secondary)
+                                .foregroundStyle(method == m ? Color.brand : Color.secondary)
                         }
                     }
                     .accessibilityAddTraits(method == m ? .isSelected : [])

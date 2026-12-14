@@ -142,6 +142,17 @@ final class PaymentsTests: XCTestCase {
         XCTAssertEqual(people.map(\.uid), ["dj", "band"], "One entry each, most recent first, no empty or blocked chats")
         XCTAssertEqual(people.first?.photoURL, "https://photo")
         XCTAssertEqual(people.first?.role, .artist)
+
+        // Only venues pay, and only artists: an artist (or fan) has nobody to pay, and a venue
+        // doesn't get other venues it chatted with.
+        let otherVenue = Chat(id: Chat.docId("me", "club"), members: Chat.members("me", "club"), names: ["club": "The Club"],
+                              roles: ["me": .venue, "club": .venue], lastText: "hey", lastFrom: "club", lastAt: now)
+        XCTAssertFalse(PayPeople.from(bookings: [b], chats: [otherVenue], me: "me", myRole: .venue, blocked: []).contains { $0.uid == "club" })
+        XCTAssertEqual(PayPeople.from(bookings: [b], chats: [c1], me: "dj", myRole: .artist, blocked: []), [])
+        XCTAssertEqual(PayPeople.from(bookings: [], chats: [], me: "f", myRole: .fan, blocked: []), [])
+        XCTAssertTrue(PayRules.canPay(.venue))
+        XCTAssertFalse(PayRules.canPay(.artist))
+        XCTAssertFalse(PayRules.canPay(.fan))
     }
 
     func testPayoutStage() {

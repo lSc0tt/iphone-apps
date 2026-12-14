@@ -295,11 +295,11 @@ struct PostTile: View {
             AsyncImage(url: URL(string: first.previewURL)) { img in
                 img.resizable().scaledToFill()
             } placeholder: {
-                Color.purple.opacity(0.1)
+                Color.brand.opacity(0.1)
             }
         } else if post.isDated {
             ZStack {
-                LinearGradient(colors: [.purple, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: [Color.brand, Color.brandDark], startPoint: .topLeading, endPoint: .bottomTrailing)
                 VStack(spacing: 4) {
                     Image(systemName: post.kind.icon).font(.title3)
                     Text(post.kind.label.uppercased()).font(.caption2.bold())
@@ -312,7 +312,7 @@ struct PostTile: View {
             }
         } else {
             ZStack {
-                Color.purple.opacity(0.12)
+                Color.brand.opacity(0.12)
                 Text(post.text.isEmpty ? post.link : post.text)
                     .font(.caption)
                     .lineLimit(6)
@@ -353,10 +353,12 @@ struct PostTile: View {
 
 // MARK: Pieces for the header and the About tab
 
-/// Follow and Message, under someone else's profile header.
+/// Follow and Message, under someone else's profile header. Fans (no profile, so they don't follow
+/// or message) get a way to their shows and tickets instead.
 struct FollowButtons: View {
     @ObservedObject var stats: ProfileSocial
     let target: Identity
+    @EnvironmentObject private var session: Session
     @EnvironmentObject private var social: SocialModel
     @State private var working = false
     @State private var error: String?
@@ -364,6 +366,19 @@ struct FollowButtons: View {
     private var isFollowing: Bool { social.following.contains(target.uid) }
 
     var body: some View {
+        if session.role == .fan {
+            Button {
+                stats.tab = .events
+            } label: {
+                Label("Shows and tickets", systemImage: "ticket").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+        } else {
+            followAndMessage
+        }
+    }
+
+    private var followAndMessage: some View {
         HStack {
             if isFollowing {
                 Button { Task { await toggle() } } label: { Text("Following").frame(maxWidth: .infinity) }

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "435207390327",
+    "project_id": "giga-451c3",
+    "storage_bucket": "giga-451c3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:435207390327:android:8f9b915a75a687abe0b272",
+        "android_client_info": {
+          "package_name": "com.loganscott.gigbook"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD1EXsAtrJ48m5iAfSOrsdz4lAYxqyv5KE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

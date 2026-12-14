@@ -12,24 +12,32 @@ struct FeedView: View {
     @EnvironmentObject private var connect: ConnectModel
     @State private var scope: FeedScope = .everyone
     @State private var posts: [Post] = []
+    @State private var loadedScope: FeedScope?
     @State private var loading = false
     @State private var error: String?
     @State private var composing = false
     @State private var pickedDefault = false
 
     private var role: Role { session.role ?? .artist }
+    /// Fans read and like posts; they don't post, follow or message (no public profile).
+    private var isFan: Bool { role == .fan }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    Picker("Show", selection: $scope) {
-                        ForEach(FeedScope.allCases, id: \.self) { Text($0.label(for: role)).tag($0) }
+                    // Fans see everyone's posts: they don't follow, and gig openings are for artists and venues.
+                    if isFan {
+                        Color.clear.frame(height: 8)
+                    } else {
+                        Picker("Show", selection: $scope) {
+                            ForEach(FeedScope.allCases, id: \.self) { Text($0.label(for: role)).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal)
+                        .padding(.vertical, 8)
                     }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
-                    if social.me == nil && !loading {
+                    if social.me == nil && !loading && !isFan {
                         profileNudge
                     }
                     if posts.isEmpty && !loading {
@@ -43,7 +51,9 @@ struct FeedView: View {
             }
             .overlay { if loading && posts.isEmpty { ProgressView() } }
             .refreshable { await load() }
-            .task(id: scope) { await load() }
+            // Once per scope, not again every time you come back from a post or profile (that
+            // reload jumped the feed back to the top). Pull down to refresh.
+            .task(id: scope) { if loadedScope != scope { await load() } }
             .onChange(of: social.following) { old, new in
                 // Open on Following once there's someone to follow; reload it when that changes.
                 if !pickedDefault && old.isEmpty && !new.isEmpty {
@@ -54,26 +64,29 @@ struct FeedView: View {
                 }
             }
             .navigationTitle("Artist Sphere")
+            .appRoutes()
             .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    NavigationLink {
-                        ActivityView()
-                    } label: {
-                        BadgedIcon(systemImage: "bell", count: connect.newActivity(blocked: session.blocked))
+                if !isFan {
+                    ToolbarItemGroup(placement: .topBarLeading) {
+                        NavigationLink {
+                            ActivityView()
+                        } label: {
+                            BadgedIcon(systemImage: "bell", count: connect.newActivity(blocked: session.blocked))
+                        }
+                        .accessibilityLabel("Activity")
+                        NavigationLink {
+                            InboxView()
+                        } label: {
+                            BadgedIcon(systemImage: "paperplane", count: connect.unreadChats(blocked: session.blocked))
+                        }
+                        .accessibilityLabel("Messages")
                     }
-                    .accessibilityLabel("Activity")
-                    NavigationLink {
-                        InboxView()
-                    } label: {
-                        BadgedIcon(systemImage: "paperplane", count: connect.unreadChats(blocked: session.blocked))
-                    }
-                    .accessibilityLabel("Messages")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        if social.me == nil { error = Social.needsProfile.message } else { composing = true }
-                    } label: {
-                        Label("New post", systemImage: "square.and.pencil")
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            if social.me == nil { error = Social.needsProfile.message } else { composing = true }
+                        } label: {
+                            Label("New post", systemImage: "square.and.pencil")
+                        }
                     }
                 }
             }
@@ -100,7 +113,7 @@ struct FeedView: View {
             .font(.subheadline)
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal)
     }
 
@@ -118,7 +131,8 @@ struct FeedView: View {
             }
         case .everyone:
             ContentUnavailableView("No posts yet", systemImage: "text.bubble",
-                                   description: Text(error ?? "Be the first: tap the pencil to post."))
+                                   description: Text(error ?? (isFan ? "Artists and venues post their shows and clips here. Find some in Discover."
+                                                                     : "Be the first: tap the pencil to post.")))
         case .gigs:
             let title: String = role == .artist ? "No gig openings right now" : "No open dates right now"
             let detail: String = role == .artist
@@ -136,6 +150,7 @@ struct FeedView: View {
             list = Feed.visible(list, blocked: session.blocked)
             if scope == .gigs { list = Feed.gigsFirst(list, city: social.me?.city ?? "") }
             posts = list
+            loadedScope = scope
             error = nil
             await social.loadLikes(for: list)
         } catch {
@@ -312,7 +327,7 @@ struct PostCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Label(post.kind.label.uppercased(), systemImage: post.kind.icon)
                 .font(.caption.bold())
-                .foregroundStyle(.purple)
+                .foregroundStyle(Color.brand)
             if let d = post.gigDate {
                 Text(post.kind == .opening ? d.formatted(date: .complete, time: .shortened) : d.formatted(date: .complete, time: .omitted))
                     .font(.headline)
@@ -328,7 +343,7 @@ struct PostCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var actions: some View {
@@ -438,7 +453,7 @@ struct LinkCard: View {
                 Image(systemName: site.icon)
                     .font(.title3)
                     .frame(width: 40, height: 40)
-                    .background(.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color.brand.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(site.name).font(.subheadline.bold()).foregroundStyle(.primary)
                     Text(url.absoluteString).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -520,19 +535,22 @@ struct PostDetail: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            HStack(alignment: .bottom) {
-                TextField("Add a comment", text: $draft, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-                Button {
-                    Task { await send() }
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2)
+            // Fans read comments; commenting needs a profile, so people know who's talking.
+            if session.role?.hasProfile ?? false {
+                HStack(alignment: .bottom) {
+                    TextField("Add a comment", text: $draft, axis: .vertical)
+                        .lineLimit(1...4)
+                        .textFieldStyle(.roundedBorder)
+                    Button {
+                        Task { await send() }
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill").font(.title2)
+                    }
+                    .disabled(draft.trimmed.isEmpty || sending)
                 }
-                .disabled(draft.trimmed.isEmpty || sending)
+                .padding()
+                .background(.bar)
             }
-            .padding()
-            .background(.bar)
         }
         .navigationTitle("Post")
         .navigationBarTitleDisplayMode(.inline)
@@ -769,7 +787,7 @@ struct ComposeView: View {
                 if let img = m.thumb {
                     Image(uiImage: img).resizable().scaledToFill()
                 } else {
-                    Color.purple.opacity(0.15)
+                    Color.brand.opacity(0.15)
                 }
             }
             .frame(width: 84, height: 84)
@@ -821,7 +839,7 @@ struct ComposeView: View {
                             if !place.address.isEmpty { Text(place.address).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                         }
                     } icon: {
-                        Image(systemName: "mappin.and.ellipse").foregroundStyle(.purple)
+                        Image(systemName: "mappin.and.ellipse").foregroundStyle(Color.brand)
                     }
                     Spacer()
                     Button {

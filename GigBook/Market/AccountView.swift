@@ -10,6 +10,7 @@ struct AccountView: View {
     @State private var artist: ArtistProfile?
     @State private var venue: VenueProfile?
     @State private var loaded = false
+    @State private var loadedFor: String?
     @State private var editing = false
     @State private var error: String?
 
@@ -26,6 +27,7 @@ struct AccountView: View {
                     setUp
                 }
             }
+            .appRoutes()
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink {
@@ -36,7 +38,8 @@ struct AccountView: View {
                     .accessibilityLabel("Account settings")
                 }
             }
-            .task(id: session.uid) { await load() }
+            // Once per account, not again each time you come back from a screen (edits update it directly).
+            .task(id: session.uid) { if loadedFor != session.uid { await load() } }
             .sheet(isPresented: $editing) {
                 if let uid = session.uid {
                     NavigationStack {
@@ -82,6 +85,7 @@ struct AccountView: View {
         guard let uid = session.uid else { return }
         do {
             if session.role == .artist { artist = try await Market.artist(uid) } else { venue = try await Market.venue(uid) }
+            loadedFor = uid
         } catch {
             self.error = error.localizedDescription
         }
@@ -90,6 +94,63 @@ struct AccountView: View {
         if artist == nil && venue == nil && !UserDefaults.standard.bool(forKey: "askedForProfile.\(uid)") {
             UserDefaults.standard.set(true, forKey: "askedForProfile.\(uid)")
             editing = true
+        }
+    }
+}
+
+/// A fan's Profile tab: no public profile, just their city (for Discover) and the account settings.
+struct FanAccountView: View {
+    @EnvironmentObject private var session: Session
+
+    var body: some View {
+        List {
+            Section {
+                Label("Fan account", systemImage: Role.fan.icon).font(.headline)
+                if let email = Auth.auth().currentUser?.email { LabeledContent("Signed in as", value: email) }
+            } footer: {
+                Text("Find venues and artists in Discover, and buy tickets from their Events tab. Your tickets are in the Tickets tab.")
+            }
+            Section {
+                CityField()
+            } header: {
+                Text("Your city")
+            } footer: {
+                Text("Discover shows venues and artists here first. Only you can see this.")
+            }
+            Section {
+                NavigationLink("Settings") { AccountSettingsView() }
+            }
+        }
+        .navigationTitle("Profile")
+    }
+}
+
+/// A fan's city, saved when they finish typing. Used on their Profile tab and at the top of Discover.
+struct CityField: View {
+    @EnvironmentObject private var session: Session
+    @State private var text = ""
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("City, e.g. Nashville", text: $text)
+            .textContentType(.addressCity)
+            .submitLabel(.done)
+            .focused($focused)
+            .onAppear { text = session.city }
+            .onSubmit { save() }
+            .onChange(of: focused) { _, on in if !on { save() } }
+            .alert("Couldn't save your city", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(error ?? "")
+            }
+    }
+
+    private func save() {
+        let value = text
+        Task {
+            do { try await session.setCity(value) } catch { self.error = error.localizedDescription }
         }
     }
 }
@@ -125,11 +186,13 @@ struct AccountSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showTerms) { TermsView() }
         .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete account and profile", role: .destructive) {
+            Button(session.role == .fan ? "Delete account" : "Delete account and profile", role: .destructive) {
                 if session.isAppleAccount { appleDelete = true } else { passwordDelete = true }
             }
         } message: {
-            Text("Your profile, posts and photos are removed for good, and your tags come off other people's posts. Your gigs on this iPhone stay.")
+            Text(session.role == .fan
+                 ? "Your account and likes are removed for good. Tickets you've bought still work at the door, but they won't be in the app anymore, so screenshot any you still need first."
+                 : "Your profile, posts and photos are removed for good, and your tags come off other people's posts. Your gigs on this iPhone stay.")
         }
         .alert("Enter your password to delete the account", isPresented: $passwordDelete) {
             SecureField("Password", text: $password)

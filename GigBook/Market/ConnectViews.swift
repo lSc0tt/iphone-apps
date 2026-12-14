@@ -79,7 +79,7 @@ struct ChatRow: View {
                     .lineLimit(2)
             }
             if unread {
-                Circle().fill(Color.purple).frame(width: 10, height: 10)
+                Circle().fill(Color.brand).frame(width: 10, height: 10)
             }
         }
         .padding(.vertical, 4)
@@ -104,13 +104,11 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    NavigationLink {
-                        ProfileScreen(uid: other, role: chat.otherRole(of: me))
-                    } label: {
+                    NavigationLink(value: AppRoute.profile(uid: other, role: chat.otherRole(of: me))) {
                         VStack(spacing: 6) {
                             Avatar(url: chat.otherPhoto(of: me), name: chat.otherName(of: me), size: 64)
                             Text(chat.otherName(of: me)).font(.headline).foregroundStyle(.primary)
-                            Text("View profile").font(.caption).foregroundStyle(.purple)
+                            Text("View profile").font(.caption).foregroundStyle(Color.brand)
                         }
                         .padding(.vertical)
                     }
@@ -125,8 +123,16 @@ struct ChatView: View {
                 }
                 .padding(.horizontal)
             }
-            .onChange(of: messages) { _, list in
-                if let last = list.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+            // Opens at the newest message and stays there as the keyboard comes up.
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: messages) { old, list in
+                // The first load jumps (animating down a long, lazily drawn chat could stop short);
+                // new messages after that slide in.
+                if let last = list.last {
+                    if old.isEmpty { proxy.scrollTo(last.id, anchor: .bottom) }
+                    else { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                }
                 if list.last.map({ $0.from != me }) == true { Task { await Connect.markRead(chat: chat.id, uid: me) } }
             }
         }
@@ -298,7 +304,7 @@ struct ActivityRow: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if isNew { Circle().fill(Color.purple).frame(width: 8, height: 8).padding(.top, 6) }
+            if isNew { Circle().fill(Color.brand).frame(width: 8, height: 8).padding(.top, 6) }
         }
         .padding(.vertical, 4)
     }
@@ -307,7 +313,7 @@ struct ActivityRow: View {
         switch activity.kind {
         case .like: return .pink
         case .comment: return .blue
-        case .follow: return .purple
+        case .follow: return Color.brand
         case .review: return .orange
         case .tag: return .green
         }

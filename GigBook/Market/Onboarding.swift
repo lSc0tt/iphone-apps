@@ -1,24 +1,35 @@
 import AuthenticationServices
 import SwiftUI
 
-/// First launch: artist or venue, then sign in.
+extension Role {
+    var icon: String {
+        switch self {
+        case .artist: return "guitars.fill"
+        case .venue: return "building.2.fill"
+        case .fan: return "ticket.fill"
+        }
+    }
+}
+
+/// First launch: artist, venue or fan, then sign in.
 struct WelcomeView: View {
     @EnvironmentObject private var session: Session
     @State private var picked: Role?
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
+            VStack(spacing: 20) {
                 Spacer()
                 Image("Logo") // the Artist Sphere logo, same art as the app icon
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 120, height: 120)
-                    .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
+                    // A little smaller than before, so three account types fit on the smallest iPhones.
+                    .frame(width: 96, height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .accessibilityLabel("Artist Sphere logo")
                 VStack(spacing: 8) {
                     Text("Artist Sphere").font(.largeTitle.bold())
-                    Text("The network for artists and venues. Post, follow, get booked, and track every gig.")
+                    Text("The network for artists, venues and the fans who go to their shows.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                 }
@@ -31,6 +42,10 @@ struct WelcomeView: View {
                 RoleCard(role: .venue, title: "A venue",
                          detail: "Bar, club, restaurant or event space. Post gig openings, follow artists you like, and book them.") {
                     picked = .venue
+                }
+                RoleCard(role: .fan, title: "A fan",
+                         detail: "Find venues and artists near you, see what's on, and buy tickets to shows.") {
+                    picked = .fan
                 }
                 Spacer()
             }
@@ -51,7 +66,7 @@ private struct RoleCard: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                Image(systemName: role == .artist ? "guitars.fill" : "building.2.fill")
+                Image(systemName: role.icon)
                     .font(.title)
                     .frame(width: 44)
                 VStack(alignment: .leading, spacing: 4) {
@@ -62,7 +77,7 @@ private struct RoleCard: View {
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }
             .padding()
-            .background(.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+            .background(Color.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
     }
@@ -96,7 +111,7 @@ struct SignInView: View {
             } header: {
                 Text("\(role.label) account")
             } footer: {
-                Text("Artist and venue accounts are separate. To have both, use a different Apple ID or email for each.")
+                Text("Artist, venue and fan accounts are separate. To have more than one, use a different Apple ID or email for each.")
             }
 
             Section(creating ? "Or make an account with email" : "Or sign in with email") {
@@ -139,7 +154,7 @@ struct SignInView: View {
                     .font(.footnote)
             }
         }
-        .navigationTitle(role == .artist ? "Artist sign-in" : "Venue sign-in")
+        .navigationTitle("\(role.label) sign-in")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { session.chosenRole = role }
         .sheet(isPresented: $showTerms) { TermsView() }

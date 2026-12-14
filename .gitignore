@@ -5,3 +5,14 @@ DerivedData/
 .DS_Store
 node_modules/
 firebase/.firebase/
+
+# Android signing and Play upload keys
+*.jks
+keystore.properties
+play-service-account.json
+ArtistSphereAndroid/local.properties
+ArtistSphereAndroid/.gradle/
+ArtistSphereAndroid/app/build/
+
+# Python bytecode from tools/
+__pycache__/

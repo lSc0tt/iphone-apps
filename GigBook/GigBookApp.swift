@@ -27,7 +27,7 @@ struct GigBookApp: App {
                 .environmentObject(social)
                 .environmentObject(connect)
                 .environmentObject(pay)
-                .tint(.purple)
+                .tint(Color.brand)
                 // Card checks (3D Secure) and bank redirects come back on artistsphere://.
                 .onOpenURL { _ = Pay.handle($0) }
         }
@@ -51,15 +51,22 @@ struct RootView: View {
             case .signedOut:
                 WelcomeView()
             case .ready(_, let role):
-                if role == .artist { ArtistTabs() } else { VenueTabs() }
+                switch role {
+                case .artist: ArtistTabs()
+                case .venue: VenueTabs()
+                case .fan: FanTabs()
+                }
             }
         }
         .onChange(of: session.state, initial: true) { _, state in
             if case .ready(let uid, let role) = state {
-                bookings.start(uid: uid, role: role)
+                // Fans have no bookings, chats or payments to keep live (tickets load on their own).
+                if role.hasProfile {
+                    bookings.start(uid: uid, role: role)
+                    connect.start(uid: uid)
+                    pay.start(uid: uid)
+                }
                 social.start(uid: uid, role: role)
-                connect.start(uid: uid)
-                pay.start(uid: uid)
                 Push.start(uid: uid)
             } else {
                 bookings.stop()
@@ -158,6 +165,22 @@ struct VenueTabs: View {
     }
 }
 
+/// Fans: the feed, artists and venues near them, the tickets they've bought, and their account.
+struct FanTabs: View {
+    var body: some View {
+        TabView {
+            FeedView()
+                .tabItem { Label("Home", systemImage: "house") }
+            DiscoverView()
+                .tabItem { Label("Discover", systemImage: "magnifyingglass") }
+            NavigationStack { MyTicketsView().appRoutes() }
+                .tabItem { Label("Tickets", systemImage: "ticket") }
+            NavigationStack { FanAccountView().appRoutes() }
+                .tabItem { Label("Profile", systemImage: "person.crop.circle") }
+        }
+    }
+}
+
 enum Pro {
     /// Everything is free for now. Set to true to bring back the 10-gig limit and paid CSV export
     /// (the product is com.loganscott.gigbook.pro in App Store Connect).
@@ -184,7 +207,7 @@ struct GigMapView: View {
             Map {
                 ForEach(placed) { g in
                     Marker(g.title, systemImage: "music.note", coordinate: g.coordinate!)
-                        .tint(g.date > Date() ? .purple : .gray)
+                        .tint(g.date > Date() ? Color.brand : .gray)
                 }
             }
             .overlay(alignment: .bottom) {

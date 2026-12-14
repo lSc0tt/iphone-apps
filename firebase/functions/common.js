@@ -74,6 +74,17 @@ function ticketQuote(subtotal, count) {
 
 const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
 
+// The web app (artistsphere.app/app) calls the callables from the browser, so they allow these
+// origins and no others. The phone apps don't send an Origin, so CORS doesn't affect them. App Check
+// (reCAPTCHA Enterprise on the web) still proves each call comes from the real site; localhost is
+// for `npm run dev`, which needs an App Check debug token.
+const WEB_ORIGINS = [
+  "https://artistsphere.app",
+  "https://artistsphere.web.app",
+  "https://giga-451c3.web.app",
+  "http://localhost:5173",
+];
+
 let stripeClient;
 function stripe() {
   if (!stripeClient) stripeClient = new Stripe(STRIPE_SECRET_KEY.value(), { maxNetworkRetries: 2 });
@@ -132,6 +143,7 @@ module.exports = {
   bankQuote,
   ticketQuote,
   usd,
+  WEB_ORIGINS,
   stripe,
   projectId,
   isReady,

@@ -15,27 +15,31 @@ service cloud.firestore {
     function str(v, n) { return v is string && v.size() <= n; }
     function optNum(d, k) { return !(k in d) || d[k] is number; }
 
-    // Account: the role is set once, at sign-up. Only the blocked list changes after that.
+    // Account: the role is set once, at sign-up. Fans have no public profile (they browse, like posts
+    // and buy tickets); artists and venues have one in artists/ or venues/. Only the blocked list
+    // and a fan's private city (for Discover) change after that.
     match /users/{uid} {
       allow read, delete: if signedIn() && me() == uid;
       allow create: if signedIn() && me() == uid
         && request.resource.data.keys().hasOnly(['role', 'blocked', 'createdAt'])
-        && request.resource.data.role in ['artist', 'venue']
+        && request.resource.data.role in ['artist', 'venue', 'fan']
         && request.resource.data.blocked == []
         && request.resource.data.createdAt == request.time;
       allow update: if signedIn() && me() == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blocked'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blocked', 'city'])
         && request.resource.data.blocked is list
-        && request.resource.data.blocked.size() <= 500;
+        && request.resource.data.blocked.size() <= 500
+        && (!('city' in request.resource.data) || str(request.resource.data.city, 80));
 
-      // Phones that get this account's push notifications, keyed by their Firebase Messaging token
-      // (GigBook/Market/Push.swift). The Cloud Functions read them to send.
+      // Phones and browsers that get this account's push notifications, keyed by their Firebase
+      // Messaging token (GigBook/Market/Push.swift, data/Push.kt, ArtistSphereWeb/src/data/push.ts).
+      // The Cloud Functions read them to send.
       match /devices/{token} {
         allow read, delete: if signedIn() && me() == uid;
         allow create, update: if signedIn() && me() == uid
           && token.size() <= 400
           && request.resource.data.keys().hasOnly(['platform', 'updatedAt'])
-          && request.resource.data.platform == 'ios'
+          && request.resource.data.platform in ['ios', 'android', 'web']
           && request.resource.data.updatedAt == request.time;
       }
     }

@@ -159,8 +159,15 @@ final class ConnectModel: ObservableObject {
         stop()
         self.uid = uid
         seen = UserDefaults.standard.object(forKey: seenKey) as? Date ?? .distantPast
-        chatListener = Connect.listenChats(uid: uid) { [weak self] in self?.chats = $0 }
-        activityListener = Connect.listenActivity(uid: uid) { [weak self] in self?.activity = $0 }
+        // Published only when something changed (Home and Pay redraw on each publish).
+        chatListener = Connect.listenChats(uid: uid) { [weak self] list in
+            guard let self, chats != list else { return }
+            chats = list
+        }
+        activityListener = Connect.listenActivity(uid: uid) { [weak self] list in
+            guard let self, activity != list else { return }
+            activity = list
+        }
     }
 
     func stop() {

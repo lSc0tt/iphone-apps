@@ -4,7 +4,8 @@
 // Each push function runs when the app writes a message, a notice in activity/, or a booking
 // change, and sends a push to the other person's phones.
 //
-// Phones register under users/{uid}/devices/{fcmToken} (see GigBook/Market/Push.swift).
+// Phones and browsers register under users/{uid}/devices/{fcmToken} (GigBook/Market/Push.swift,
+// Android's data/Push.kt, and the web app's src/data/push.ts).
 // Pushes reach iPhones only after the APNs key is uploaded in the Firebase console
 // (Project settings → Cloud Messaging → Apple app configuration).
 //
@@ -46,6 +47,8 @@ async function push(to, from, title, body, data) {
     notification: { title: clip(title, 80), body: clip(body, 180) },
     data: Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v)])),
     apns: { payload: { aps: { sound: "default" } } },
+    // Browsers (the web app): clicking the notification opens Artist Sphere.
+    webpush: { fcmOptions: { link: data && data.type === "payment" ? "https://artistsphere.app/app/pay" : "https://artistsphere.app/app" } },
   });
 
   const gone = [];
@@ -105,8 +108,12 @@ exports.onBookingUpdated = onDocumentUpdated("bookings/{id}", async (event) => {
   if (!b || !before || before.status === b.status && before.offer === b.offer && String(before.date) === String(b.date)) return;
   const to = b.lastBy === b.venueId ? b.artistId : b.venueId;
   const who = b.lastBy === b.venueId ? b.venueName : b.artistName;
+  // A venue doesn't "accept": it books the artist who pitched it, or agrees to their counter price.
+  const venueBooked = b.lastBy === b.venueId
+    ? (before.status === "countered" ? `${who} agreed to your price. You're booked!` : `${who} booked you!`)
+    : null;
   const text = {
-    accepted: `${who} accepted. You're booked!`,
+    accepted: venueBooked || `${who} accepted. You're booked!`,
     declined: `${who} declined the booking.`,
     countered: `${who} sent a counter offer.`,
     cancelled: `${who} cancelled the booking.`,
@@ -122,6 +129,9 @@ Object.assign(exports, tickets.functions);
 // Payments between artists and venues (Stripe Connect). See payments.js. Its Stripe webhook also
 // passes ticket checkouts, refunds and disputes to tickets.js.
 Object.assign(exports, require("./payments")({ db, push, onTicketEvent: tickets.onTicketEvent }));
+
+// Venue search and driving miles for the Android app (Google Maps; the iPhone uses Apple Maps). See places.js.
+Object.assign(exports, require("./places")({ db }));
 
 // Messages inside a booking.
 exports.onBookingMessage = onDocumentCreated("bookings/{id}/messages/{mid}", async (event) => {

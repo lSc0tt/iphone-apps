@@ -30,6 +30,8 @@ enum Social {
         case .venue:
             guard let v = try await Market.venue(uid), !v.name.isEmpty else { return nil }
             return v.identity
+        case .fan:
+            return nil  // no public profile
         }
     }
 

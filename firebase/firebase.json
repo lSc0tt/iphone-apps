@@ -15,6 +15,7 @@
       "ignore": ["firebase.json", "**/.*"],
       "rewrites": [
         { "source": "/api/tickets/**", "function": { "functionId": "ticketsApi", "region": "us-central1" } },
+        { "source": "/app/**", "destination": "/app/index.html" },
         { "source": "/e/**", "destination": "/event.html" },
         { "source": "/t/**", "destination": "/tickets.html" }
       ],
@@ -25,9 +26,23 @@
             { "key": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains" },
             { "key": "X-Content-Type-Options", "value": "nosniff" },
             { "key": "X-Frame-Options", "value": "DENY" },
-            { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+            { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+          ]
+        },
+        {
+          "source": "!/@(app|__){,/**}",
+          "headers": [
             { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
             { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'sha256-cvlem2Rlcb+inScVb7910PMAU98gRDEfAIUVUKXOWd4='; style-src 'self'; img-src 'self' https://tools.applemarketingtools.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'" }
+          ]
+        },
+        {
+          "source": "/app{,/**}",
+          "headers": [
+            { "key": "Permissions-Policy", "value": "camera=(self), microphone=(), geolocation=(), payment=(self \"https://js.stripe.com\")" },
+            { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' https://js.stripe.com https://*.js.stripe.com https://www.google.com https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://firebasestorage.googleapis.com https://*.stripe.com https://www.gstatic.com; media-src 'self' blob: https://firebasestorage.googleapis.com; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://*.firebaseapp.com wss://*.firebaseio.com https://api.stripe.com https://*.stripe.com https://www.google.com; frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://*.stripe.com https://www.google.com https://recaptcha.google.com https://giga-451c3.firebaseapp.com https://appleid.apple.com https://pay.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" },
+            { "key": "X-Robots-Tag", "value": "noindex" },
+            { "key": "Cache-Control", "value": "no-cache" }
           ]
         },
         {
@@ -45,6 +60,17 @@
         {
           "source": "**/*.@(css|js|svg|png)",
           "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=604800" }]
+        },
+        {
+          "source": "/app/assets/**",
+          "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+        },
+        {
+          "source": "/app/@(index.html|sw.js|manifest.webmanifest)",
+          "headers": [
+            { "key": "Cache-Control", "value": "no-cache" },
+            { "key": "Service-Worker-Allowed", "value": "/app" }
+          ]
         }
       ]
     },

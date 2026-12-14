@@ -114,7 +114,7 @@ enum Tickets {
             if let o = try? await call("ticketsConfirm", ["orderId": orderId]), let order = BoughtOrder(o) {
                 return .bought(order)
             }
-            throw MarketError(message: "You've paid. Your tickets will show in Pay → Your tickets in a moment.")
+            throw MarketError(message: "You've paid. Your tickets will show in Your tickets in a moment.")
         case .canceled:
             _ = try? await call("ticketsConfirm", ["orderId": orderId, "cancel": true])
             return .cancelled
@@ -193,9 +193,10 @@ final class MyEventsModel: ObservableObject {
 
     func start(uid: String) {
         guard listener == nil, !uid.isEmpty else { return }
-        listener = Tickets.listenMine(uid: uid) { [weak self] in
-            self?.events = $0
-            self?.loaded = true
+        listener = Tickets.listenMine(uid: uid) { [weak self] list in
+            guard let self else { return }
+            if events != list { events = list }
+            if !loaded { loaded = true }
         }
     }
 
@@ -253,11 +254,19 @@ final class EventLive: ObservableObject {
         self.event = event
         let id = event.id, host = event.hostId
         listeners = [
+            // Published only when something changed, so the dashboard isn't redrawn for nothing.
             Tickets.listenEvent(id) { [weak self] e in
-                if let e { self?.event = e } else { self?.gone = true }
+                guard let self else { return }
+                if let e { if event != e { event = e } } else { gone = true }
             },
-            Tickets.listenOrders(eventId: id, hostId: host) { [weak self] in self?.orders = $0 },
-            Tickets.listenTickets(eventId: id) { [weak self] in self?.tickets = $0 },
+            Tickets.listenOrders(eventId: id, hostId: host) { [weak self] list in
+                guard let self, orders != list else { return }
+                orders = list
+            },
+            Tickets.listenTickets(eventId: id) { [weak self] list in
+                guard let self, tickets != list else { return }
+                tickets = list
+            },
         ]
     }
 

@@ -22,9 +22,7 @@ struct GigsView: View {
             List {
                 // Booking requests live here for artists (the tab bar is full).
                 Section {
-                    NavigationLink {
-                        BookingsList()
-                    } label: {
+                    NavigationLink(value: AppRoute.bookings) {
                         Label("Booking requests", systemImage: "tray")
                     }
                     .badge(waiting)
@@ -57,6 +55,7 @@ struct GigsView: View {
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 if let g = gigs.first(where: { $0.persistentModelID == id }) { GigEditor(gig: g, isNew: false) }
             }
+            .appRoutes()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showMap = true } label: { Label("Map", systemImage: "map") }

@@ -22,6 +22,29 @@ final class MarketTests: XCTestCase {
         XCTAssertEqual(BookingRules.actions(for: b, me: artist), [.cancel])
     }
 
+    func testVenuesBookOrAgreeInsteadOfAccepting() {
+        let pitch = booking(.pending, lastBy: artist)
+        XCTAssertEqual(BookingRules.label(.accept, for: pitch, me: venue, price: "$300"), "Book DJ Lo")
+        let counter = booking(.countered, lastBy: artist)
+        XCTAssertEqual(BookingRules.label(.accept, for: counter, me: venue, price: "$300"), "Agree to $300")
+        // Artists still accept, and the other buttons don't change.
+        XCTAssertEqual(BookingRules.label(.accept, for: booking(.pending, lastBy: venue), me: artist, price: "$300"), "Accept")
+        XCTAssertEqual(BookingRules.label(.decline, for: pitch, me: venue, price: "$300"), "Decline")
+    }
+
+    func testFansAndVenuesBuyTicketsArtistsAndVenuesSellThem() {
+        XCTAssertTrue(TicketRules.canBuy(.venue))
+        XCTAssertTrue(TicketRules.canBuy(.fan))
+        XCTAssertFalse(TicketRules.canBuy(.artist))
+        XCTAssertFalse(TicketRules.canBuy(nil))
+        XCTAssertTrue(TicketRules.canSell(.artist))
+        XCTAssertTrue(TicketRules.canSell(.venue))
+        XCTAssertFalse(TicketRules.canSell(.fan))
+        XCTAssertFalse(Role.fan.hasProfile)
+        XCTAssertNil(Role.fan.profileCollection)
+        XCTAssertEqual(Role.artist.profileCollection, "artists")
+    }
+
     func testConfirmedBookingsCanBeCancelledUntilTheDate() {
         XCTAssertEqual(BookingRules.actions(for: booking(.accepted, lastBy: artist), me: venue), [.cancel])
         XCTAssertEqual(BookingRules.actions(for: booking(.accepted, lastBy: artist), me: artist), [.cancel])

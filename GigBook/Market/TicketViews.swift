@@ -179,14 +179,14 @@ struct MyTicketsView: View {
             if !split.upcoming.isEmpty {
                 Section("Coming up") {
                     ForEach(split.upcoming) { o in
-                        NavigationLink { BoughtOrderView(order: o) } label: { BoughtOrderRow(order: o) }
+                        NavigationLink(value: AppRoute.boughtOrder(o)) { BoughtOrderRow(order: o) }
                     }
                 }
             }
             if !split.past.isEmpty {
                 Section("Past, cancelled and refunded") {
                     ForEach(split.past) { o in
-                        NavigationLink { BoughtOrderView(order: o) } label: { BoughtOrderRow(order: o) }
+                        NavigationLink(value: AppRoute.boughtOrder(o)) { BoughtOrderRow(order: o) }
                     }
                 }
             }
@@ -197,7 +197,8 @@ struct MyTicketsView: View {
         }
         .overlay { if !model.loaded { ProgressView() } }
         .navigationTitle("Your tickets")
-        .task { await model.load() }
+        // Once, not again each time you come back from a ticket (pull down to refresh).
+        .task { if !model.loaded { await model.load() } }
         .refreshable { await model.load() }
     }
 }
@@ -236,7 +237,7 @@ struct BoughtOrderView: View {
         ScrollView {
             VStack(spacing: 16) {
                 if justBought {
-                    Label("You're going! Your tickets are also in Pay → Your tickets.", systemImage: "checkmark.seal.fill")
+                    Label("You're going! Find these anytime in Your tickets.", systemImage: "checkmark.seal.fill")
                         .font(.subheadline.bold())
                         .foregroundStyle(.green)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -307,7 +308,7 @@ struct TicketCardView: View {
         .padding()
         .frame(maxWidth: .infinity)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.purple.opacity(0.3)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.brand.opacity(0.3)))
         .environment(\.colorScheme, .light)
     }
 }
@@ -366,14 +367,14 @@ struct EventsView: View {
             if !model.upcoming.isEmpty {
                 Section("Coming up") {
                     ForEach(model.upcoming) { e in
-                        NavigationLink { EventDashboard(event: e) } label: { EventRow(event: e) }
+                        NavigationLink(value: AppRoute.eventDashboard(e)) { EventRow(event: e) }
                     }
                 }
             }
             if !model.finished.isEmpty {
                 Section("Past and cancelled") {
                     ForEach(model.finished) { e in
-                        NavigationLink { EventDashboard(event: e) } label: { EventRow(event: e) }
+                        NavigationLink(value: AppRoute.eventDashboard(e)) { EventRow(event: e) }
                     }
                 }
             }
@@ -440,14 +441,14 @@ struct EventDateBadge: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 2)
-                .background(Color.purple)
+                .background(Color.brand)
             Text(date.formatted(.dateTime.day()))
                 .font(.title3.bold())
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 48, height: 52)
-        .background(Color.purple.opacity(0.1))
+        .background(Color.brand.opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityHidden(true)
     }
@@ -630,6 +631,7 @@ struct EventDashboard: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
     @State private var scanning = false
+    @State private var showingGuests = false
     @State private var confirmCancel = false
     @State private var confirmDelete = false
     @State private var working = false
@@ -645,6 +647,7 @@ struct EventDashboard: View {
         }
         .navigationTitle("Event")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $showingGuests) { GuestListView(live: live) }
         .onChange(of: live.gone) { _, gone in if gone { dismiss() } }
         .fullScreenCover(isPresented: $scanning) { ScannerScreen(live: live) }
         .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -704,10 +707,16 @@ struct EventDashboard: View {
             }
 
             Section {
-                NavigationLink {
-                    GuestListView(live: live)
+                // Opened by state (below), not a link in this live list: sales arriving while it
+                // opens could otherwise leave a blank screen.
+                Button {
+                    showingGuests = true
                 } label: {
-                    LabeledContent("Guest list", value: "\(TicketMath.guests(live.orders).count) orders")
+                    HStack {
+                        LabeledContent("Guest list", value: "\(TicketMath.guests(live.orders).count) orders")
+                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(Color.primary)
                 }
             }
 
@@ -1043,9 +1052,7 @@ struct ProfileEventsTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if isMine {
-                NavigationLink {
-                    EventsView()
-                } label: {
+                NavigationLink(value: AppRoute.events) {
                     Label("Sell tickets to your events", systemImage: "ticket").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -1061,7 +1068,7 @@ struct ProfileEventsTab: View {
             }
             ForEach(events) { e in
                 if isMine {
-                    NavigationLink { EventDashboard(event: e) } label: { EventCard(event: e, mine: true) }
+                    NavigationLink(value: AppRoute.eventDashboard(e)) { EventCard(event: e, mine: true) }
                         .buttonStyle(.plain)
                 } else {
                     EventCard(event: e, mine: false)
@@ -1076,6 +1083,7 @@ struct ProfileEventsTab: View {
 struct EventCard: View {
     let event: EventListing
     let mine: Bool
+    @EnvironmentObject private var session: Session
     @State private var buying = false
 
     var body: some View {
@@ -1103,6 +1111,13 @@ struct EventCard: View {
     @ViewBuilder private var action: some View {
         if mine {
             Text("\(event.ticketsSold) of \(event.capacity) sold").font(.caption.bold()).foregroundStyle(.secondary)
+        } else if event.canBuy() && !TicketRules.canBuy(session.role) {
+            // Artists sell tickets rather than buy them; they can still pass a show's link along.
+            if let url = event.webURL {
+                ShareLink(item: url, subject: Text(event.title)) { Label("Share", systemImage: "square.and.arrow.up") }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
         } else if event.canBuy() {
             // Bought right here, in Stripe's payment sheet (a real-world event, so not Apple's
             // in-app purchase: App Review guideline 3.1.3(e)).

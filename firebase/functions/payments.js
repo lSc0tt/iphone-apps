@@ -35,13 +35,14 @@ const { logger } = require("firebase-functions/v2");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const {
   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PUBLISHABLE_KEY, MIN_CENTS, MAX_CENTS, BANK_MAX_CENTS,
-  quote, bankQuote, usd, stripe, projectId, isReady, limiter, requireUser,
+  quote, bankQuote, usd, stripe, projectId, isReady, limiter, requireUser, WEB_ORIGINS,
 } = require("./common");
 
 const NOTE_LENGTH = 200;
 
-// Only the iPhone app calls these (no browser), so CORS is off; App Check proves it's the real app.
-const callable = { enforceAppCheck: true, cors: false, secrets: [STRIPE_SECRET_KEY], timeoutSeconds: 30 };
+// The iPhone, Android and web apps call these. CORS allows only Artist Sphere's own site (common.js);
+// App Check proves it's the real app or site.
+const callable = { enforceAppCheck: true, cors: WEB_ORIGINS, secrets: [STRIPE_SECRET_KEY], timeoutSeconds: 30 };
 
 module.exports = ({ db, push, onTicketEvent }) => {
   const { limitBoth } = limiter(db);
@@ -141,6 +142,8 @@ module.exports = ({ db, push, onTicketEvent }) => {
     await limitBoth(req, uid, "payoutsSetup", 10, 30);
     const user = await userDoc(uid);
     if (!user) throw new HttpsError("failed-precondition", "Finish setting up your Artist Sphere account first.");
+    // Payouts are for artists and venues (booking payments and ticket sales); fans only buy.
+    if (user.role !== "artist" && user.role !== "venue") throw new HttpsError("permission-denied", "Fan accounts don't get paid on Artist Sphere.");
 
     const existing = await db.doc(`payouts/${uid}`).get();
     let accountId = existing.exists ? existing.get("accountId") : "";
@@ -168,12 +171,14 @@ module.exports = ({ db, push, onTicketEvent }) => {
       await saveAccount(uid, acct);
     }
 
+    // The web app opens Stripe's form in a new tab, and comes back to artistsphere.app/app/pay.
+    const web = req.data && req.data.from === "web" ? "&from=web" : "";
     const base = `https://us-central1-${projectId()}.cloudfunctions.net/stripeReturn`;
     const link = await stripe().accountLinks.create({
       account: accountId,
       type: "account_onboarding",
-      refresh_url: `${base}?to=refresh`,
-      return_url: `${base}?to=done`,
+      refresh_url: `${base}?to=refresh${web}`,
+      return_url: `${base}?to=done${web}`,
     });
     return { url: link.url };
   });
@@ -232,6 +237,10 @@ module.exports = ({ db, push, onTicketEvent }) => {
 
     const [me, them] = await Promise.all([userDoc(uid), userDoc(to)]);
     if (!me || !them) throw new HttpsError("not-found", "That account isn't on Artist Sphere anymore.");
+    // Venues pay the artists they book. Artists are the ones getting paid, and fans only buy
+    // tickets (PayRules in GigBook/Logic/Payments.swift).
+    if (me.role !== "venue") throw new HttpsError("permission-denied", "Only venues send payments on Artist Sphere. Artists get paid by the venues that book them.");
+    if (them.role !== "artist") throw new HttpsError("permission-denied", "Venues can pay artists on Artist Sphere.");
     if ((me.blocked || []).includes(to) || (them.blocked || []).includes(uid)) {
       throw new HttpsError("permission-denied", "You can't pay this account.");
     }
@@ -373,7 +382,9 @@ module.exports = ({ db, push, onTicketEvent }) => {
   /** Where Stripe's sign-up form sends people when they finish or the link expires: back into the app. */
   const stripeReturn = onRequest({ cors: false, maxInstances: 3 }, (req, res) => {
     const to = req.query.to === "refresh" ? "refresh" : "done";
-    res.redirect(302, `artistsphere://payouts/${to}`);
+    // The web app's Pay tab re-checks the account when it comes back into view.
+    if (req.query.from === "web") res.redirect(302, `https://artistsphere.app/app/pay?payouts=${to}`);
+    else res.redirect(302, `artistsphere://payouts/${to}`);
   });
 
   return { payoutsSetup, payoutsStatus, payoutsDashboard, paymentsCreate, paymentsConfirm, stripeWebhook, stripeReturn };

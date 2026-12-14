@@ -213,12 +213,24 @@ struct PayPerson: Equatable, Hashable, Identifiable {
     var id: String { uid }
 }
 
+/// Who pays whom. Venues pay the artists they book; artists are the ones getting paid, and fans only
+/// buy tickets. firebase/functions/payments.js (paymentsCreate) checks the same.
+enum PayRules {
+    static func canPay(_ role: Role?) -> Bool { role == .venue }
+    static func canBePaid(_ role: Role?) -> Bool { role == .artist }
+    /// Sets up payouts (a Stripe account) to receive booking payments or ticket money.
+    static func getsPaid(_ role: Role?) -> Bool { role == .artist || role == .venue }
+}
+
 enum PayPeople {
-    /// Most recent first, one entry each, nobody blocked, never me.
+    /// Artists a venue has booked or messaged: most recent first, one entry each, nobody blocked,
+    /// never me. Empty for anyone who isn't a venue (PayRules).
     static func from(bookings: [Booking], chats: [Chat], me: String, myRole: Role, blocked: Set<String>) -> [PayPerson] {
+        guard PayRules.canPay(myRole) else { return [] }
         var out: [(PayPerson, Date)] = []
         func add(_ p: PayPerson, _ at: Date) {
-            guard !p.uid.isEmpty, p.uid != me, !blocked.contains(p.uid), !p.name.trimmed.isEmpty else { return }
+            guard !p.uid.isEmpty, p.uid != me, !blocked.contains(p.uid), !p.name.trimmed.isEmpty,
+                  PayRules.canBePaid(p.role) else { return }
             if let i = out.firstIndex(where: { $0.0.uid == p.uid }) {
                 if out[i].1 < at { out[i].1 = at }
                 if out[i].0.photoURL.isEmpty { out[i].0.photoURL = p.photoURL }
@@ -226,10 +238,9 @@ enum PayPeople {
                 out.append((p, at))
             }
         }
-        // Bookings are always between an artist and a venue, so the other side is the other role.
-        let otherRole: Role = myRole == .artist ? .venue : .artist
-        for b in bookings where b.venueId == me || b.artistId == me {
-            add(PayPerson(uid: b.otherParty(of: me), name: b.otherName(of: me), role: otherRole), b.updatedAt)
+        // Bookings are always between an artist and a venue, so a venue's other side is the artist.
+        for b in bookings where b.venueId == me {
+            add(PayPerson(uid: b.artistId, name: b.artistName, role: .artist), b.updatedAt)
         }
         for c in chats where c.members.contains(me) && !c.isEmpty {
             add(PayPerson(uid: c.other(of: me), name: c.otherName(of: me), role: c.otherRole(of: me), photoURL: c.otherPhoto(of: me)), c.lastAt)

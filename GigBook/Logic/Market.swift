@@ -11,11 +11,31 @@ import Foundation
 //   bookings/{id}/messages Message
 //   reports/{id}           Report                                   write-only; reviewed in the console
 
-/// Each account is one or the other, chosen at sign-up and never changed.
+/// Each account is one of these, chosen at sign-up and never changed. Artists and venues have public
+/// profiles and do business together; fans browse artists and venues near them and buy tickets
+/// (no public profile, so they don't post, comment, follow or message).
 enum Role: String, Codable, CaseIterable {
-    case artist, venue
+    case artist, venue, fan
 
-    var label: String { self == .artist ? "Artist" : "Venue" }
+    var label: String {
+        switch self {
+        case .artist: return "Artist"
+        case .venue: return "Venue"
+        case .fan: return "Fan"
+        }
+    }
+
+    /// Has a public profile (artists/{uid} or venues/{uid}) and can post, comment, follow and message.
+    var hasProfile: Bool { self != .fan }
+
+    /// Where the public profile lives, for artists and venues.
+    var profileCollection: String? {
+        switch self {
+        case .artist: return "artists"
+        case .venue: return "venues"
+        case .fan: return nil
+        }
+    }
 }
 
 enum Genres {
@@ -364,6 +384,14 @@ enum BookingRules {
         case .declined, .cancelled:
             return []
         }
+    }
+
+    /// The button for `a`, worded for who's pressing it. Artists accept gigs; a venue doesn't
+    /// "accept" anything, it books the artist who pitched it, or agrees to the artist's counter
+    /// price. `price` is `b.offer` formatted as money.
+    static func label(_ a: BookingAction, for b: Booking, me: String, price: String) -> String {
+        guard a == .accept, me == b.venueId else { return a.label }
+        return b.status == .countered ? "Agree to \(price)" : "Book \(b.artistName)"
     }
 
     static func status(after action: BookingAction) -> BookingStatus {

@@ -17,7 +17,7 @@ struct WorkThumb: View {
             AsyncImage(url: URL(string: item.previewURL)) { img in
                 img.resizable().scaledToFill()
             } placeholder: {
-                Color.purple.opacity(0.15)
+                Color.brand.opacity(0.15)
             }
             .frame(width: size, height: size)
             .clipped()

@@ -38,7 +38,7 @@ const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { logger } = require("firebase-functions/v2");
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const {
-  STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, MAX_CENTS, ticketQuote, usd, stripe, isReady, limiter, requireUser,
+  STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, MAX_CENTS, ticketQuote, usd, stripe, isReady, limiter, requireUser, WEB_ORIGINS,
 } = require("./common");
 
 const SITE = "https://artistsphere.app";
@@ -64,7 +64,9 @@ const DEFAULT_TIME_ZONE = "America/New_York";
 const eventTime = (e) =>
   e.startsAt.toDate().toLocaleString("en-US", { dateStyle: "full", timeStyle: "short", timeZone: e.timeZone || DEFAULT_TIME_ZONE });
 
-const callable = { enforceAppCheck: true, cors: false, secrets: [STRIPE_SECRET_KEY], timeoutSeconds: 30 };
+// The apps' callables. The web app (artistsphere.app/app) calls them from the browser, so CORS allows
+// Artist Sphere's own site (common.js); App Check is required either way.
+const callable = { enforceAppCheck: true, cors: WEB_ORIGINS, secrets: [STRIPE_SECRET_KEY], timeoutSeconds: 30 };
 
 const bad = (message) => new HttpsError("invalid-argument", message);
 const isId = (s, max = 40) => typeof s === "string" && s.length > 0 && s.length <= max && /^[A-Za-z0-9_]+$/.test(s);

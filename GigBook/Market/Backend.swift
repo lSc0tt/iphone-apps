@@ -53,6 +53,9 @@ final class Session: ObservableObject {
 
     @Published private(set) var state: State = .loading
     @Published private(set) var blocked: Set<String> = []
+    /// A fan's own city (private, on users/{uid}), so Discover shows what's near them first. Artists
+    /// and venues use the city on their public profile instead.
+    @Published private(set) var city = ""
     /// Shown once, e.g. when someone signs in to an existing account of the other type.
     @Published var notice: String?
     /// The choice on the first screen, used when the account is new.
@@ -92,6 +95,7 @@ final class Session: ObservableObject {
         guard let uid else {
             state = .signedOut
             blocked = []
+            city = ""
             return
         }
         state = .loading
@@ -103,6 +107,7 @@ final class Session: ObservableObject {
                     notice = "This is a \(role.label.lowercased()) account, so Artist Sphere opened the \(role.label.lowercased()) side. Use a different Apple ID or email for a separate \(chosen.label.lowercased()) account."
                 }
                 blocked = Set(snap.data()?["blocked"] as? [String] ?? [])
+                city = snap.data()?["city"] as? String ?? ""
                 chosenRole = role
                 state = .ready(uid: uid, role: role)
             } else if let role = chosenRole {
@@ -183,12 +188,23 @@ final class Session: ObservableObject {
         await Connect.deleteEverything(of: uid)
         // Events: unsold ones go; ones with sales are cancelled (buyers' orders are kept for refunds).
         await Tickets.deleteAll()
-        try await Backend.db.collection(role == .artist ? "artists" : "venues").document(uid).delete()
+        if let profiles = role.profileCollection {
+            try await Backend.db.collection(profiles).document(uid).delete()
+        }
         // Firestore doesn't delete subcollections with their document, so the push list goes first.
         await Push.forgetAll(uid: uid)
         try await Backend.db.collection("users").document(uid).delete()
         try await user.delete()
         chosenRole = nil
+    }
+
+    /// A fan's city, for Discover. Up to 80 characters (firebase/firestore.rules).
+    func setCity(_ value: String) async throws {
+        guard let uid else { return }
+        let v = String(value.trimmed.prefix(80))
+        guard v != city else { return }
+        try await Backend.db.collection("users").document(uid).updateData(["city": v])
+        city = v
     }
 
     // MARK: Blocking
@@ -266,18 +282,37 @@ enum Market {
         try await uploadJPEG(data, path: photoPath(uid))
     }
 
+    /// Storage rules turn away photos of 2 MB or more (firebase/storage.rules), with a "permission" error.
+    static let maxPhotoBytes = 2 * 1024 * 1024 - 1024
+
     /// Shrinks a photo to `maxSide` px, uploads it as a JPEG to `path`, and returns its download URL.
     static func uploadJPEG(_ data: Data, path: String, maxSide: CGFloat = 1024) async throws -> String {
         guard let image = UIImage(data: data) else { throw MarketError(message: "That file isn't a photo Artist Sphere can read.") }
-        let scale = min(1, maxSide / max(image.size.width, image.size.height))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        guard let jpeg = small.jpegData(compressionQuality: 0.8) else { throw MarketError(message: "Couldn't prepare the photo.") }
+        let jpeg = try shrinkJPEG(image, maxSide: maxSide)
         let ref = Storage.storage().reference().child(path)
         let meta = StorageMetadata()
         meta.contentType = "image/jpeg"
         _ = try await ref.putDataAsync(jpeg, metadata: meta)
         return try await ref.downloadURL().absoluteString
+    }
+
+    /// `maxSide` in real pixels, then a JPEG under `maxPhotoBytes`. The renderer's scale is pinned to
+    /// 1: by default it draws at the screen's scale (3x), which made "1600 px" photos 4800 px and
+    /// often over 2 MB, so Storage refused them.
+    static func shrinkJPEG(_ image: UIImage, maxSide: CGFloat) throws -> Data {
+        let w = image.size.width * image.scale, h = image.size.height * image.scale
+        let scale = min(1, maxSide / max(w, h))
+        let size = CGSize(width: max(1, (w * scale).rounded()), height: max(1, (h * scale).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        for quality in [0.8, 0.65, 0.5] as [CGFloat] {
+            if let jpeg = small.jpegData(compressionQuality: quality), jpeg.count < maxPhotoBytes { return jpeg }
+        }
+        throw MarketError(message: "That photo is too big to upload.")
     }
 
     /// Published artists, newest first, optionally of one genre. Further filtering is `ArtistSearch`.

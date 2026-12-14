@@ -16,14 +16,14 @@ struct Avatar: View {
                 AsyncImage(url: u) { img in
                     img.resizable().scaledToFill()
                 } placeholder: {
-                    Color.purple.opacity(0.15)
+                    Color.brand.opacity(0.15)
                 }
             } else {
                 ZStack {
-                    Color.purple.opacity(0.15)
+                    Color.brand.opacity(0.15)
                     Text(String(name.trimmed.prefix(1)).uppercased())
                         .font(.system(size: size * 0.42, weight: .bold))
-                        .foregroundStyle(.purple)
+                        .foregroundStyle(Color.brand)
                 }
             }
         }
@@ -87,7 +87,7 @@ struct GenrePicker: View {
                     HStack {
                         Text(g).foregroundStyle(.primary)
                         Spacer()
-                        if genres.contains(g) { Image(systemName: "checkmark").foregroundStyle(.purple) }
+                        if genres.contains(g) { Image(systemName: "checkmark").foregroundStyle(Color.brand) }
                     }
                 }
             }
@@ -110,7 +110,7 @@ struct GenreTags: View {
                         .font(.caption.bold())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(.purple.opacity(0.12), in: Capsule())
+                        .background(Color.brand.opacity(0.12), in: Capsule())
                 }
             }
         }
@@ -388,7 +388,9 @@ struct ArtistProfileView: View {
         .toolbar {
             if !isMine { ReportBlockMenu(target: artist.id, kind: "artist", name: artist.name) }
         }
-        .task { await stats.load(blocked: session.blocked) }
+        // Once, not again each time you come back from a post or event (that reload redrew the
+        // grid under you and could jump the page). Pull down to refresh.
+        .task { if !stats.loaded { await stats.load(blocked: session.blocked) } }
         .refreshable { await stats.load(blocked: session.blocked) }
         .navigationDestination(item: $stats.showing) { mode in
             FollowList(uid: artist.id, mode: mode)
@@ -643,7 +645,9 @@ struct VenueProfileView: View {
         .toolbar {
             if !isMine { ReportBlockMenu(target: venue.id, kind: "venue", name: venue.name) }
         }
-        .task { await stats.load(blocked: session.blocked) }
+        // Once, not again each time you come back from a post or event (that reload redrew the
+        // grid under you and could jump the page). Pull down to refresh.
+        .task { if !stats.loaded { await stats.load(blocked: session.blocked) } }
         .refreshable { await stats.load(blocked: session.blocked) }
         .navigationDestination(item: $stats.showing) { mode in
             FollowList(uid: venue.id, mode: mode)

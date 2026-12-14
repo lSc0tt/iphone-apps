@@ -1,0 +1,21 @@
+{
+  "id": "/app",
+  "name": "Artist Sphere",
+  "short_name": "Artist Sphere",
+  "description": "Where artists and venues meet. Post, follow, get booked, get paid and track every gig.",
+  "start_url": "/app",
+  "scope": "/app",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "categories": ["music", "social", "business"],
+  "icons": [
+    { "src": "/app/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icons/icon-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Messages", "url": "/app", "icons": [{ "src": "/app/icons/icon-512.png", "sizes": "512x512" }] },
+    { "name": "Pay", "url": "/app/pay", "icons": [{ "src": "/app/icons/icon-512.png", "sizes": "512x512" }] }
+  ]
+}

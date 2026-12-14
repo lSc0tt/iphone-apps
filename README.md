@@ -225,6 +225,108 @@ month (about 3,000 full plays); past that it's roughly $0.02/GB stored and $0.12
 Keep the budget alert on. To remove someone, delete their
 `artists/` or `venues/` document and disable the user in Authentication.
 
+## Artist Sphere for Android
+
+`ArtistSphereAndroid/` is the same app for Android phones (Kotlin, Jetpack Compose), with the same
+application ID (`com.loganscott.gigbook`), the same Firebase project, rules, functions and Stripe
+setup, the same screens, tabs, wording and fee math. The shared logic is in `app/src/main/java/.../logic/`
+(ports of `GigBook/Logic/`); `./gradlew :app:testDebugUnitTest` checks it against the same numbers as
+`CoreTests` and `functions/test`. Change both apps together.
+
+Where Android differs, it's because the iPhone feature is Apple-only:
+
+| iPhone | Android |
+|---|---|
+| Apple Maps search and driving miles (free, on the phone) | Google Maps through the `placesSearch` and `drivingMiles` functions (`firebase/functions/places.js`); the key stays on the server |
+| Apple Pay | Google Pay (in the same Stripe sheet) |
+| Sign in with Apple (native) | Sign in with Apple in a browser tab (Firebase's Apple provider), plus email |
+| App Attest | Play Integrity (debug builds use App Check debug tokens) |
+| SwiftData gig tracker | The gig tracker in the app's own storage; still never leaves the phone |
+| Local notifications for reminders | WorkManager reminders, same times (`GigPlan.reminders`) |
+
+### Android: one-time setup
+
+1. **Google Maps key** (venue search and miles don't work until this is done):
+   console.cloud.google.com → project **giga-451c3** → APIs & Services → **Enable APIs**: turn on
+   **Places API (New)** and **Routes API**. Then Credentials → **Create credentials → API key**, and
+   restrict it to those two APIs (no application restriction; only the server uses it). From
+   `firebase/`: `firebase functions:secrets:set GOOGLE_MAPS_KEY` (paste the key), then
+   `firebase deploy --only functions:placesSearch,functions:drivingMiles`. Each search costs about
+   3¢ after Google's free monthly allowance; the functions are rate-limited per user and IP.
+2. **App Check**: Firebase console → App Check → *Artist Sphere Android* → register with **Play
+   Integrity**. The SHA-256 fingerprints of the upload key and this PC's debug key are already on
+   the Firebase Android app. For an emulator or a debug build, run the app once, copy the debug
+   token from Logcat (`DebugAppCheckProvider`) and run
+   `firebase appcheck:debugtokens:create <token> --app 1:435207390327:android:8f9b915a75a687abe0b272`.
+3. **Sign in with Apple on Android**: developer.apple.com → Identifiers → **Services IDs → +**
+   (e.g. `com.loganscott.gigbook.signin`), tick Sign in with Apple, and set the domain
+   `giga-451c3.firebaseapp.com` and return URL `https://giga-451c3.firebaseapp.com/__/auth/handler`.
+   Make a **Key** with Sign in with Apple. Then Firebase console → Authentication → Apple → fill in
+   the Services ID, Team ID, Key ID and private key. iPhone sign-in keeps working as before.
+4. **Push notifications** need nothing more: Android uses Firebase Cloud Messaging directly (the
+   rules accept `platform: 'android'` device entries).
+5. **Google Pay** in Stripe: Stripe → Settings → Payment methods → **Google Pay → On** (test and live).
+
+### Android: building and Google Play
+
+The upload key is `KEYS AND CERTIFICATES/Artistsphere/Android/artistsphere-upload.jks`; copy its
+`keystore.properties` into `ArtistSphereAndroid/` (both are git-ignored). Use the Java that comes
+with Android Studio: `$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'`.
+
+- Debug build for a phone or emulator: `.\gradlew :app:installDebug`.
+- Release bundle: `.\gradlew :app:bundleRelease -PversionCode=<n>` (a higher number every upload).
+- **Play Console**: create the app (Artist Sphere, free), fill in the store listing, content rating,
+  data safety (the same answers as the App Store privacy section) and the privacy policy URL
+  `https://artistsphere.app/privacy`. Upload the first bundle by hand to **Internal testing**.
+- After that, uploads can come from here: Play Console → Setup → API access → a service account with
+  release permission; save its JSON as `ArtistSphereAndroid/play-service-account.json` and run
+  `.\gradlew :app:publishReleaseBundle -PversionCode=<n>` (goes to internal testing as a draft).
+
+## Artist Sphere on the web
+
+`ArtistSphereWeb/` is the same app for computers (Preact + TypeScript + Vite), served at
+**artistsphere.app/app** and installable as a desktop app: Chrome or Edge (Windows and Mac) show
+**Install on this computer**, and Safari on a Mac uses File → Add to Dock. It then opens in its own
+window with a Start menu or Dock icon and updates itself on every deploy. The home page links to
+it ("Or use it on your computer", and the *On your computer* section). It has the same tabs, screens,
+wording and fee math as the phones; `src/logic/` is a port of the Android `logic/` package, and
+`npm test` checks it against the same numbers.
+
+Where the web differs:
+
+| Phones | Web |
+|---|---|
+| Apple Pay / Google Pay sheet | Stripe's Payment Element in a window (card, bank, and Apple Pay / Google Pay where the browser has them) |
+| Stripe payout form in an in-app browser | Opens in a new tab, then `stripeReturn?from=web` brings people back to `/app/pay` |
+| App Attest / Play Integrity | App Check with **reCAPTCHA Enterprise** |
+| Push through APNs / FCM | Web push (FCM with a VAPID key), via `public/sw.js` |
+| Door scanner with the phone camera | The computer's or phone's webcam (jsQR) |
+| Gig tracker on the phone | Gig tracker in this browser's storage; still never sent anywhere |
+| Reminders as notifications any time | Reminders only while the app is open; missed ones show when it next opens |
+
+**Build and deploy:** `cd ArtistSphereWeb; npm install; npm run build` (writes `firebase/site/app/`),
+then from `firebase/`: `firebase deploy --only hosting,firestore:rules,functions`. The functions
+changed for the web (CORS for artistsphere.app, the web return from Stripe, web push links), so deploy
+them with it. `npm run dev` runs it at `http://localhost:5173/app/`.
+
+### Web: one-time setup
+
+Until 1 and 2 are done the web app still works for the feed, profiles, bookings, messages and the
+gig tracker; payments, tickets, map search and pushes say they aren't switched on yet.
+
+1. **App Check (reCAPTCHA Enterprise)**: Firebase console → App Check → *Artist Sphere Web* →
+   **reCAPTCHA Enterprise** → create a key for the domains `artistsphere.app`, `artistsphere.web.app`
+   and `giga-451c3.web.app`. Paste the site key into `recaptchaEnterpriseKey` in
+   `ArtistSphereWeb/src/config.ts`. For `npm run dev`, copy the debug token the browser console
+   prints and run `firebase appcheck:debugtokens:create <token> --app 1:435207390327:web:34c9de7d016b7eefe0b272`.
+2. **Web push**: Firebase console → Project settings → Cloud Messaging → **Web Push certificates →
+   Generate key pair**. Paste the public key into `vapidKey` in `src/config.ts`.
+3. **Sign-in domain**: Firebase console → Authentication → Settings → **Authorized domains** → add
+   `artistsphere.app` (if it isn't there already).
+4. **Sign in with Apple on the web**: on the Services ID from the Android setup, also add the domain
+   `artistsphere.app` and the return URL `https://artistsphere.app/__/auth/handler`.
+5. Rebuild and deploy (above).
+
 ## Building (no Mac needed)
 
 GitHub builds on a Mac. It's **manual only**: private repos bill macOS minutes at 10×.

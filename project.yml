@@ -145,6 +145,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.loganscott.gigbook
+        # The logo's pink (GigBook/Assets.xcassets/AccentColor, same as Color.brand) for system
+        # controls: alert buttons, switches, links.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 
   CoreTests:
     type: bundle.unit-test
