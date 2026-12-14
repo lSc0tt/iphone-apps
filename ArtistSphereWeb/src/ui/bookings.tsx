@@ -515,7 +515,7 @@ export function ChatOpener({ target }: { target: Identity }) {
 const ACTIVITY_ICONS: Record<Activity["kind"], [preact.ComponentChildren, string]> = {
   like: [<Heart size={12} fill="currentColor" />, "#e91e63"],
   comment: [<MessageCircle size={12} fill="currentColor" />, "#2196f3"],
-  follow: [<UserPlus size={12} />, "#fe0557"],
+  follow: [<UserPlus size={12} />, "#ff1493"],
   review: [<Star size={12} fill="currentColor" />, "#ff9800"],
   tag: [<SquareUser size={12} />, "#4caf50"],
 };

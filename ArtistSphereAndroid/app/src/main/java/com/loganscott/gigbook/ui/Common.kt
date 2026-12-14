@@ -84,13 +84,13 @@ fun NavHost(nav: Navigator, active: Boolean = true) {
 // MARK: Look
 
 /**
- * The pink of the logo's "A" (#FE0557, from branding/artistsphere-logo-1024.png). The iPhone app's
- * Color.brand and the web app's --pink are the same, so highlights match the logo everywhere.
+ * Neon hot pink (#FF1493), a little pinker and brighter than the logo's own pink. The iPhone app's
+ * Color.brand and the web app's --pink are the same, so highlights match everywhere.
  */
-val Pink = Color(0xFFFE0557)
-val PinkSoft = Color(0x24FE0557)
+val Pink = Color(0xFFFF1493)
+val PinkSoft = Color(0x29FF1493)
 /** A darker shade of the pink, for the far end of gradients. */
-val PinkDark = Color(0xFF8A0030)
+val PinkDark = Color(0xFFA0005C)
 
 @Composable
 fun ArtistSphereTheme(content: @Composable () -> Unit) {

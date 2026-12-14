@@ -291,7 +291,7 @@ function StripeForm({ req, close }: { req: StripeRequest; close: (r: StripeResul
         clientSecret: req.clientSecret,
         appearance: {
           theme: "night",
-          variables: { colorPrimary: "#fe0557", colorBackground: "#1c1c1e", borderRadius: "10px", fontFamily: "system-ui, sans-serif" },
+          variables: { colorPrimary: "#ff1493", colorBackground: "#1c1c1e", borderRadius: "10px", fontFamily: "system-ui, sans-serif" },
         },
       });
       const el = els.create("payment", { layout: "tabs", wallets: { applePay: "auto", googlePay: "auto" } });
