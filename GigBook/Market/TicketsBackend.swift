@@ -255,17 +255,18 @@ final class EventLive: ObservableObject {
         let id = event.id, host = event.hostId
         listeners = [
             // Published only when something changed, so the dashboard isn't redrawn for nothing.
+            // `self.` throughout: inside this init, plain `event` is the parameter, not the property.
             Tickets.listenEvent(id) { [weak self] e in
                 guard let self else { return }
-                if let e { if event != e { event = e } } else { gone = true }
+                if let e { if self.event != e { self.event = e } } else { self.gone = true }
             },
             Tickets.listenOrders(eventId: id, hostId: host) { [weak self] list in
-                guard let self, orders != list else { return }
-                orders = list
+                guard let self, self.orders != list else { return }
+                self.orders = list
             },
             Tickets.listenTickets(eventId: id) { [weak self] list in
-                guard let self, tickets != list else { return }
-                tickets = list
+                guard let self, self.tickets != list else { return }
+                self.tickets = list
             },
         ]
     }
