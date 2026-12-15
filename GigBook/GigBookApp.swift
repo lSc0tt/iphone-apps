@@ -104,6 +104,8 @@ struct RootView: View {
             }
         }
         .modifier(TicketLinkPresenter(role: session.role))
+        // Tap anywhere outside a text box to close the keyboard (KeyboardDismiss.swift).
+        .background(KeyboardDismissOnTap().frame(width: 0, height: 0))
         .onChange(of: session.state, initial: true) { _, state in
             if case .ready(let uid, let role) = state {
                 // Fans have no bookings or payments to keep live (tickets load on their own), but
