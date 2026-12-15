@@ -29,9 +29,54 @@ struct GigBookApp: App {
                 .environmentObject(pay)
                 .tint(Color.brand)
                 // Card checks (3D Secure) and bank redirects come back on artistsphere://.
-                .onOpenURL { _ = Pay.handle($0) }
+                // Event links (artistsphere.app/e/<event>) open the ticket sheet in the app.
+                .onOpenURL { url in
+                    if let id = TicketLink.eventId(from: url) { OpenedTicketLink.shared.eventId = id } else { _ = Pay.handle(url) }
+                }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL, let id = TicketLink.eventId(from: url) { OpenedTicketLink.shared.eventId = id }
+                }
         }
         .modelContainer(for: Gig.self)
+    }
+}
+
+/// An event link someone opened, waiting until they're signed in to show its ticket sheet.
+@MainActor
+final class OpenedTicketLink: ObservableObject {
+    static let shared = OpenedTicketLink()
+    @Published var eventId: String?
+}
+
+/// Shows the ticket sheet for an opened event link (TicketLink), once there's an account.
+private struct TicketLinkPresenter: ViewModifier {
+    @ObservedObject private var link = OpenedTicketLink.shared
+    let role: Role?
+    @State private var event: EventListing?
+    @State private var message: String?
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: role == nil ? nil : link.eventId) {
+                guard let id = link.eventId, let role else { return }
+                link.eventId = nil
+                do {
+                    guard let e = try await Tickets.event(id) else { message = "That event isn't on Artist Sphere anymore."; return }
+                    if !TicketRules.canBuy(role) {
+                        message = "Artists sell tickets rather than buy them. Share the link with fans instead."
+                    } else if !e.canBuy() {
+                        message = e.isCancelled ? "This event was cancelled." : e.status == .paused ? "Tickets for \(e.title) aren't on sale yet." : "\(e.title) is sold out or over."
+                    } else {
+                        event = e
+                    }
+                } catch {
+                    message = error.localizedDescription
+                }
+            }
+            .sheet(item: $event) { BuyTicketsView(event: $0) }
+            .alert("Tickets", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(message ?? "") }
     }
 }
 
@@ -58,6 +103,7 @@ struct RootView: View {
                 }
             }
         }
+        .modifier(TicketLinkPresenter(role: session.role))
         .onChange(of: session.state, initial: true) { _, state in
             if case .ready(let uid, let role) = state {
                 // Fans have no bookings or payments to keep live (tickets load on their own), but

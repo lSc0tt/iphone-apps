@@ -15,6 +15,29 @@ import Foundation
 //   ticketOrders/{id}            TicketOrder   the host reads (their guest list)
 
 /// Limits. firebase/functions/tickets.js checks the same ones: change both together.
+/// Event links (artistsphere.app/e/<event>) opened on an iPhone with the app: a universal link
+/// (firebase/site/.well-known/apple-app-site-association) brings them here instead of Safari, and
+/// the app's own ticket sheet opens. artistsphere://e/<event> works too.
+enum TicketLink {
+    static let hosts: Set<String> = ["artistsphere.app", "www.artistsphere.app", "artistsphere.web.app"]
+
+    /// The event ID in a link, or nil if it isn't an event link.
+    static func eventId(from url: URL) -> String? {
+        let parts: [String]
+        if url.scheme == "artistsphere" {
+            parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
+        } else if url.scheme == "https", hosts.contains((url.host ?? "").lowercased()) {
+            parts = url.pathComponents.filter { $0 != "/" }
+        } else {
+            return nil
+        }
+        guard parts.count == 2, parts[0] == "e" else { return nil }
+        let id = parts[1]
+        let ok = !id.isEmpty && id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+        return ok ? id : nil
+    }
+}
+
 enum TicketRules {
     /// Who buys tickets in the app (and has Your tickets). Fans, and venues buying to other shows.
     /// Artists sell tickets to their own shows rather than buy them.

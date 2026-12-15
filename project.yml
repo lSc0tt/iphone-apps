@@ -120,6 +120,9 @@ targets:
         aps-environment: production
         # Apple Pay in Stripe's payment sheet (Pay.applePayMerchantId in PayBackend.swift).
         com.apple.developer.in-app-payments: [merchant.com.loganscott.gigbook]
+        # Universal links: artistsphere.app/e/<event> opens the app's ticket sheet instead of Safari
+        # (TicketLink in Logic/Tickets.swift; firebase/site/.well-known/apple-app-site-association).
+        com.apple.developer.associated-domains: [applinks:artistsphere.app]
     info:
       path: GigBook/Info.plist
       properties:

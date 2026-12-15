@@ -12,7 +12,7 @@
       "public": "site",
       "cleanUrls": true,
       "trailingSlash": false,
-      "ignore": ["firebase.json", "**/.*"],
+      "ignore": ["firebase.json", "**/.DS_Store", "**/.git/**"],
       "rewrites": [
         { "source": "/api/tickets/**", "function": { "functionId": "ticketsApi", "region": "us-central1" } },
         { "source": "/api/maptiles/**", "function": { "functionId": "mapTiles", "region": "us-central1" } },
@@ -52,6 +52,13 @@
             { "key": "Referrer-Policy", "value": "no-referrer" },
             { "key": "X-Robots-Tag", "value": "noindex" },
             { "key": "Cache-Control", "value": "no-store" }
+          ]
+        },
+        {
+          "source": "/.well-known/apple-app-site-association",
+          "headers": [
+            { "key": "Content-Type", "value": "application/json" },
+            { "key": "Cache-Control", "value": "public, max-age=3600" }
           ]
         },
         {

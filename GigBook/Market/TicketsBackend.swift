@@ -144,6 +144,12 @@ enum Tickets {
             }
     }
 
+    /// One event, for a ticket link (TicketLink). Nil if it doesn't exist.
+    static func event(_ id: String) async throws -> EventListing? {
+        let snap = try await db.collection("events").document(id).getDocument()
+        return snap.exists ? decode(snap, as: EventListing.self) : nil
+    }
+
     /// Someone's events, for their profile.
     static func events(by uid: String) async throws -> [EventListing] {
         let snap = try await db.collection("events")

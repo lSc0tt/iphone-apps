@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["7K64LHM985.com.loganscott.gigbook"],
+        "components": [
+          { "/": "/e/*", "comment": "Event pages open the app's ticket sheet" }
+        ]
+      }
+    ]
+  }
+}
