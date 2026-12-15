@@ -176,14 +176,24 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                      emptyTitle: isMine ? "Photos and videos of you" : "No tagged posts",
                      emptyDetail: isMine ? "When an artist or venue tags you in a post, it shows up here, with where it was." : "When people tag \(identity.name) in a post, it shows up here.",
                      emptyIcon: "person.crop.square") { stats.removed($0) }
-        case .events:
-            ProfileEventsTab(events: TicketMath.upcoming(stats.events), loaded: stats.loaded,
-                             isMine: isMine, name: identity.name)
-        case .services:
-            if let services {
-                VStack(alignment: .leading, spacing: 16) { services }
+        case .events, .services:
+            // One tab for an artist's tickets and their services and prices: tickets on top, then
+            // the services under a divider. Venues have no services, so they see just the tickets.
+            VStack(alignment: .leading, spacing: 0) {
+                if services != nil {
+                    Text("Tickets").font(.title3.bold()).padding([.horizontal, .top])
+                }
+                ProfileEventsTab(events: TicketMath.upcoming(stats.events), loaded: stats.loaded,
+                                 isMine: isMine, name: identity.name, compact: services != nil)
+                if let services {
+                    Divider().padding(.horizontal)
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Services & prices").font(.title3.bold())
+                        services
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
+                }
             }
         case .reviews:
             reviews

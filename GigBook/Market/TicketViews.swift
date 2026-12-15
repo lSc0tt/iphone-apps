@@ -1048,6 +1048,8 @@ struct ProfileEventsTab: View {
     let loaded: Bool
     let isMine: Bool
     let name: String
+    /// Shares the tab with services and prices: no events is one quiet line, not a big empty screen.
+    var compact = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1058,7 +1060,11 @@ struct ProfileEventsTab: View {
                 .buttonStyle(.bordered)
             }
             if events.isEmpty {
-                if loaded {
+                if loaded && compact {
+                    Text(isMine ? "No upcoming events. Make one and people buy tickets right here." : "No upcoming shows with tickets right now.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else if loaded {
                     ContentUnavailableView("No upcoming events", systemImage: "ticket",
                                            description: Text(isMine ? "Make an event. People buy tickets right here on your profile, or from its ticket link."
                                                                     : "When \(name) sells tickets to a show, it shows up here."))

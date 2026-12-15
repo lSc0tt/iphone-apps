@@ -220,6 +220,6 @@ final class TicketsTests: XCTestCase {
 
     func testProfilesHaveAnEventsTab() {
         XCTAssertEqual(ProfileTab.shown(hasServices: false), [.about, .posts, .events, .reviews, .tagged])
-        XCTAssertEqual(ProfileTab.shown(hasServices: true), [.about, .posts, .events, .services, .reviews, .tagged])
+        XCTAssertEqual(ProfileTab.shown(hasServices: true), [.about, .posts, .events, .reviews, .tagged])
     }
 }

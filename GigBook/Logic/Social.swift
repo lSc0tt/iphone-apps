@@ -388,9 +388,10 @@ enum ProfileTab: String, CaseIterable, Hashable {
         }
     }
 
-    /// The tabs a profile shows: all of them, minus Services when it has none to list.
+    /// The tabs a profile shows. Services and prices live inside the Events tab (under the
+    /// tickets), so there's no separate Services tab.
     static func shown(hasServices: Bool) -> [ProfileTab] {
-        allCases.filter { hasServices || $0 != .services }
+        allCases.filter { $0 != .services }
     }
 }
 
