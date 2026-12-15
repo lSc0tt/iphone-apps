@@ -9,8 +9,8 @@
 }
 
 :root {
-  --pink: #ff1493;
-  --pink-soft: rgba(255, 20, 147, 0.16);
+  --pink: #fe0557;
+  --pink-soft: rgba(254, 5, 87, 0.16);
   --bg: #000;
   --panel: #111113;
   --card: #1c1c1e;
@@ -399,7 +399,7 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 .tier { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .guest { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-.ticket { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px; border-radius: 16px; background: #fff; color: #000; border: 1px solid rgba(255, 20, 147, 0.3); }
+.ticket { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px; border-radius: 16px; background: #fff; color: #000; border: 1px solid rgba(254, 5, 87, 0.3); }
 .ticket .spread { width: 100%; }
 .ticket.void .qr { opacity: 0.25; }
 .ticket code { color: #444; font-size: 13px; }
