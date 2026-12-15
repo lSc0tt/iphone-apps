@@ -137,11 +137,13 @@ struct ArtistTabs: View {
     @Environment(\.modelContext) private var context
 
     var body: some View {
-        // Home (with Discover behind its search button), Messages, Pay (with the gig tracker and
-        // booking requests behind its Pay | Gigs switch) and Profile (where you post).
+        // Home, Discover (venues and artists, list or map), Messages, Pay (the gig tracker with
+        // booking requests, then payments, on one page) and Profile (where you post).
         TabView {
             FeedView()
                 .tabItem { Label("Home", systemImage: "house") }
+            DiscoverView()
+                .tabItem { Label("Discover", systemImage: "magnifyingglass") }
             MessagesTab()
             MoneyTab()
             AccountView()
@@ -224,33 +226,43 @@ struct MessagesTab: View {
     }
 }
 
-/// Artists' Pay tab: payments and the gig tracker (with booking requests), switched at the top.
-/// The waiting booking requests count is on the tab.
+/// Artists' Pay tab: one page you scroll, the gig tracker (with booking requests) first and
+/// payments under it. The waiting booking requests count is on the tab.
 struct MoneyTab: View {
-    enum Page: String, CaseIterable { case pay = "Pay", gigs = "Gigs" }
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var bookings: BookingsModel
-    @State private var page: Page = .pay
+    @EnvironmentObject private var store: ProStore
+    @Query private var gigs: [Gig]
+    @State private var newGig: Gig?
+    @State private var showMap = false
+    @State private var showPro = false
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch page {
-                case .pay: PayView(embedded: true)
-                case .gigs: GigsView(embedded: true)
-                }
+            List {
+                GigsView(sectionsOnly: true)
+                PayView(sectionsOnly: true)
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Picker("Show", selection: $page) {
-                    ForEach(Page.allCases, id: \.self) { p in
-                        if p == .gigs, waiting > 0 { Text("Gigs (\(waiting))").tag(p) } else { Text(p.rawValue).tag(p) }
+            .navigationTitle("Gigs & Pay")
+            .refreshable { _ = try? await Pay.refreshPayouts() }
+            .navigationDestination(for: PersistentIdentifier.self) { id in
+                if let g = gigs.first(where: { $0.persistentModelID == id }) { GigEditor(gig: g, isNew: false) }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showMap = true } label: { Label("Map", systemImage: "map") }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        if Pro.locked(store) && gigs.count >= Pro.freeGigs { showPro = true } else { newGig = Gig(date: GigsView.nextShowTime()) }
+                    } label: {
+                        Label("Add gig", systemImage: "plus")
                     }
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(.bar)
             }
+            .sheet(item: $newGig) { g in NavigationStack { GigEditor(gig: g, isNew: true) } }
+            .sheet(isPresented: $showMap) { GigMapView() }
+            .sheet(isPresented: $showPro) { ProSheet(store: store, appName: Pro.appName, features: Pro.features) }
             .appRoutes()
         }
         .tabItem { Label("Pay", systemImage: "dollarsign.circle") }
@@ -260,13 +272,15 @@ struct MoneyTab: View {
     private var waiting: Int { bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked) }
 }
 
-/// Fans: the feed (with artists and venues near them behind its search button), messages, the
-/// tickets they've bought, and their account.
+/// Fans: the feed, Discover (artists and venues near them), messages, the tickets they've
+/// bought, and their account.
 struct FanTabs: View {
     var body: some View {
         TabView {
             FeedView()
                 .tabItem { Label("Home", systemImage: "house") }
+            DiscoverView()
+                .tabItem { Label("Discover", systemImage: "magnifyingglass") }
             MessagesTab()
             NavigationStack { MyTicketsView().appRoutes() }
                 .tabItem { Label("Tickets", systemImage: "ticket") }

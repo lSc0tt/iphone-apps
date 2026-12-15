@@ -77,11 +77,14 @@ struct FeedView: View {
                         .accessibilityLabel("Activity")
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    NavigationLink(value: AppRoute.discover) {
-                        Image(systemName: "magnifyingglass")
+                // Artists and fans have a Discover tab; venues find artists from here.
+                if role == .venue {
+                    ToolbarItem(placement: .primaryAction) {
+                        NavigationLink(value: AppRoute.discover) {
+                            Image(systemName: "magnifyingglass")
+                        }
+                        .accessibilityLabel("Find artists")
                     }
-                    .accessibilityLabel(role == .venue ? "Find artists" : "Discover artists and venues")
                 }
             }
             .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

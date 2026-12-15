@@ -15,29 +15,37 @@ struct GigsView: View {
     /// Inside the Pay tab (MoneyTab), which has the navigation stack and the app's routes.
     var embedded = false
 
+    /// Just the sections, for the artists' Gigs & Pay page (MoneyTab), which puts them in its own
+    /// list above the Pay sections and has the Map and + buttons.
+    var sectionsOnly = false
+
     var body: some View {
-        if embedded {
+        if sectionsOnly {
+            gigSections
+        } else if embedded {
             gigList
         } else {
             NavigationStack { gigList.appRoutes() }
         }
     }
 
-    @ViewBuilder private var gigList: some View {
+    @ViewBuilder private var gigSections: some View {
         let today = Calendar.current.startOfDay(for: Date())
         let upcoming = gigs.filter { $0.date >= today }.reversed()
         let past = gigs.filter { $0.date < today }
         let owed = past.filter { !$0.paid && $0.status.counts }.reduce(0.0) { $0 + $1.pay }
         let waiting = bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked)
-            List {
                 // Booking requests live here for artists.
                 Section {
                     NavigationLink(value: AppRoute.bookings) {
                         Label("Booking requests", systemImage: "tray")
                     }
                     .badge(waiting)
+                } header: {
+                    if sectionsOnly { Text("Gigs").font(.title2.bold()).foregroundStyle(.primary).textCase(nil) }
                 }
                 moneyCard
+                    .sheet(isPresented: $showMoney) { TotalsView().environmentObject(store) }
                 if gigs.isEmpty {
                     ContentUnavailableView("No gigs yet", systemImage: "music.mic",
                                            description: Text("Tap + to add your next show: the venue, the pay, the setlist and how far you drove."))
@@ -60,7 +68,10 @@ struct GigsView: View {
                             .font(.footnote)
                     }
                 }
-            }
+    }
+
+    @ViewBuilder private var gigList: some View {
+            List { gigSections }
             .navigationTitle(embedded ? "Gigs" : "Artist Sphere")
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 if let g = gigs.first(where: { $0.persistentModelID == id }) { GigEditor(gig: g, isNew: false) }
@@ -75,7 +86,6 @@ struct GigsView: View {
                 NavigationStack { GigEditor(gig: g, isNew: true) }
             }
             .sheet(isPresented: $showPro) { ProSheet(store: store, appName: Pro.appName, features: Pro.features) }
-            .sheet(isPresented: $showMoney) { TotalsView().environmentObject(store) }
             .sheet(isPresented: $showMap) { GigMapView() }
     }
 

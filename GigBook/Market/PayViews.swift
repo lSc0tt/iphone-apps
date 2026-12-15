@@ -22,20 +22,36 @@ struct PayView: View {
     /// Inside the artists' Pay tab (MoneyTab), which has the navigation stack and the app's routes.
     var embedded = false
 
+    /// Just the sections, for the artists' Gigs & Pay page (MoneyTab), under the gig sections.
+    var sectionsOnly = false
+
     var body: some View {
-        if embedded {
+        if sectionsOnly {
+            paySections
+        } else if embedded {
             payList
         } else {
             NavigationStack { payList.appRoutes() }
         }
     }
 
-    @ViewBuilder private var payList: some View {
+    @ViewBuilder private var paySections: some View {
         let list = pay.visible(blocked: session.blocked)
         let year = Calendar.current.component(.year, from: Date())
         let t = PaymentList.totals(pay.payments, me: me, year: year)
-            List {
                 payoutsSection
+                    // Stripe may have finished checking someone's details since the last visit. Once
+                    // per account, not every time you come back from a screen (pull down to check again).
+                    .task(id: me) {
+                        guard refreshedFor != me else { return }
+                        refreshedFor = me
+                        await refresh()
+                    }
+                    .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text(error ?? "")
+                    }
                 // Venues pay the artists they book; artists are the ones getting paid (PayRules).
                 if PayRules.canPay(session.role) {
                     Section {
@@ -79,16 +95,12 @@ struct PayView: View {
                         NavigationLink(value: AppRoute.payment(p.id)) { PaymentRow(payment: p, me: me) }
                     }
                 }
-            }
+    }
+
+    @ViewBuilder private var payList: some View {
+            List { paySections }
             .navigationTitle("Pay")
             .refreshable { await refresh() }
-            // Stripe may have finished checking someone's details since the last visit. Once per
-            // account, not every time you come back from a screen (pull down to check again).
-            .task(id: me) {
-                guard refreshedFor != me else { return }
-                refreshedFor = me
-                await refresh()
-            }
             // The form opens once the picker has gone (two sheets can't overlap).
             .sheet(isPresented: $choosing, onDismiss: {
                 paying = picked
@@ -104,11 +116,6 @@ struct PayView: View {
             }
             .sheet(item: $paying) { p in
                 NavigationStack { PayForm(person: p) }
-            }
-            .alert("Artist Sphere", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(error ?? "")
             }
     }
 
@@ -135,7 +142,16 @@ struct PayView: View {
             }
             if working { ProgressView().frame(maxWidth: .infinity) }
         } header: {
-            Text("Getting paid")
+            if sectionsOnly {
+                // The start of the Pay part of the Gigs & Pay page.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Pay").font(.title2.bold()).foregroundStyle(.primary).textCase(nil)
+                    Text("Getting paid")
+                }
+                .padding(.top, 12)
+            } else {
+                Text("Getting paid")
+            }
         } footer: {
             switch pay.stage {
             case .none:
