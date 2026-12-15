@@ -8,6 +8,34 @@ import { Feed, Tagging, canReview, newPost, postProblems, preparedPost, placeLab
 import { TicketCode, canBuyTickets, cartFit, cartMaximum, cartSet, newEvent, newTier, priceLabel, scanResultOf, eventProblems } from "../src/logic/tickets";
 import { GigMath, GigPlan, MileageRate, csvField, newGig } from "../src/logic/gigs";
 import { activityDocId, chatDocId, chatIsUnread, type Chat } from "../src/logic/connect";
+import { milesBetween, searchRadiusMiles, withoutListed, wrapLon } from "../src/logic/maps";
+
+describe("Maps (same as Android's MapsTest)", () => {
+  it("miles between", () => {
+    // Nashville to Knoxville, as the crow flies.
+    expect(milesBetween([36.1627, -86.7816], [35.9606, -83.9207])).toBeCloseTo(160.3, 0);
+    expect(milesBetween([10, 10], [10, 10])).toBe(0);
+  });
+  it("search radius stays within the server's limits", () => {
+    expect(searchRadiusMiles([36.16, -86.78], 36.2, -86.73)).toBeCloseTo(2.8, 1);
+    expect(searchRadiusMiles([36.16, -86.78], 36.1601, -86.7799)).toBe(0.5);
+    expect(searchRadiusMiles([36.16, -86.78], 40, -80)).toBe(30);
+  });
+  it("wraps longitudes", () => {
+    expect(wrapLon(190)).toBe(-170);
+    expect(wrapLon(-190)).toBe(170);
+    expect(wrapLon(-86.78)).toBeCloseTo(-86.78);
+  });
+  it("leaves out Google places that are already Artist Sphere venues", () => {
+    const venues = [{ name: "The Basement East", latitude: 36.1785, longitude: -86.7548 }, { name: "No pin", latitude: null, longitude: null }];
+    const google = [
+      { name: "Basement East", latitude: 36.1786, longitude: -86.7549 },
+      { name: "Basement East", latitude: 36.3, longitude: -86.7549 }, // Same name, far away: a different place.
+      { name: "Ryman Auditorium", latitude: 36.1613, longitude: -86.7785 },
+    ];
+    expect(withoutListed(google, venues).map((p) => p.latitude)).toEqual([36.3, 36.1613]);
+  });
+});
 
 describe("PayMath (same as functions/test/quote.test.js)", () => {
   it("card quotes", () => {

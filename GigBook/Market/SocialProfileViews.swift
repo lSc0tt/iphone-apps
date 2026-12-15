@@ -298,6 +298,8 @@ struct DiscoverView: View {
     @State private var loadedTabs: Set<Tab> = []
     @State private var loading = false
     @State private var error: String?
+    /// Venues on a map (VenueMapView) instead of a list.
+    @State private var onMap = false
 
     /// Pushed from Home's search button, inside Home's navigation stack.
     var embedded = false
@@ -313,6 +315,17 @@ struct DiscoverView: View {
     @ViewBuilder private var discoverList: some View {
         // Fans have no profile, so their city is the private one on their account.
         let city = session.role == .fan ? session.city : social.me?.city ?? ""
+        Group {
+          if tab == .venues && onMap {
+            VStack(spacing: 8) {
+                Picker("Show", selection: $tab) {
+                    ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                VenueMapView(venues: VenueSearch.filter(venues, text: text, city: city, kind: venueKind, blocked: session.blocked), city: city)
+            }
+          } else {
             List {
                 if session.role == .fan {
                     Section {
@@ -357,9 +370,20 @@ struct DiscoverView: View {
                 }
             }
             .overlay { if loading && venues.isEmpty && artists.isEmpty { ProgressView() } }
+            .refreshable { await load() }
+          }
+        }
             .searchable(text: $text, prompt: Text(tab == .venues ? "Venue, city or genre" : "Name, genre or style"))
             .navigationTitle("Discover")
-            .refreshable { await load() }
+            .toolbar {
+                if tab == .venues {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { onMap.toggle() } label: {
+                            Label(onMap ? "List" : "Map", systemImage: onMap ? "list.bullet" : "map")
+                        }
+                    }
+                }
+            }
             // Each tab loads once, not again every time you come back from a profile (that reload
             // jumped the list back to the top). Pull down to refresh.
             .task(id: tab) { if !loadedTabs.contains(tab) { await load() } }

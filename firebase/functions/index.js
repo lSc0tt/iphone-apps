@@ -130,7 +130,8 @@ Object.assign(exports, tickets.functions);
 // passes ticket checkouts, refunds and disputes to tickets.js.
 Object.assign(exports, require("./payments")({ db, push, onTicketEvent: tickets.onTicketEvent }));
 
-// Venue search and driving miles for the Android app (Google Maps; the iPhone uses Apple Maps). See places.js.
+// Venue search, venues near a spot, driving miles and map tiles for the Android and web apps (Google
+// Maps; the iPhone uses Apple Maps). See places.js.
 Object.assign(exports, require("./places")({ db }));
 
 // Messages inside a booking.

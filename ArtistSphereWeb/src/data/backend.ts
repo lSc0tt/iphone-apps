@@ -1,7 +1,7 @@
 // Firebase setup, the Cloud Function caller, and errors written for people.
 
 import { initializeApp } from "firebase/app";
-import { ReCaptchaEnterpriseProvider, initializeAppCheck } from "firebase/app-check";
+import { type AppCheck, ReCaptchaEnterpriseProvider, initializeAppCheck } from "firebase/app-check";
 import { browserLocalPersistence, getAuth, setPersistence } from "firebase/auth";
 import { FirestoreError, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 import { FunctionsError, getFunctions, httpsCallable } from "firebase/functions";
@@ -16,12 +16,13 @@ export const app = initializeApp(firebaseConfig);
 const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
 if (local) (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
 export const appCheckOn = local || recaptchaEnterpriseKey !== "";
-if (appCheckOn) {
-  initializeAppCheck(app, {
+/** For plain HTTP requests that need an App Check token (the map tiles in data/places.ts). */
+export const appCheck: AppCheck | null = appCheckOn
+  ? initializeAppCheck(app, {
     provider: new ReCaptchaEnterpriseProvider(recaptchaEnterpriseKey || "debug"),
     isTokenAutoRefreshEnabled: true,
-  });
-}
+  })
+  : null;
 
 export const auth = getAuth(app);
 setPersistence(auth, browserLocalPersistence).catch(() => {});

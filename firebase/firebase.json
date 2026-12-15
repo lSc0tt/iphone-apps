@@ -15,6 +15,7 @@
       "ignore": ["firebase.json", "**/.*"],
       "rewrites": [
         { "source": "/api/tickets/**", "function": { "functionId": "ticketsApi", "region": "us-central1" } },
+        { "source": "/api/maptiles/**", "function": { "functionId": "mapTiles", "region": "us-central1" } },
         { "source": "/app/**", "destination": "/app/index.html" },
         { "source": "/e/**", "destination": "/event.html" },
         { "source": "/t/**", "destination": "/tickets.html" }

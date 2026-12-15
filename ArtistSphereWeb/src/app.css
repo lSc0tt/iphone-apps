@@ -210,6 +210,25 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 .search input { flex: 1; border: 0; background: none; padding: 10px 0; outline: none; color: var(--fg); }
 .search:focus-within { border-color: var(--pink); }
 
+/* Discover's venue map (ui/map.tsx). Google's logo and data credit stay uncovered, bottom left. */
+.venue-map { position: relative; height: min(68vh, 640px); min-height: 360px; margin: 0 16px 16px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.map-box { position: absolute; inset: 0; background: #e8e6e1; }
+.map-box .leaflet-control-zoom a { background: var(--card); color: var(--fg); border-color: var(--line); }
+.map-top { position: absolute; top: 10px; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; z-index: 500; }
+.map-chip { pointer-events: auto; display: flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 18px; background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+.map-chip:hover:not(:disabled) { background: var(--card-2); }
+.map-credit { position: absolute; left: 10px; bottom: 5px; display: flex; align-items: flex-end; gap: 8px; z-index: 500; pointer-events: none; }
+.map-credit img { height: 18px; width: auto; }
+.map-credit span { font-size: 10px; color: #3c4043; background: rgba(255, 255, 255, 0.75); padding: 0 4px; border-radius: 3px; }
+.map-error { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); max-width: 90%; padding: 6px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.8); color: #fff; font-size: 13px; z-index: 500; text-align: center; }
+.map-card { position: absolute; left: 10px; right: 10px; bottom: 34px; max-width: 420px; margin: 0 auto; z-index: 600; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); }
+.map-card-head { padding-right: 34px; }
+.map-card-close { position: absolute; top: 6px; right: 6px; }
+/* Leaflet moves the marker element with `transform`, so the teardrop shape is on the inner <i>. */
+.map-pin i { display: block; width: 100%; height: 100%; box-sizing: border-box; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
+.map-pin.listed i { background: var(--pink); }
+.map-pin.google i { background: #5f6368; }
+
 .card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--card); }
 .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 2px 0; background: none; border: 0; text-align: left; }
 .row.tappable:hover .row-label { color: #fff; text-decoration: underline; }

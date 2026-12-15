@@ -62,6 +62,12 @@ export function DiscoverScreen() {
   const city = fan ? fanCity : me?.city ?? "";
   const shownVenues = filterVenues(venues, { text, city, kind, blocked });
   const shownArtists = filterArtists(artists, { text, city, blocked: new Set([...blocked, Session.me]) });
+  // The venue map (ui/map.tsx, with Leaflet) loads the first time someone switches to it.
+  const [onMap, setOnMap] = useState(false);
+  const [MapView, setMapView] = useState<typeof import("./map").default | null>(null);
+  useEffect(() => {
+    if (onMap && !MapView) void import("./map").then((m) => setMapView(() => m.default)).catch((e) => { setError(friendly(e)); setOnMap(false); });
+  }, [onMap]);
   return (
     <Screen title="Discover" back={false}>
       <div class="pad column">
@@ -75,8 +81,11 @@ export function DiscoverScreen() {
         <SearchField text={text} onInput={setText} placeholder={venuesTab ? "Venue, city or genre" : "Name, genre or style"} />
         <Segmented options={[true, false]} selected={venuesTab} text={(v) => (v ? "Venues" : "Artists")} onSelect={setVenuesTab} />
         {venuesTab && <Picker label="Type" options={[null, ...VENUE_KINDS.map((k) => k[0])]} selected={kind} text={(k) => (k ? venueKindLabel(k) : "Any type")} onSelect={setKind} />}
+        {venuesTab && <Segmented options={[false, true]} selected={onMap} text={(m) => (m ? "Map" : "List")} onSelect={setOnMap} />}
       </div>
-      {venuesTab ? (
+      {venuesTab && onMap ? (
+        MapView ? <MapView venues={shownVenues} city={city} onOpenVenue={(v) => nav.push(() => <VenueProfileView venue={v} />)} /> : <Loading />
+      ) : venuesTab ? (
         <>
           {shownVenues.length === 0 && (loading ? <Loading /> : <Empty title="No venues found" icon={<Building2 size={40} />} detail={error ?? "Try another type or search. New venues join every week."} />)}
           <div class="list">{shownVenues.map((v) => <VenueRow v={v} onClick={() => nav.push(() => <VenueProfileView venue={v} />)} />)}</div>

@@ -1,17 +1,21 @@
-// Venue/address search and driving distance for the Android and web apps. The iPhone app uses Apple Maps
-// (MapKit), which is free and runs on the phone; Android has no Apple Maps, so it asks Google Maps
-// through these two functions instead. The Google key never leaves this server: it's in Secret
-// Manager (firebase functions:secrets:set GOOGLE_MAPS_KEY).
+// Google Maps for the Android and web apps: venue/address search, music venues near a spot, driving
+// distance, and the map itself (Map Tiles). The iPhone app uses Apple Maps (MapKit), which is free
+// and runs on the phone; Android and the web have no Apple Maps, so they ask Google through these
+// functions instead. The Google key never leaves this server: it's in Secret Manager
+// (firebase functions:secrets:set GOOGLE_MAPS_KEY).
 //
-// The key needs two APIs turned on in Google Cloud (console.cloud.google.com → APIs & Services, in
-// project giga-451c3): "Places API (New)" and "Routes API". Restrict the key to just those two.
+// The key needs these APIs turned on in Google Cloud (console.cloud.google.com → APIs & Services, in
+// project giga-451c3): "Places API (New)", "Routes API" and "Map Tiles API". Restrict the key to
+// just those three.
 //
 // Each call requires a signed-in user and App Check, checks its input and is rate-limited per user
 // and per IP, because every Google request costs money past the free monthly allowance.
 
 const { logger } = require("firebase-functions/v2");
-const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
+const { getAuth } = require("firebase-admin/auth");
+const { getAppCheck } = require("firebase-admin/app-check");
 const { limiter, requireUser, WEB_ORIGINS } = require("./common");
 
 const GOOGLE_MAPS_KEY = defineSecret("GOOGLE_MAPS_KEY");
@@ -21,6 +25,13 @@ const GOOGLE_MAPS_KEY = defineSecret("GOOGLE_MAPS_KEY");
 const callable = { enforceAppCheck: true, cors: WEB_ORIGINS, secrets: [GOOGLE_MAPS_KEY], timeoutSeconds: 15 };
 
 const METERS_PER_MILE = 1609.344;
+
+// Kinds of place an artist could play or a fan could see a show at (Places API (New) "Table A"
+// types). Nearby Search returns places with any of these as a type.
+const VENUE_TYPES = [
+  "live_music_venue", "concert_hall", "performing_arts_theater", "amphitheatre", "event_venue",
+  "night_club", "bar", "comedy_club", "karaoke",
+];
 
 /** A latitude/longitude from the app, or an error. */
 function point(p, what) {
@@ -57,31 +68,125 @@ async function google(url, fieldMask, body) {
   return res.json();
 }
 
+const hasLocation = (p) => p.location && Number.isFinite(p.location.latitude) && Number.isFinite(p.location.longitude);
+
+// MARK: Map Tiles (the map picture itself)
+//
+// The apps draw the map from 256-point Google roadmap tiles, fetched through mapTiles below so the
+// key stays here. Google needs a session token for tiles; one lasts about two weeks and is shared by
+// every user, so each server instance makes one and reuses it.
+
+let tileSession = null; // { token, expiresMs }
+
+async function tilesSessionToken(fresh = false) {
+  if (!fresh && tileSession && tileSession.expiresMs - Date.now() > 24 * 3600 * 1000) return tileSession.token;
+  const res = await fetch(`https://tile.googleapis.com/v1/createSession?key=${encodeURIComponent(GOOGLE_MAPS_KEY.value())}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    // highDpi + 2x: 512-pixel tiles drawn at 256 points, so the map is sharp on phones and retina screens.
+    body: JSON.stringify({ mapType: "roadmap", language: "en-US", region: "US", scale: "scaleFactor2x", highDpi: true }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) {
+    logger.error("map tiles session failed", { status: res.status, body: (await res.text()).slice(0, 500) });
+    throw new Error("tiles session");
+  }
+  const d = await res.json();
+  tileSession = { token: String(d.session), expiresMs: Number(d.expiry) * 1000 || Date.now() + 7 * 24 * 3600 * 1000 };
+  return tileSession.token;
+}
+
+// Tiles come dozens at a time as people pan, so a Firestore write per tile (the callables' limiter)
+// would cost more than the tile. Instead each server instance counts in memory. With at most 10
+// instances, one user can fetch at most 10 × these numbers an hour.
+const TILES_PER_USER_HOUR = 3000;
+const TILES_PER_IP_HOUR = 6000;
+const hits = new Map(); // key → { count, resetMs }
+
+function overLimit(key, max) {
+  const now = Date.now();
+  let h = hits.get(key);
+  if (!h || h.resetMs < now) {
+    h = { count: 0, resetMs: now + 3600 * 1000 };
+    hits.set(key, h);
+    if (hits.size > 20000) for (const [k, v] of hits) if (v.resetMs < now) hits.delete(k);
+  }
+  h.count += 1;
+  return h.count > max;
+}
+
+const int = (s, lo, hi) => {
+  const n = Number(s);
+  return Number.isInteger(n) && n >= lo && n <= hi ? n : null;
+};
+
+const num = (s, lo, hi) => {
+  const n = Number(s);
+  return Number.isFinite(n) && n >= lo && n <= hi ? n : null;
+};
+
 module.exports = ({ db }) => {
   const { limitBoth } = limiter(db);
 
   return {
-    /** Places matching a venue name or address: [{ name, address, city, latitude, longitude }]. */
+    /**
+     * Places matching a venue name or address: [{ name, address, city, latitude, longitude }].
+     * With `near` ({ latitude, longitude }), places around there come first.
+     */
     placesSearch: onCall(callable, async (req) => {
       const uid = requireUser(req);
       const query = String((req.data && req.data.query) || "").trim().slice(0, 200);
       if (query.length < 2) return { places: [] };
+      const near = req.data && req.data.near ? point(req.data.near, "search") : null;
       await limitBoth(req, uid, "places", 300, 600);
 
       const d = await google(
         "https://places.googleapis.com/v1/places:searchText",
         "places.displayName,places.formattedAddress,places.location,places.addressComponents",
-        { textQuery: query, pageSize: 8, languageCode: "en" },
+        {
+          textQuery: query, pageSize: 8, languageCode: "en",
+          // A bias, not a limit: a venue in another city still shows up if you type its name.
+          ...(near ? { locationBias: { circle: { center: near, radius: 50000 } } } : {}),
+        },
       );
-      const places = (d.places || [])
-        .filter((p) => p.location && Number.isFinite(p.location.latitude) && Number.isFinite(p.location.longitude))
-        .map((p) => ({
-          name: String((p.displayName && p.displayName.text) || p.formattedAddress || "").slice(0, 200),
-          address: String(p.formattedAddress || "").slice(0, 300),
-          city: cityOf(p.addressComponents).slice(0, 100),
-          latitude: p.location.latitude,
-          longitude: p.location.longitude,
-        }));
+      const places = (d.places || []).filter(hasLocation).map((p) => ({
+        name: String((p.displayName && p.displayName.text) || p.formattedAddress || "").slice(0, 200),
+        address: String(p.formattedAddress || "").slice(0, 300),
+        city: cityOf(p.addressComponents).slice(0, 100),
+        latitude: p.location.latitude,
+        longitude: p.location.longitude,
+      }));
+      return { places };
+    }),
+
+    /**
+     * Music venues, bars, clubs and theaters around a spot on the map, most popular first:
+     * { places: [{ id, name, address, type, latitude, longitude, mapsURL }] }. `radiusMiles` is 0.5 to 30.
+     */
+    placesNearby: onCall(callable, async (req) => {
+      const uid = requireUser(req);
+      const center = point(req.data && req.data.center, "map");
+      const miles = Number(req.data && req.data.radiusMiles);
+      const radius = Math.round((Number.isFinite(miles) ? Math.min(30, Math.max(0.5, miles)) : 5) * METERS_PER_MILE);
+      await limitBoth(req, uid, "nearby", 120, 300);
+
+      const d = await google(
+        "https://places.googleapis.com/v1/places:searchNearby",
+        "places.id,places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName,places.googleMapsUri",
+        {
+          includedTypes: VENUE_TYPES, maxResultCount: 20, rankPreference: "POPULARITY", languageCode: "en",
+          locationRestriction: { circle: { center, radius } },
+        },
+      );
+      const places = (d.places || []).filter(hasLocation).map((p) => ({
+        id: String(p.id || "").slice(0, 300),
+        name: String((p.displayName && p.displayName.text) || "").slice(0, 200),
+        address: String(p.formattedAddress || "").slice(0, 300),
+        type: String((p.primaryTypeDisplayName && p.primaryTypeDisplayName.text) || "").slice(0, 80),
+        latitude: p.location.latitude,
+        longitude: p.location.longitude,
+        mapsURL: /^https:\/\/maps\.google\.com\//.test(p.googleMapsUri || "") ? p.googleMapsUri : "",
+      }));
       return { places };
     }),
 
@@ -105,6 +210,103 @@ module.exports = ({ db }) => {
       const meters = d.routes && d.routes[0] && d.routes[0].distanceMeters;
       if (!Number.isFinite(meters)) throw new HttpsError("not-found", "No driving route found.");
       return { miles: meters / METERS_PER_MILE };
+    }),
+
+    /**
+     * The map's pictures, through artistsphere.app/api/maptiles (a Hosting rewrite):
+     *   GET /api/maptiles/{z}/{x}/{y}  → a 512-pixel PNG roadmap tile
+     *   GET /api/maptiles/viewport?zoom=&north=&south=&east=&west=  → { copyright }, the data credit
+     *     Google requires under the map for that area.
+     * The apps send `Authorization: Bearer <Firebase ID token>` and `X-Firebase-AppCheck`. Responses
+     * keep Google's Cache-Control and ETag (its terms say to honor them) but are always `private`,
+     * so only that person's browser or phone keeps a copy.
+     */
+    mapTiles: onRequest({ secrets: [GOOGLE_MAPS_KEY], timeoutSeconds: 15, concurrency: 80 }, async (req, res) => {
+      const origin = req.get("Origin");
+      if (origin && WEB_ORIGINS.includes(origin)) {
+        res.set("Access-Control-Allow-Origin", origin);
+        res.set("Vary", "Origin");
+        res.set("Access-Control-Expose-Headers", "ETag");
+      }
+      if (req.method === "OPTIONS") {
+        res.set("Access-Control-Allow-Methods", "GET");
+        res.set("Access-Control-Allow-Headers", "Authorization, X-Firebase-AppCheck, If-None-Match");
+        res.set("Access-Control-Max-Age", "3600");
+        res.status(204).end();
+        return;
+      }
+      if (req.method !== "GET") { res.status(405).end(); return; }
+
+      // Who's asking: a signed-in Artist Sphere user, from the real app or site.
+      let uid;
+      try {
+        const idToken = (req.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+        const appCheckToken = req.get("X-Firebase-AppCheck") || "";
+        if (!idToken || !appCheckToken) throw new Error("missing token");
+        const [user] = await Promise.all([getAuth().verifyIdToken(idToken), getAppCheck().verifyToken(appCheckToken)]);
+        uid = user.uid;
+      } catch {
+        res.status(401).json({ error: "Sign in first." });
+        return;
+      }
+      if (overLimit(`u_${uid}`, TILES_PER_USER_HOUR) || overLimit(`ip_${req.ip}`, TILES_PER_IP_HOUR)) {
+        res.status(429).json({ error: "Too many map requests. Wait a few minutes." });
+        return;
+      }
+
+      // The path after /api/maptiles (Hosting keeps the full path; a direct call to the function doesn't).
+      const path = req.path.replace(/^\/api\/maptiles/, "").replace(/^\/+|\/+$/g, "");
+      const key = encodeURIComponent(GOOGLE_MAPS_KEY.value());
+
+      try {
+        if (path === "viewport") {
+          const zoom = int(req.query.zoom, 0, 22);
+          const north = num(req.query.north, -90, 90);
+          const south = num(req.query.south, -90, 90);
+          const east = num(req.query.east, -180, 180);
+          const west = num(req.query.west, -180, 180);
+          if ([zoom, north, south, east, west].includes(null)) { res.status(400).json({ error: "Bad viewport." }); return; }
+          const ask = async (fresh) => fetch(
+            `https://tile.googleapis.com/tile/v1/viewport?session=${encodeURIComponent(await tilesSessionToken(fresh))}&key=${key}` +
+            `&zoom=${zoom}&north=${north}&south=${south}&east=${east}&west=${west}`,
+            { signal: AbortSignal.timeout(8000) },
+          );
+          let g = await ask(false);
+          if (g.status === 400 || g.status === 401 || g.status === 403) g = await ask(true);
+          if (!g.ok) throw new Error(`viewport ${g.status}`);
+          const d = await g.json();
+          res.set("Cache-Control", "private, max-age=300");
+          res.json({ copyright: String(d.copyright || "").slice(0, 500) });
+          return;
+        }
+
+        const m = /^(\d{1,2})\/(\d{1,7})\/(\d{1,7})$/.exec(path);
+        const z = m && int(m[1], 0, 22);
+        const x = m && int(m[2], 0, 2 ** 22 - 1);
+        const y = m && int(m[3], 0, 2 ** 22 - 1);
+        if (z === null || x === null || y === null || x >= 2 ** z || y >= 2 ** z) { res.status(400).json({ error: "Bad tile." }); return; }
+
+        const etag = req.get("If-None-Match");
+        const ask = async (fresh) => fetch(
+          `https://tile.googleapis.com/v1/2dtiles/${z}/${x}/${y}?session=${encodeURIComponent(await tilesSessionToken(fresh))}&key=${key}`,
+          { headers: etag ? { "If-None-Match": etag } : {}, signal: AbortSignal.timeout(8000) },
+        );
+        let g = await ask(false);
+        // An expired or revoked session: make a new one and try once more.
+        if (g.status === 400 || g.status === 401 || g.status === 403) g = await ask(true);
+        if (g.status === 404) { res.status(404).end(); return; } // No map there at this zoom (open ocean).
+
+        const cc = g.headers.get("Cache-Control");
+        res.set("Cache-Control", cc ? (/\bprivate\b/.test(cc) ? cc : `private, ${cc.replace(/\bpublic,?\s*/g, "")}`) : "private, max-age=3600");
+        if (g.headers.get("ETag")) res.set("ETag", g.headers.get("ETag"));
+        if (g.status === 304) { res.status(304).end(); return; }
+        if (!g.ok) throw new Error(`tile ${g.status}`);
+        res.set("Content-Type", g.headers.get("Content-Type") || "image/png");
+        res.send(Buffer.from(await g.arrayBuffer()));
+      } catch (e) {
+        logger.error("map tiles failed", { path, error: String(e && e.message) });
+        res.status(502).json({ error: "The map isn't loading right now." });
+      }
     }),
   };
 };
