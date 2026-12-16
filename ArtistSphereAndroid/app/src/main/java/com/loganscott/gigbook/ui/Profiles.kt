@@ -86,7 +86,7 @@ fun ArtistProfileEditor(uid: String, start: ArtistProfile, onSaved: (ArtistProfi
         PhotoRow(p.photoURL, p.name, uid) { p = p.copy(photoURL = it) }
         Field(p.name, { p = p.copy(name = it) }, "Artist or band name", max = 80)
         Picker("I'm a", ArtistKind.entries, p.kind, { it.label }) { p = p.copy(kind = it) }
-        Field(p.city, { p = p.copy(city = it) }, "City you're based in", max = 80)
+        CityRow("City you're based in", p.city) { p = p.copy(city = it) }
         GenrePicker(p.genres) { p = p.copy(genres = it) }
         SectionTitle("About")
         Field(p.bio, { p = p.copy(bio = it) }, "Bio", singleLine = false, minLines = 4, max = 2000)

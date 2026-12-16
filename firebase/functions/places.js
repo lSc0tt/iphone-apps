@@ -1,4 +1,4 @@
-// Google Maps for the Android and web apps: venue/address search, music venues near a spot, driving
+// Google Maps for the Android and web apps: venue/address search, city search, music venues near a spot, driving
 // distance, and the map itself (Map Tiles). The iPhone app uses Apple Maps (MapKit), which is free
 // and runs on the phone; Android and the web have no Apple Maps, so they ask Google through these
 // functions instead. The Google key never leaves this server: it's in Secret Manager
@@ -157,6 +157,30 @@ module.exports = ({ db }) => {
         longitude: p.location.longitude,
       }));
       return { places };
+    }),
+
+    /**
+     * Towns and cities matching what's typed, for an artist's or fan's location:
+     * { cities: [{ name: "Nashville", region: "TN, USA" }] }. Google's "(cities)" filter means no
+     * street addresses come back, and no coordinates are returned: artists and fans only share a city.
+     */
+    citySearch: onCall(callable, async (req) => {
+      const uid = requireUser(req);
+      const query = String((req.data && req.data.query) || "").trim().slice(0, 100);
+      if (query.length < 2) return { cities: [] };
+      await limitBoth(req, uid, "cities", 300, 600);
+
+      const d = await google(
+        "https://places.googleapis.com/v1/places:autocomplete",
+        "suggestions.placePrediction.structuredFormat",
+        { input: query, includedPrimaryTypes: ["(cities)"], languageCode: "en" },
+      );
+      const cities = (d.suggestions || []).flatMap((s) => {
+        const f = s.placePrediction && s.placePrediction.structuredFormat;
+        const name = String((f && f.mainText && f.mainText.text) || "").slice(0, 80);
+        return name ? [{ name, region: String((f.secondaryText && f.secondaryText.text) || "").slice(0, 120) }] : [];
+      });
+      return { cities };
     }),
 
     /**

@@ -2,11 +2,6 @@ package com.loganscott.gigbook.ui
 
 import android.app.Activity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Settings
@@ -126,18 +121,17 @@ private fun FanCardEditor() {
     Notice(busy.error) { busy.error = null }
 }
 
-/** A fan's city, saved when they press Done or leave the field. On their Profile tab and at the top of Discover. */
+/**
+ * A fan's city, picked from a city search and saved straight away. On their Profile tab and at the
+ * top of Discover. Only the city's name is kept, never an address.
+ */
 @Composable
 fun CityField() {
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf(Session.city) }
     var error by remember { mutableStateOf<String?>(null) }
-    fun save() = scope.launch { try { Session.setCity(text) } catch (e: Exception) { error = e.friendly } }
-    OutlinedTextField(text, { text = it.take(80) },
-        Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && text.trim() != Session.city) save() },
-        placeholder = { Text("City, e.g. Nashville") }, singleLine = true,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { save() }))
+    Card {
+        CityRow("City", Session.city) { v -> scope.launch { try { Session.setCity(v) } catch (e: Exception) { error = e.friendly } } }
+    }
     Notice(error) { error = null }
 }
 

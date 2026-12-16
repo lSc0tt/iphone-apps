@@ -183,21 +183,14 @@ struct FanCardSection: View {
     }
 }
 
-/// A fan's city, saved when they finish typing. Used on their Profile tab and at the top of Discover.
+/// A fan's city, picked from a city search and saved straight away. Used on their Profile tab and at
+/// the top of Discover. Only the city's name is kept, never an address.
 struct CityField: View {
     @EnvironmentObject private var session: Session
-    @State private var text = ""
     @State private var error: String?
-    @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("City, e.g. Nashville", text: $text)
-            .textContentType(.addressCity)
-            .submitLabel(.done)
-            .focused($focused)
-            .onAppear { text = session.city }
-            .onSubmit { save() }
-            .onChange(of: focused) { _, on in if !on { save() } }
+        CityRow(label: "City", city: session.city) { save($0) }
             .alert("Couldn't save your city", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -205,8 +198,7 @@ struct CityField: View {
             }
     }
 
-    private func save() {
-        let value = text
+    private func save(_ value: String) {
         Task {
             do { try await session.setCity(value) } catch { self.error = error.localizedDescription }
         }

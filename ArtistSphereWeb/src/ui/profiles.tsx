@@ -30,7 +30,7 @@ import {
   LabeledRow, LinkRow, Loading, Menu, MinutesStepper, NumberField, Picker, Screen, SectionTitle, Spinner, Stars, Toggle,
   notice, pickFiles, promptDialog, showError, useBusy, useNav,
 } from "./kit";
-import { PersonRow, PlaceCard, PlacePicker, PortfolioEditor, PortfolioStrip, PostTile } from "./media";
+import { CityRow, PersonRow, PlaceCard, PlacePicker, PortfolioEditor, PortfolioStrip, PostTile } from "./media";
 import { ComposeScreen, PostDetail } from "./feed";
 import { BookingRequestForm, ChatOpener } from "./bookings";
 import { ProfileEventsTab } from "./tickets";
@@ -108,7 +108,7 @@ export function ArtistProfileEditor({ uid, start, onSaved }: { uid: string; star
       <PhotoRow url={p.photoURL} name={p.name} uid={uid} onChange={(u) => set({ photoURL: u })} />
       <Field value={p.name} onInput={(v) => set({ name: v })} label="Artist or band name" max={80} />
       <Picker label="I'm a" options={ARTIST_KINDS.map((k) => k[0])} selected={p.kind} text={artistKindLabel} onSelect={(k) => set({ kind: k })} />
-      <Field value={p.city} onInput={(v) => set({ city: v })} label="City you're based in" max={80} />
+      <CityRow label="City you're based in" city={p.city} picked={(c) => set({ city: c })} />
       <GenrePicker genres={p.genres} onChange={(g) => set({ genres: g })} />
       <SectionTitle>About</SectionTitle>
       <Field value={p.bio} onInput={(v) => set({ bio: v })} label="Bio" multiline rows={4} max={2000} />

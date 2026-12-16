@@ -41,6 +41,26 @@ async function tileHeaders(): Promise<Record<string, string>> {
   return { Authorization: `Bearer ${id}`, "X-Firebase-AppCheck": check.token };
 }
 
+/** A town or city from Google Maps: "Nashville" in "TN, USA". */
+export interface City {
+  name: string;
+  region: string;
+}
+
+/**
+ * Town and city search for an artist's or fan's location, through the citySearch Cloud Function.
+ * Only cities come back, never street addresses or coordinates, so artists and fans never share
+ * where they live.
+ */
+export async function searchCities(q: string): Promise<City[]> {
+  const query = q.trim();
+  if (query.length < 2) return [];
+  const d = await call<{ cities?: unknown[] }>("citySearch", { query: query.slice(0, 100) },
+    "City search isn't reachable right now. Check your connection.");
+  return (d.cities ?? []).flatMap((c: any) =>
+    typeof c?.name === "string" && c.name.trim() ? [{ name: c.name.slice(0, 80), region: String(c.region ?? "") }] : []);
+}
+
 export const Places = {
   /** Places matching a name or address. With `near`, ones around there come first. */
   async search(q: string, near?: [number, number] | null): Promise<Place[]> {

@@ -19,6 +19,7 @@ import {
   Button, Card, Empty, Field, Footnote, LabeledRow, Loading, NavHost, Navigator, Screen, SectionTitle, confirmDialog, notice,
   openURL, promptDialog, showError, useBusy, useNav,
 } from "./kit";
+import { CityRow } from "./media";
 import { ArtistProfileEditor, ArtistProfileView, PhotoRow, VenueProfileEditor, VenueProfileView } from "./profiles";
 
 // MARK: Installing (Chrome and Edge offer it; Safari has File → Add to Dock)
@@ -160,16 +161,16 @@ function FanCardEditor() {
   );
 }
 
-/** A fan's city, saved on Enter or when the field loses focus. On their Profile tab and at the top of Discover. */
+/**
+ * A fan's city, picked from a city search and saved straight away. On their Profile tab and at the
+ * top of Discover. Only the city's name is kept, never an address.
+ */
 export function CityField() {
   const saved = useStore(cityStore);
-  const [text, setText] = useState(saved);
-  useEffect(() => setText(saved), [saved]);
-  const save = () => { if (text.trim() !== saved) void Session.setCity(text).catch(showError); };
   return (
-    <form onSubmit={(e) => { e.preventDefault(); save(); }} onFocusOut={save}>
-      <Field value={text} onInput={setText} label="City, e.g. Nashville" max={80} autoComplete="address-level2" />
-    </form>
+    <Card>
+      <CityRow label="City" city={saved} picked={(c) => void Session.setCity(c).catch(showError)} />
+    </Card>
   );
 }
 

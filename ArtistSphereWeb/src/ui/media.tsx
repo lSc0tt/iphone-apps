@@ -3,18 +3,18 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import QRCodeLib from "qrcode";
 import {
-  CalendarCheck, ChevronLeft, ChevronRight, CircleCheck, CirclePlus, Images, ImagePlus, Map as MapIcon, MapPin, Megaphone,
+  Building2, CalendarCheck, ChevronLeft, ChevronRight, CircleCheck, CirclePlus, Images, ImagePlus, Map as MapIcon, MapPin, Megaphone,
   Play, Search, SquareUser, Trash2, ChevronUp, X,
 } from "lucide-preact";
 import { type ArtistProfile, type PortfolioItem, type Role, type VenueProfile, Portfolio, previewURL } from "../logic/market";
 import { type Post, type PostPlace, type PostTag, POST_MAX_TAGS, Tagging, isDated, mapsURL, mediaItems, placeLabel, postKindLabel } from "../logic/social";
 import { friendly } from "../data/backend";
 import { Market } from "../data/market";
-import { type Place, Places } from "../data/places";
+import { type City, type Place, Places, searchCities } from "../data/places";
 import { Session } from "../data/session";
 import { Uploads, isVideoFile } from "../data/uploads";
 import {
-  Avatar, Empty, Footnote, Loading, Progress, Screen, SectionTitle, Spinner, fmt, notice, pickFiles, useNav,
+  Avatar, Empty, Footnote, LabeledRow, Loading, Progress, Screen, SectionTitle, Spinner, fmt, notice, pickFiles, useNav,
 } from "./kit";
 import { ProfileScreen } from "./profiles";
 
@@ -269,7 +269,59 @@ export function PlacePicker({ prompt, picked }: { prompt: string; picked: (p: Pl
   );
 }
 
-export const placeFrom = (p: Place): PostPlace => ({ name: p.name, address: p.address, city: p.city, latitude: p.latitude, longitude: p.longitude });
+/** Search for a town or city; calls `picked` with just its name. Addresses are never asked for. */
+export function CityPicker({ picked }: { picked: (city: string) => void }) {
+  const nav = useNav();
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<City[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Waits until typing pauses, so each search is one request (they cost money past Google's free allowance).
+  useEffect(() => {
+    if (q.trim().length < 2) { setResults([]); return; }
+    let live = true;
+    const t = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const r = await searchCities(q);
+        if (live) { setResults(r); setError(null); }
+      } catch (e) {
+        if (live) setError(friendly(e));
+      }
+      if (live) setSearching(false);
+    }, 450);
+    return () => { live = false; clearTimeout(t); };
+  }, [q]);
+  return (
+    <Screen title="Your city" left={<button class="text-btn" onClick={() => nav.pop()}>Cancel</button>}>
+      <div class="pad">
+        <label class="search">
+          <Search size={18} />
+          <input autoFocus value={q} maxLength={100} placeholder="City, e.g. Nashville" onInput={(e) => setQ(e.currentTarget.value)} />
+          {searching && <Spinner small />}
+        </label>
+        {error && <Footnote tone="error">{error}</Footnote>}
+      </div>
+      {!q && <Empty title="Find your city" icon={<Building2 size={40} />} detail="Just the town or city: your address is never asked for or shared." />}
+      <div class="list">
+        {results.map((c) => (
+          <button class="list-row" onClick={() => { picked(c.name); nav.pop(); }}>
+            <MapPin size={18} class="muted" />
+            <span class="grow"><span>{c.name}</span>{c.region && <small class="muted block">{c.region}</small>}</span>
+          </button>
+        ))}
+      </div>
+    </Screen>
+  );
+}
+
+/** A row showing a city; clicking it opens the city search. */
+export function CityRow({ label, city, picked }: { label: string; city: string; picked: (city: string) => void }) {
+  const nav = useNav();
+  return <LabeledRow label={label} value={city || "Choose"} onClick={() => nav.push(() => <CityPicker picked={picked} />)} />;
+}
+
+export const placeFrom =(p: Place): PostPlace => ({ name: p.name, address: p.address, city: p.city, latitude: p.latitude, longitude: p.longitude });
 
 // MARK: Tagged people
 

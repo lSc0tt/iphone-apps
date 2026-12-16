@@ -196,8 +196,7 @@ struct ArtistProfileEditor: View {
                 Picker("I'm a", selection: $profile.kind) {
                     ForEach(ArtistKind.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                TextField("City you're based in", text: $profile.city)
-                    .textContentType(.addressCity)
+                CityRow(label: "City you're based in", city: profile.city) { profile.city = $0 }
                 GenrePicker(genres: $profile.genres)
             }
             Section("About") {
