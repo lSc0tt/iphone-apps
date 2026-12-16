@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.loganscott.gigbook.data.Cities
 import com.loganscott.gigbook.data.City
+import com.loganscott.gigbook.data.friendly
 import kotlinx.coroutines.delay
 
 /** Search for a town or city; calls `picked` with just its name. Addresses are never asked for. */
