@@ -104,6 +104,14 @@ enum PayMath {
         return nil
     }
 
+    /// The venue fee as one published rule, built from the constants above so it can't drift from them.
+    static var feeRule: String {
+        let pct = { (permille: Int) in permille % 10 == 0 ? "\(permille / 10)%" : "\(permille / 10).\(permille % 10)%" }
+        return "Artists keep 100%. The venue pays a service fee on top: Artist Sphere's \(pct(platformPermille)) "
+            + "(at most \(format(platformCapCents)) a gig) plus payment processing, which is \(pct(bankPermille)) "
+            + "(at most \(format(bankCapCents))) from a bank account or \(pct(cardPermille)) + \(cardFixedCents)¢ by card."
+    }
+
     /// Payments are in US dollars whatever the phone's region.
     static func format(_ cents: Int) -> String { dollars(cents).formatted(.currency(code: "USD")) }
 }

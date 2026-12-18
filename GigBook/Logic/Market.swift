@@ -460,6 +460,77 @@ struct GigImport: Equatable {
     }
 }
 
+/// The gig agreement: everything both sides agreed to, written out so it can be read, saved and
+/// shared. It states only what the app actually holds and enforces; it invents no extra terms.
+enum GigAgreement {
+    /// What the venue provides, from its profile.
+    struct Room: Equatable {
+        var stage = ""
+        var soundSystem = ""
+        var backline = ""
+        var capacity = 0
+
+        init(stage: String = "", soundSystem: String = "", backline: String = "", capacity: Int = 0) {
+            self.stage = stage
+            self.soundSystem = soundSystem
+            self.backline = backline
+            self.capacity = capacity
+        }
+
+        init(_ v: VenueProfile) {
+            self.init(stage: v.stage, soundSystem: v.soundSystem, backline: v.backline, capacity: v.capacity)
+        }
+
+        /// Label and value pairs, empty ones left out.
+        var lines: [(String, String)] {
+            var out = [("Stage", stage), ("Sound", soundSystem), ("Backline", backline)]
+                .map { ($0.0, $0.1.trimmed) }
+                .filter { !$0.1.isEmpty }
+            if capacity > 0 { out.append(("Capacity", "\(capacity)")) }
+            return out
+        }
+    }
+
+    /// Plain text for sharing or printing. `money` formats the pay (the app's currency formatter).
+    static func text(_ b: Booking, room: Room?, money: (Double) -> String,
+                     calendar: Calendar = .current, locale: Locale = .current) -> String {
+        func formatter(_ template: String) -> DateFormatter {
+            let f = DateFormatter()
+            f.calendar = calendar
+            f.timeZone = calendar.timeZone
+            f.locale = locale
+            f.setLocalizedDateFormatFromTemplate(template)
+            return f
+        }
+        let day = formatter("EEEEMMMMdyyyy")
+        let time = formatter("jmm")
+        let t = { (d: Date) in time.string(from: d) }
+
+        var lines = ["GIG AGREEMENT", "\(b.artistName) at \(b.venueName)", ""]
+        lines.append("Date: \(day.string(from: b.date))")
+        if !b.venueAddress.trimmed.isEmpty { lines.append("Where: \(b.venueAddress.trimmed)") }
+        if let l = b.loadIn { lines.append("Load-in: \(t(l))") }
+        if b.setMinutes > 0 {
+            let end = b.date.addingTimeInterval(TimeInterval(b.setMinutes * 60))
+            lines.append("Set: \(t(b.date))-\(t(end)) (\(GigPlan.setLength(b.setMinutes)))")
+        } else {
+            lines.append("Set starts: \(t(b.date))")
+        }
+        if !b.serviceName.trimmed.isEmpty { lines.append("Service: \(b.serviceName.trimmed)") }
+        lines.append("Pay: \(money(b.offer)), paid by \(b.venueName) through Artist Sphere. \(b.artistName) keeps the full amount; the venue covers the service fee.")
+        if let room, !room.lines.isEmpty {
+            lines += ["", "The venue provides"]
+            lines += room.lines.map { "\($0.0): \($0.1)" }
+        }
+        let contact = [b.venueContactName, b.venuePhone, b.venueEmail].map(\.trimmed).filter { !$0.isEmpty }
+        if !contact.isEmpty { lines += ["", "Venue contact: " + contact.joined(separator: " · ")] }
+        lines += ["", "Changes: only by a counter offer in Artist Sphere that the other side agrees to.",
+                  "Cancelling: either side can cancel in Artist Sphere before the show, and says why in a message.",
+                  "", "Status: \(b.status.label), last updated \(day.string(from: b.updatedAt))."]
+        return lines.joined(separator: "\n").replacingOccurrences(of: "\u{202F}", with: " ")
+    }
+}
+
 enum Links {
     /// A web link from what someone typed: a full URL, a bare domain, or (for social sites) a handle.
     static func url(_ s: String, handleBase: String? = nil) -> URL? {

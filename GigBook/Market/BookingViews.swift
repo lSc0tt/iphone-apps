@@ -196,6 +196,11 @@ struct BookingRequestForm: View {
                 }
             } header: {
                 Text("Book \(artist.name)")
+            } footer: {
+                let cents = PayMath.cents(offer)
+                if cents >= PayMath.minCents && cents <= PayMath.maxCents {
+                    Text("\(artist.name) keeps all \(PayMath.format(cents)). You'd pay \(PayMath.format(PayMath.bankQuote(cents).total)) from a bank account or \(PayMath.format(PayMath.quote(cents).total)) by card, once the gig is booked.")
+                }
             }
             Section {
                 TextEditor(text: $message).frame(minHeight: 100)
@@ -379,6 +384,10 @@ struct BookingDetail: View {
                 }
             }
 
+            if booking.status == .accepted || booking.status.isOpen {
+                agreementSection
+            }
+
             if booking.status == .accepted {
                 let paid = pay.forBooking(booking.id)
                 Section {
@@ -458,8 +467,9 @@ struct BookingDetail: View {
             listener = nil
         }
         .task {
+            // Both sides need the venue, for the agreement's stage and sound.
             if session.role == .venue { artist = try? await Market.artist(booking.artistId) }
-            else { venue = try? await Market.venue(booking.venueId) }
+            venue = try? await Market.venue(booking.venueId)
             if ReviewRules.canReview(booking, me: me) {
                 myReview = await Social.review(booking: booking.id, by: me)
                 reviewChecked = true
@@ -506,6 +516,33 @@ struct BookingDetail: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(error ?? "")
+        }
+    }
+
+    /// What the venue provides, and the whole agreement to save or share. Before the booking is
+    /// accepted it's a draft: accepting is both sides agreeing to it.
+    @ViewBuilder private var agreementSection: some View {
+        let room = venue.map(GigAgreement.Room.init)
+        Section {
+            if let room, !room.lines.isEmpty {
+                ForEach(room.lines, id: \.0) { line in
+                    LabeledContent(line.0) { Text(line.1).multilineTextAlignment(.trailing) }
+                }
+            } else if venue != nil {
+                Text("\(booking.venueName) hasn't listed its stage or sound yet. Ask in a message.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            ShareLink(item: GigAgreement.text(booking, room: room, money: money),
+                      subject: Text("Gig agreement: \(booking.artistName) at \(booking.venueName)")) {
+                Label(booking.status == .accepted ? "Share agreement" : "Share draft agreement",
+                      systemImage: "doc.text")
+            }
+        } header: {
+            Text(booking.status == .accepted ? "Gig agreement" : "Draft agreement")
+        } footer: {
+            Text(booking.status == .accepted
+                 ? "Pay, times, what the venue provides and how changes and cancelling work, all in one place. Save it to Files or send it to your band."
+                 : "When this is accepted, these terms are what both sides agreed to. Anything else you need, ask for it in a message or a counter offer.")
         }
     }
 

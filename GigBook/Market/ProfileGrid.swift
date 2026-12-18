@@ -115,6 +115,13 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                 }
                 .buttonStyle(.plain)
             }
+            let record = TrackRecord(stats.reviews, subjectRole: identity.role).label(subjectRole: identity.role)
+            if !record.isEmpty {
+                Label(record, systemImage: "checkmark.seal.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Track record: \(record)")
+            }
             if !headline.isEmpty { Text(headline).font(.subheadline.bold()) }
             if !bio.isEmpty {
                 Text(bio)
@@ -214,7 +221,11 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                 let r = stats.rating
                 Text("\(r.short) ★ from \(r.count) \(r.count == 1 ? "review" : "reviews")")
                     .font(.headline)
-                    .padding()
+                    .padding([.horizontal, .top])
+                Text("Every review comes from a gig booked and played through Artist Sphere.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding([.horizontal, .bottom])
                 ForEach(stats.reviews) { review in
                     ReviewRow(review: review)
                         .padding(.horizontal)

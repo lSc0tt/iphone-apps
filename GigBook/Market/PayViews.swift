@@ -61,7 +61,7 @@ struct PayView: View {
                             Label("Pay an artist", systemImage: "paperplane.fill").font(.headline)
                         }
                     } footer: {
-                        Text("Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card or Apple Pay. They get the full amount; a service fee is added on top.")
+                        Text("Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card or Apple Pay. " + PayMath.feeRule)
                     }
                 }
                 Section {
@@ -381,7 +381,7 @@ struct PayForm: View {
                 } footer: {
                     Text(method == .bank
                          ? "You'll log in to your bank in Stripe's secure window. Artist Sphere never sees your bank details. The money leaves your account now and reaches \(person.name) in about 4 business days."
-                         : "The service fee covers card processing and Artist Sphere.")
+                         : PayMath.feeRule)
                 }
             }
             if payable == false {

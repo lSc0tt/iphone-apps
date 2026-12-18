@@ -19,17 +19,19 @@ Copy these into App Store Connect → Artist Sphere. Character limits are Apple'
 
 ## Promotional text (170)
 
-The network for DJs, bands and the venues that book them. Post your work, get booked, get paid by card, and track every gig, payment and mile.
+Artists keep 100% of every gig. DJs, bands and the venues that book them: get booked, sign the gig agreement, get paid in the app, and track every gig and mile.
 
 ## Description
 
-Artist Sphere connects artists and venues.
+Artist Sphere connects artists and venues, and artists keep 100% of what they're paid. The venue covers a small, published service fee; artists never pay a commission or a subscription.
 
 FOR ARTISTS
 • A profile that shows your work: photos, videos, genres, services and prices, links and reviews.
 • Find venues near you and pitch them with "Ask to play here".
 • Answer gig openings that venues post.
-• Get paid through Stripe: from a bank account (lowest fee) or by card or Apple Pay. You get the full amount; the payer covers a small service fee.
+• Keep 100% of your pay. Venues pay you through Stripe, from a bank account or by card or Apple Pay, and cover the service fee themselves.
+• A gig agreement for every booking: pay, load-in and set times, the venue's stage and sound, and how changes and cancelling work. Share it with your band.
+• A show-day screen with the countdown to load-in, directions, a one-tap call to the venue and whether you've been paid.
 • A built-in gig tracker: venue, load-in and set times, booker contact, pay, paid or owed, expenses, setlists and driving miles. Your tracker stays on your iPhone.
 • Reminders before load-in and the day after an unpaid gig.
 • Yearly totals with the IRS mileage deduction.
@@ -39,7 +41,8 @@ FOR VENUES
 • Search artists by genre, city and price.
 • Post gig openings and see who's interested.
 • Send booking requests, counter offers and messages.
-• Pay artists right in the app.
+• See each artist's track record: gigs played through Artist Sphere and how many venues booked them again.
+• Pay artists right in the app, with the exact cost shown before you send a request.
 
 FOR EVERYONE
 • A feed of posts from the artists and venues you follow.

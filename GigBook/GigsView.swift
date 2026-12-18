@@ -35,6 +35,11 @@ struct GigsView: View {
         let past = gigs.filter { $0.date < today }
         let owed = past.filter { !$0.paid && $0.status.counts }.reduce(0.0) { $0 + $1.pay }
         let waiting = bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked)
+                // Tonight's show, big and glanceable, above everything else.
+                if let g = gigs.last(where: { GigPlan.isShowDay(start: $0.date, loadIn: $0.loadIn, setMinutes: $0.setMinutes,
+                                                                 status: $0.status, now: Date()) }) {
+                    ShowDayCard(gig: g)
+                }
                 // Booking requests live here for artists.
                 Section {
                     NavigationLink(value: AppRoute.bookings) {
@@ -180,6 +185,66 @@ struct GigsView: View {
         var day = cal.startOfDay(for: now)
         while cal.component(.weekday, from: day) != 6 { day = cal.date(byAdding: .day, value: 1, to: day)! }
         return cal.date(bySettingHour: 20, minute: 0, second: 0, of: day) ?? now
+    }
+}
+
+/// Show day at a glance: where, when, who to call and whether it's paid, readable mid-load-in.
+/// Shows from 6 hours before load-in until an hour after the set (GigPlan.isShowDay).
+struct ShowDayCard: View {
+    @Bindable var gig: Gig
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                TimelineView(.everyMinute) { tl in
+                    Text(GigPlan.countdown(start: gig.date, loadIn: gig.loadIn, setMinutes: gig.setMinutes, now: tl.date))
+                        .font(.title.bold())
+                        .foregroundStyle(Color.brand)
+                }
+                Text(gig.title).font(.title3.bold())
+                HStack(spacing: 20) {
+                    if let l = gig.loadIn { stat("Load-in", l.formatted(date: .omitted, time: .shortened)) }
+                    stat("Set", gig.date.formatted(date: .omitted, time: .shortened))
+                    if gig.setMinutes > 0 { stat("Length", GigPlan.setLength(gig.setMinutes)) }
+                    if gig.pay > 0 {
+                        stat(gig.paid ? "Paid" : "Pay", money(gig.pay), color: gig.paid ? .green : .primary)
+                    }
+                }
+                HStack(spacing: 10) {
+                    if let url = GigPlan.directionsURL(address: gig.venueAddress, latitude: gig.latitude, longitude: gig.longitude) {
+                        Link(destination: url) { Label("Directions", systemImage: "car.fill") }
+                    }
+                    if let tel = GigPlan.phoneURL(gig.contactPhone) {
+                        Link(destination: tel) { Label("Call", systemImage: "phone.fill") }
+                    }
+                    if let sms = GigPlan.phoneURL(gig.contactPhone, scheme: "sms") {
+                        Link(destination: sms) { Label("Text", systemImage: "message.fill") }
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                if !gig.contactName.trimmed.isEmpty {
+                    Text("Ask for \(gig.contactName.trimmed)").font(.subheadline).foregroundStyle(.secondary)
+                }
+                if gig.pay > 0 && !gig.paid && gig.date < Date() {
+                    Button("Mark as paid", systemImage: "checkmark.circle") {
+                        gig.paid = true
+                        Reminders.update(gig)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(.vertical, 6)
+        } header: {
+            Text("Show day")
+        }
+    }
+
+    private func stat(_ label: String, _ value: String, color: Color = .primary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.headline).monospacedDigit().foregroundStyle(color)
+        }
     }
 }
 

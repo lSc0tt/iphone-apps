@@ -56,6 +56,40 @@ enum GigPlan {
         return plan
     }
 
+    /// Show day: from 6 hours before load-in (or the set) until the set should be over, plus an hour
+    /// to pack up. A set with no length is given 3 hours.
+    static func isShowDay(start: Date, loadIn: Date?, setMinutes: Int, status: GigStatus, now: Date) -> Bool {
+        guard status == .confirmed else { return false }
+        let from = min(loadIn ?? start, start).addingTimeInterval(-6 * 3600)
+        let until = start.addingTimeInterval(TimeInterval((setMinutes > 0 ? setMinutes : 180) * 60 + 3600))
+        return now >= from && now <= until
+    }
+
+    /// "Load-in in 1 h 20 min", "Set in 45 min", "On stage now", "Set's over".
+    static func countdown(start: Date, loadIn: Date?, setMinutes: Int, now: Date) -> String {
+        func until(_ d: Date) -> String {
+            let m = max(1, Int((d.timeIntervalSince(now) / 60).rounded(.up)))
+            return setLength(m)
+        }
+        if let l = loadIn, l > now { return "Load-in in \(until(l))" }
+        if start > now { return "Set in \(until(start))" }
+        let end = start.addingTimeInterval(TimeInterval((setMinutes > 0 ? setMinutes : 180) * 60))
+        return now < end ? "On stage now" : "Set's over"
+    }
+
+    /// An Apple Maps driving-directions link to the venue.
+    static func directionsURL(address: String, latitude: Double?, longitude: Double?) -> URL? {
+        var c = URLComponents(string: "https://maps.apple.com/")!
+        if let latitude, let longitude {
+            c.queryItems = [URLQueryItem(name: "daddr", value: "\(latitude),\(longitude)"), URLQueryItem(name: "dirflg", value: "d")]
+        } else {
+            let a = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !a.isEmpty else { return nil }
+            c.queryItems = [URLQueryItem(name: "daddr", value: a), URLQueryItem(name: "dirflg", value: "d")]
+        }
+        return c.url
+    }
+
     /// "45 min", "2 h", "1 h 30 min".
     static func setLength(_ minutes: Int) -> String {
         let h = minutes / 60, m = minutes % 60

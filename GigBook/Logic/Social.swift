@@ -280,6 +280,40 @@ struct RatingSummary: Equatable {
     var short: String { count == 0 ? "–" : String(format: "%.1f", average) }
 }
 
+/// Proof that an artist draws, or that a venue books: gigs actually played through Artist Sphere and
+/// how many of the other side came back for more. Built from public reviews, since each one is tied
+/// to a real booking and bookings themselves are private to the two sides.
+struct TrackRecord: Equatable {
+    /// Booked gigs the other side reviewed.
+    var gigs = 0
+    /// Different venues (or artists, on a venue's page) behind those gigs.
+    var partners = 0
+    /// Partners who booked more than once.
+    var repeatPartners = 0
+
+    /// `subjectRole`: the role of the profile being shown. Only reviews from the other side count.
+    init(_ reviews: [Review], subjectRole: Role) {
+        var byPartner: [String: Set<String>] = [:]
+        for r in reviews where r.reviewerRole != subjectRole && r.reviewerRole != .fan && !r.bookingId.isEmpty {
+            byPartner[r.reviewer, default: []].insert(r.bookingId)
+        }
+        gigs = byPartner.values.reduce(0) { $0 + $1.count }
+        partners = byPartner.count
+        repeatPartners = byPartner.values.filter { $0.count > 1 }.count
+    }
+
+    /// "12 gigs · 3 venues rebooked", or "" when there's nothing to show yet.
+    func label(subjectRole: Role) -> String {
+        guard gigs > 0 else { return "" }
+        var parts = [gigs == 1 ? "1 gig on Artist Sphere" : "\(gigs) gigs on Artist Sphere"]
+        if repeatPartners > 0 {
+            let who = subjectRole == .venue ? "artist" : "venue"
+            parts.append(repeatPartners == 1 ? "1 \(who) rebooked" : "\(repeatPartners) \(who)s rebooked")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
 enum FeedScope: String, CaseIterable, Hashable {
     case following, everyone, gigs
 
