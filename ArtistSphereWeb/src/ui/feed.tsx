@@ -28,7 +28,7 @@ import {
 } from "./kit";
 import { PlaceCard, PlaceLine, PlacePicker, PostMediaView, TagLine, TagPicker, placeFrom } from "./media";
 import { ProfileScreen, PitchForm } from "./profiles";
-import { BookingRequestForm, ActivityScreen, DiscoverScreen, FindArtistsScreen } from "./bookings";
+import { BookingRequestForm, ActivityScreen, FindArtistsScreen } from "./bookings";
 import { prefs } from "../data/backend";
 
 // MARK: The feed (Home tab)
@@ -83,12 +83,12 @@ export function FeedScreen() {
           </button>
         </div>
       )}
-      // Finding artists and venues (what the Discover tab was). Posting is on your own profile;
-      // messages are their own tab.
-      actions={
-        <button class="icon-btn" aria-label={role === "venue" ? "Find artists" : "Discover artists and venues"} title={role === "venue" ? "Find artists" : "Discover"}
-          onClick={() => nav.push(() => (role === "venue" ? <FindArtistsScreen /> : <DiscoverScreen />))}><Search size={22} /></button>
-      }
+      // Artists and fans have a Discover tab; venues find artists from here. Posting is on your own
+      // profile; messages are their own tab.
+      actions={role === "venue" ? (
+        <button class="icon-btn" aria-label="Find artists" title="Find artists"
+          onClick={() => nav.push(() => <FindArtistsScreen />)}><Search size={22} /></button>
+      ) : undefined}
     >
       {!fan && (
         <div class="pad">

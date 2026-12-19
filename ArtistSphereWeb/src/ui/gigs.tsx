@@ -3,7 +3,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { ChevronRight, Inbox, Mail, Map as MapIcon, MapPin, MessageSquare, Music, Phone, Plus, Share2, Sheet } from "lucide-preact";
+import { Car, ChevronRight, CircleCheck, Inbox, Mail, Map as MapIcon, MapPin, MessageSquare, Music, Phone, Plus, Share2, Sheet } from "lucide-preact";
 import {
   type Gig, GIG_STATUSES, GigMath, GigPlan, MileageRate, gigStatus, gigStatusLabel, gigTitle, hasPlace, newGig,
 } from "../logic/gigs";
@@ -25,8 +25,20 @@ import { BookingsList } from "./bookings";
 
 const yearOf = (g: Gig) => new Date(g.date).getFullYear();
 
-/** The artists' gig tracker, inside the Pay tab behind its Pay | Gigs switch (`header`). */
-export function GigsScreen({ header }: { header?: ComponentChildren } = {}) {
+/** Your venues (left) and Add gig (right), for the top bar of the artists' Gigs & Pay page. */
+export function GigButtons(): { left: ComponentChildren; actions: ComponentChildren } {
+  const nav = useNav();
+  return {
+    left: <button class="icon-btn" aria-label="Your venues" title="Your venues" onClick={() => nav.push(() => <YourVenues />)}><MapIcon size={21} /></button>,
+    actions: <button class="icon-btn" aria-label="Add gig" title="Add gig" onClick={() => nav.push(() => <GigEditor start={newGig()} isNew />)}><Plus size={24} /></button>,
+  };
+}
+
+/**
+ * The artists' gig tracker, as the first part of the Gigs & Pay page (PayTabScreen): tonight's
+ * show, booking requests, this year's money, then every gig.
+ */
+export function GigSections() {
   const nav = useNav();
   const all = useStore(GigStore.gigs);
   const bookings = useStore(BookingsModel.all);
@@ -40,11 +52,14 @@ export function GigsScreen({ header }: { header?: ComponentChildren } = {}) {
   const waiting = bookings.filter((b) => !blocked.has(otherParty(b, Session.me)) && waitingOn(b, Session.me)).length;
   const year = new Date().getFullYear();
   const t = GigMath.totals(gigs.filter((g) => yearOf(g) === year));
+  const now = new Date();
+  const showDay = [...gigs].reverse().find((g) =>
+    GigPlan.isShowDay(new Date(g.date), g.loadIn != null ? new Date(g.loadIn) : null, g.setMinutes, gigStatus(g), now));
   return (
-    <Screen title="Gigs" back={false} header={header}
-      left={<button class="icon-btn" aria-label="Your venues" title="Your venues" onClick={() => nav.push(() => <YourVenues />)}><MapIcon size={21} /></button>}
-      actions={<button class="icon-btn" aria-label="Add gig" title="Add gig" onClick={() => nav.push(() => <GigEditor start={newGig()} isNew />)}><Plus size={24} /></button>}>
-      <div class="pad column">
+    <>
+        <h2 class="page-heading">Gigs</h2>
+        {/* Tonight's show, big and glanceable, above everything else. */}
+        {showDay && <ShowDayCard g={showDay} />}
         {/* Booking requests live here for artists, as on the phones. */}
         <Card>
           <button class="row tappable" onClick={() => nav.push(() => <BookingsList />)}>
@@ -67,8 +82,48 @@ export function GigsScreen({ header }: { header?: ComponentChildren } = {}) {
         {past.map((g) => <GigRow g={g} />)}
         {owed > 0 && <Footnote>{money(owed)} still owed to you.</Footnote>}
         <Footnote>Your gigs are kept in this browser, separately from your phone's. Nothing about them is sent anywhere.</Footnote>
-      </div>
-    </Screen>
+    </>
+  );
+}
+
+/**
+ * Show day at a glance: where, when, who to call and whether it's paid, readable mid-load-in.
+ * Shows from 6 hours before load-in until an hour after the set (GigPlan.isShowDay).
+ */
+function ShowDayCard({ g }: { g: Gig }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const start = new Date(g.date);
+  const loadIn = g.loadIn != null ? new Date(g.loadIn) : null;
+  const directions = GigPlan.directionsURL(g.venueAddress, g.latitude, g.longitude);
+  const tel = GigPlan.phoneURL(g.contactPhone);
+  const sms = GigPlan.phoneURL(g.contactPhone, "sms");
+  return (
+    <>
+      <SectionTitle>Show day</SectionTitle>
+      <Card class="show-day">
+        <div class="countdown">{GigPlan.countdown(start, loadIn, g.setMinutes, now)}</div>
+        <h3>{gigTitle(g)}</h3>
+        <div class="stats">
+          {loadIn && <span><small class="muted">Load-in</small><b>{fmt.time(loadIn)}</b></span>}
+          <span><small class="muted">Set</small><b>{fmt.time(start)}</b></span>
+          {g.setMinutes > 0 && <span><small class="muted">Length</small><b>{GigPlan.setLength(g.setMinutes)}</b></span>}
+          {g.pay > 0 && <span><small class="muted">{g.paid ? "Paid" : "Pay"}</small><b class={g.paid ? "good" : ""}>{money(g.pay)}</b></span>}
+        </div>
+        <div class="wrap">
+          {directions && <a class="btn secondary" href={directions} target="_blank" rel="noopener"><Car size={18} /> Directions</a>}
+          {tel && <a class="btn secondary" href={tel}><Phone size={18} /> Call</a>}
+          {sms && <a class="btn secondary" href={sms}><MessageSquare size={18} /> Text</a>}
+        </div>
+        {g.contactName.trim() && <Footnote>Ask for {g.contactName.trim()}</Footnote>}
+        {g.pay > 0 && !g.paid && start < now && (
+          <Button icon={<CircleCheck size={18} />} onClick={() => GigStore.upsert({ ...g, paid: true })}>Mark as paid</Button>
+        )}
+      </Card>
+    </>
   );
 }
 
@@ -98,7 +153,7 @@ function GigRow({ g }: { g: Gig }) {
   );
 }
 
-function GigEditor({ start, isNew }: { start: Gig; isNew?: boolean }) {
+export function GigEditor({ start, isNew }: { start: Gig; isNew?: boolean }) {
   const nav = useNav();
   const [g, setG] = useState(start);
   const [roundTrip, setRoundTrip] = useState(true);
@@ -237,7 +292,7 @@ function MoneyScreen() {
 }
 
 /** Every venue you've played or will play, each opening in Google Maps. */
-function YourVenues() {
+export function YourVenues() {
   const gigs = useStore(GigStore.gigs);
   const placed = gigs.filter(hasPlace).sort((a, b) => b.date - a.date);
   const now = Date.now();

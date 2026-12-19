@@ -232,6 +232,35 @@ export function ratingSummary(reviews: Review[]) {
   return { count, average, short: count ? average.toFixed(1) : "–" };
 }
 
+/**
+ * Proof that an artist draws, or that a venue books: gigs actually played through Artist Sphere and
+ * how many of the other side came back for more. Built from public reviews, since each one is tied
+ * to a real booking and bookings themselves are private to the two sides.
+ * `subjectRole`: the role of the profile being shown. Only reviews from the other side count.
+ */
+export function trackRecord(reviews: Review[], subjectRole: Role) {
+  const byPartner = new Map<string, Set<string>>();
+  for (const r of reviews) {
+    if (r.reviewerRole === subjectRole || r.reviewerRole === "fan" || !r.bookingId) continue;
+    if (!byPartner.has(r.reviewer)) byPartner.set(r.reviewer, new Set());
+    byPartner.get(r.reviewer)!.add(r.bookingId);
+  }
+  const sets = [...byPartner.values()];
+  const gigs = sets.reduce((n, s) => n + s.size, 0);
+  const repeatPartners = sets.filter((s) => s.size > 1).length;
+  let label = "";
+  if (gigs > 0) {
+    const parts = [gigs === 1 ? "1 gig on Artist Sphere" : `${gigs} gigs on Artist Sphere`];
+    if (repeatPartners > 0) {
+      const who = subjectRole === "venue" ? "artist" : "venue";
+      parts.push(repeatPartners === 1 ? `1 ${who} rebooked` : `${repeatPartners} ${who}s rebooked`);
+    }
+    label = parts.join(" · ");
+  }
+  /** label: "12 gigs on Artist Sphere · 3 venues rebooked", or "" when there's nothing to show yet. */
+  return { gigs, partners: byPartner.size, repeatPartners, label };
+}
+
 export type FeedScope = "following" | "everyone" | "gigs";
 export const FEED_SCOPES: FeedScope[] = ["following", "everyone", "gigs"];
 export function feedScopeLabel(s: FeedScope, role: Role) {
@@ -313,8 +342,11 @@ export type ProfileTab = "about" | "posts" | "events" | "services" | "reviews" |
 export const PROFILE_TABS: [ProfileTab, string][] = [
   ["about", "About"], ["posts", "Posts"], ["events", "Events"], ["services", "Services"], ["reviews", "Reviews"], ["tagged", "Tagged"],
 ];
-/** All of them, minus Services when there are none to list (venues). */
-export const shownTabs = (hasServices: boolean) => PROFILE_TABS.filter(([t]) => hasServices || t !== "services");
+/**
+ * The tabs a profile shows. Services and prices live inside the Events tab (under the tickets), so
+ * there's no separate Services tab.
+ */
+export const shownTabs = (_hasServices: boolean) => PROFILE_TABS.filter(([t]) => t !== "services");
 
 /** What a profile shows in its Posts or Tagged grid: nothing by blocked people, newest first. */
 export function gridVisible(posts: Post[], blocked: Set<string>): Post[] {

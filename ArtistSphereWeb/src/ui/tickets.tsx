@@ -404,12 +404,15 @@ const ScanCard = ({ color, icon, title, detail }: { color: string; icon: preact.
 // MARK: On profiles
 
 /** A profile's Events tab: upcoming events with Tickets buttons. On your own, a way in to sell tickets. */
-export function ProfileEventsTab({ events, loaded, isMine, name }: { events: EventListing[]; loaded: boolean; isMine: boolean; name: string }) {
+/** `compact`: shares the tab with services and prices, so no events is one quiet line, not a big empty screen. */
+export function ProfileEventsTab({ events, loaded, isMine, name, compact }: { events: EventListing[]; loaded: boolean; isMine: boolean; name: string; compact?: boolean }) {
   const nav = useNav();
   return (
     <div class="pad column">
       {isMine && <Button kind="secondary" icon={<TicketIcon size={18} />} onClick={() => nav.push(() => <EventsScreen />)}>Sell tickets to your events</Button>}
-      {events.length === 0 && (loaded
+      {events.length === 0 && (loaded && compact
+        ? <Footnote>{isMine ? "No upcoming events. Make one and people buy tickets right here." : "No upcoming shows with tickets right now."}</Footnote>
+        : loaded
         ? <Empty title="No upcoming events" icon={<TicketIcon size={40} />} detail={isMine ? "Make an event. People buy tickets right here on your profile, or from its ticket link." : `When ${name} sells tickets to a show, it shows up here.`} />
         : <Loading />)}
       {events.map((e) => <EventCard event={e} mine={isMine} />)}

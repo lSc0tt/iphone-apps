@@ -4,7 +4,7 @@
 
 import type { JSX } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Bell, Building2, CircleDollarSign, CircleUser, House, Inbox, Send, Ticket as TicketIcon } from "lucide-preact";
+import { Bell, Building2, CircleDollarSign, CircleUser, House, Inbox, Search, Send, Ticket as TicketIcon } from "lucide-preact";
 import type { Role } from "../logic/market";
 import { hasProfile, otherParty, waitingOn } from "../logic/market";
 import { ConnectModel } from "../data/connect";
@@ -18,7 +18,7 @@ import { useStore, useStores } from "../data/store";
 import { Badge, Dialogs, Loading, NavHost, Navigator, navHistory, notice } from "./kit";
 import { AccountScreen, FanAccountScreen, InstallButton, Welcome } from "./account";
 import { MyTicketsScreen } from "./tickets";
-import { ActivityScreen, BookingsList, InboxScreen } from "./bookings";
+import { ActivityScreen, BookingsList, DiscoverScreen, InboxScreen } from "./bookings";
 import { FeedScreen } from "./feed";
 import { PayScreen, PayTabScreen, StripeDialog } from "./pay";
 
@@ -69,10 +69,10 @@ interface Tab {
 }
 
 /**
- * Artists: Home · Messages · Pay (with Gigs and booking requests behind its Pay | Gigs switch) · Profile.
- * Venues: Home · Messages · Requests · Pay · Profile.
- * Fans: Home · Messages · Tickets · Profile.
- * Discover is behind Home's search button, and posting is on your own profile. The same as the phones.
+ * Artists: Home · Discover · Messages · Pay (Gigs & Pay on one page, with booking requests) · Profile.
+ * Venues: Home · Messages · Requests · Pay · Profile (finding artists is behind Home's search button).
+ * Fans: Home · Discover · Messages · Tickets · Profile.
+ * Posting is on your own profile. The same as the phones.
  */
 function Tabs({ role }: { role: Role }) {
   const blocked = useStore(blockedStore);
@@ -81,13 +81,16 @@ function Tabs({ role }: { role: Role }) {
   const waiting = () => BookingsModel.all.get().filter((b) => !blocked.has(otherParty(b, me)) && waitingOn(b, me)).length;
   const messages: Tab = { id: "messages", label: "Messages", icon: <Send />, badge: () => ConnectModel.unreadChats(blockedStore.get()), root: () => <InboxScreen /> };
   const home: Tab = { id: "home", label: "Home", icon: <House />, badge: () => 0, root: () => <FeedScreen /> };
+  const discover: Tab = { id: "discover", label: "Discover", icon: <Search />, badge: () => 0, root: () => <DiscoverScreen /> };
   const tabs: Tab[] = useMemo(() => role === "fan" ? [
     home,
+    discover,
     messages,
     { id: "tickets", label: "Tickets", icon: <TicketIcon />, badge: () => 0, root: () => <MyTicketsScreen /> },
     { id: "profile", label: "Profile", icon: <CircleUser />, badge: () => 0, root: () => <FanAccountScreen /> },
   ] : role === "artist" ? [
     home,
+    discover,
     messages,
     { id: "pay", label: "Pay", icon: <CircleDollarSign />, badge: waiting, root: () => <PayTabScreen /> },
     { id: "profile", label: "Profile", icon: <CircleUser />, badge: () => 0, root: () => <AccountScreen /> },

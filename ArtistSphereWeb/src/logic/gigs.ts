@@ -1,7 +1,8 @@
 // The gig tracker: gigs, money and miles, kept on this computer. A port of GigBook/Gig.swift,
 // Logic/GigMath.swift and Logic/GigPlan.swift (iPhone) and logic/Gigs.kt (Android).
 
-import type { Booking } from "./market";
+import type { Booking, VenueProfile } from "./market";
+import { bookingStatusLabel } from "./market";
 
 /** Whether a gig is happening. Only confirmed gigs count toward money totals and the tax export. */
 export type GigStatus = "HOLD" | "CONFIRMED" | "CANCELLED";
@@ -161,6 +162,33 @@ export const GigPlan = {
     return { dayOf, payChase };
   },
 
+  /**
+   * Show day: from 6 hours before load-in (or the set) until the set should be over, plus an hour
+   * to pack up. A set with no length is given 3 hours.
+   */
+  isShowDay(start: Date, loadIn: Date | null, setMinutes: number, status: GigStatus, now: Date): boolean {
+    if (status !== "CONFIRMED") return false;
+    const from = Math.min((loadIn ?? start).getTime(), start.getTime()) - 6 * 3600_000;
+    const until = start.getTime() + ((setMinutes > 0 ? setMinutes : 180) * 60 + 3600) * 1000;
+    return now.getTime() >= from && now.getTime() <= until;
+  },
+
+  /** "Load-in in 1 h 20 min", "Set in 45 min", "On stage now", "Set's over". */
+  countdown(start: Date, loadIn: Date | null, setMinutes: number, now: Date): string {
+    const until = (d: Date) => GigPlan.setLength(Math.max(1, Math.ceil((d.getTime() - now.getTime()) / 60_000)));
+    if (loadIn && loadIn > now) return `Load-in in ${until(loadIn)}`;
+    if (start > now) return `Set in ${until(start)}`;
+    const end = start.getTime() + (setMinutes > 0 ? setMinutes : 180) * 60_000;
+    return now.getTime() < end ? "On stage now" : "Set's over";
+  },
+
+  /** A Google Maps driving-directions link to the venue, or null with nowhere to go. */
+  directionsURL(address: string, latitude: number | null, longitude: number | null): string | null {
+    const dest = latitude != null && longitude != null ? `${latitude},${longitude}` : address.trim();
+    if (!dest) return null;
+    return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(dest);
+  },
+
   /** "45 min", "2 h", "1 h 30 min". */
   setLength(minutes: number): string {
     const h = Math.floor(minutes / 60), m = minutes % 60;
@@ -202,3 +230,50 @@ export const GigPlan = {
     return `mailto:${t}`;
   },
 };
+
+/** What the venue provides, from its profile, for the gig agreement. */
+export interface Room {
+  stage: string;
+  soundSystem: string;
+  backline: string;
+  capacity: number;
+}
+export const roomOf = (v: VenueProfile): Room => ({ stage: v.stage, soundSystem: v.soundSystem, backline: v.backline, capacity: v.capacity });
+
+/** Label and value pairs, empty ones left out. */
+export function roomLines(r: Room): [string, string][] {
+  const out = ([["Stage", r.stage], ["Sound", r.soundSystem], ["Backline", r.backline]] as [string, string][])
+    .map(([k, v]): [string, string] => [k, v.trim()]).filter(([, v]) => v !== "");
+  if (r.capacity > 0) out.push(["Capacity", String(r.capacity)]);
+  return out;
+}
+
+/**
+ * The gig agreement: everything both sides agreed to, written out so it can be read, saved and
+ * shared. It states only what the app actually holds and enforces; it invents no extra terms.
+ */
+export function agreementText(b: Booking, room: Room | null, money: (v: number) => string,
+  locale?: string, timeZone?: string): string {
+  const day = (d: Date) => d.toLocaleDateString(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone });
+  const t = (d: Date) => d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", timeZone });
+  const lines = ["GIG AGREEMENT", `${b.artistName} at ${b.venueName}`, ""];
+  lines.push(`Date: ${day(b.date)}`);
+  if (b.venueAddress.trim()) lines.push(`Where: ${b.venueAddress.trim()}`);
+  if (b.loadIn) lines.push(`Load-in: ${t(b.loadIn)}`);
+  if (b.setMinutes > 0) {
+    const end = new Date(b.date.getTime() + b.setMinutes * 60_000);
+    lines.push(`Set: ${t(b.date)}-${t(end)} (${GigPlan.setLength(b.setMinutes)})`);
+  } else {
+    lines.push(`Set starts: ${t(b.date)}`);
+  }
+  if (b.serviceName.trim()) lines.push(`Service: ${b.serviceName.trim()}`);
+  lines.push(`Pay: ${money(b.offer)}, paid by ${b.venueName} through Artist Sphere. ${b.artistName} keeps the full amount; the venue covers the service fee.`);
+  const rl = room ? roomLines(room) : [];
+  if (rl.length) lines.push("", "The venue provides", ...rl.map(([k, v]) => `${k}: ${v}`));
+  const contact = [b.venueContactName, b.venuePhone, b.venueEmail].map((s) => s.trim()).filter(Boolean);
+  if (contact.length) lines.push("", "Venue contact: " + contact.join(" · "));
+  lines.push("", "Changes: only by a counter offer in Artist Sphere that the other side agrees to.",
+    "Cancelling: either side can cancel in Artist Sphere before the show, and says why in a message.",
+    "", `Status: ${bookingStatusLabel[b.status]}, last updated ${day(b.updatedAt)}.`);
+  return lines.join("\n").replace(/ /g, " ");
+}

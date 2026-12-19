@@ -430,3 +430,18 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
   .main { margin: 0; }
   body, .screen { background: #fff; color: #000; border: 0; }
 }
+
+/* The artists' Gigs & Pay page: a big heading for each part, and the show-day card. */
+.page-heading { margin: 8px 0 0; font-size: 24px; font-weight: 700; }
+.page-heading.later { margin-top: 28px; }
+.show-day { display: flex; flex-direction: column; gap: 10px; }
+.show-day .countdown { font-size: 28px; font-weight: 700; color: var(--pink); }
+.show-day h3 { margin: 0; font-size: 20px; }
+.show-day .stats > span { flex: 0 0 auto; margin-right: 16px; }
+.show-day .stats b { font-variant-numeric: tabular-nums; }
+.show-day a.btn { text-decoration: none; }
+
+/* An artist's Events tab: tickets on top, then services and prices under a divider. */
+.tab-heading { margin: 16px 16px 0; font-size: 20px; font-weight: 700; }
+.tab-heading.flush { margin: 0; }
+.services-part { border-top: 1px solid var(--line); margin: 0 16px; padding-left: 0; padding-right: 0; }

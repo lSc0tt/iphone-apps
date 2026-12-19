@@ -178,7 +178,7 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
                 <Avatar url={selected.venue.photoURL} name={selected.venue.name} size={44} />
                 <span class="grow">
                   <b>{selected.venue.name}</b>
-                  <small class="muted block">{[venueKindLabel(selected.venue.kind), selected.venue.city].filter(Boolean).join(" Â· ")}</small>
+                  <small class="muted block">{[venueKindLabel(selected.venue.kind), selected.venue.city].filter(Boolean).join(" · ")}</small>
                 </span>
               </div>
               <Button icon={<Building2 size={16} />} onClick={() => onOpenVenue(selected.venue)}>View venue</Button>
@@ -186,7 +186,7 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
           ) : (
             <>
               <b class="map-card-head">{selected.place.name}</b>
-              <small class="muted">{[selected.place.type, selected.place.address].filter(Boolean).join(" Â· ")}</small>
+              <small class="muted">{[selected.place.type, selected.place.address].filter(Boolean).join(" · ")}</small>
               <small class="muted row-plain"><MapPin size={12} /> On Google Maps, not on Artist Sphere yet</small>
               {selected.place.mapsURL && (
                 <Button kind="secondary" icon={<ExternalLink size={16} />} onClick={() => openURL(selected.place.mapsURL)}>Open in Google Maps</Button>

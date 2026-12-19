@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  Bell, Building2, CircleArrowUp, CircleDollarSign, Heart, Inbox as InboxIcon, MessageCircle, Music, Plus, Search, Send, SquareUser, Star, UserPlus,
+  Bell, Building2, CircleArrowUp, CircleDollarSign, FileText, Heart, Inbox as InboxIcon, MessageCircle, Music, Plus, Search, Send, SquareUser, Star, UserPlus,
 } from "lucide-preact";
 import {
   type ArtistKind, type ArtistProfile, type Booking, type BookingAction, type Message, type Service, type VenueKind, type VenueProfile,
@@ -11,7 +11,7 @@ import {
   bookingStatusLabel, filterArtists, filterVenues, isOpen, otherName, otherParty, searchKey, venueKindLabel, venueProblems, waitingOn,
 } from "../logic/market";
 import { PayMath, PayRules, money, priceText } from "../logic/payments";
-import { GigPlan, nextShowTime } from "../logic/gigs";
+import { GigPlan, agreementText, nextShowTime, roomLines, roomOf } from "../logic/gigs";
 import { type Identity, type Review, artistIdentity, canReview, venueIdentity } from "../logic/social";
 import {
   type Activity, type Chat, ActivityFeed, Inbox, activitySummary, chatIsUnread, chatOther, chatOtherName, chatOtherPhoto, chatOtherRole,
@@ -26,7 +26,7 @@ import { useStore, useStores } from "../data/store";
 import { CityField } from "./account";
 import {
   Avatar, Button, Card, DateTimeRow, Empty, Field, FormScreen, Footnote, LabeledRow, Loading, MinutesStepper, NumberField,
-  Picker, Screen, SectionTitle, Segmented, Stars, Toggle, confirmDialog, fmt, useBusy, useNav, showError,
+  Picker, Screen, SectionTitle, Segmented, Stars, Toggle, confirmDialog, fmt, share, useBusy, useNav, showError,
 } from "./kit";
 import { ArtistProfileView, ProfileScreen, ReportBlockMenu, ReviewForm, VenueProfileView } from "./profiles";
 import { PostLoader } from "./feed";
@@ -210,6 +210,12 @@ export function BookingRequestForm({ artist, service, date }: { artist: ArtistPr
       )}
       <TimesFields start={start} onStart={setStart} loadIn={loadIn} onLoadIn={setLoadIn} minutes={setMinutes} onMinutes={setSetMinutes} />
       <NumberField value={offer} onChange={setOffer} label="Your offer" />
+      {(() => {
+        const cents = PayMath.cents(offer);
+        return cents >= PayMath.MIN_CENTS && cents <= PayMath.MAX_CENTS && (
+          <Footnote>{artist.name} keeps all {PayMath.format(cents)}. You'd pay {PayMath.format(PayMath.bankQuote(cents).total)} from a bank account or {PayMath.format(PayMath.quote(cents).total)} by card, once the gig is booked.</Footnote>
+        );
+      })()}
       <SectionTitle>Message</SectionTitle>
       <Field value={message} onInput={setMessage} label="Message" multiline rows={4} max={MESSAGE_MAX} />
       <Footnote>The night, the crowd, what you need. {artist.name} can accept, decline or send a counter offer.</Footnote>
@@ -249,7 +255,7 @@ export function BookingsList({ asTab }: { asTab?: boolean }) {
     <Screen title="Requests" back={!asTab}>
       {loaded && list.length === 0 && (
         <Empty title="No booking requests yet" icon={<InboxIcon size={40} />}
-          detail={Session.role === "artist" ? "Pitch a venue (magnifying glass on Home), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+          detail={Session.role === "artist" ? "Pitch a venue (Discover tab), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
             : "Find an artist and click Request a booking, or post a gig opening and let artists come to you."} />
       )}
       {!loaded && <Loading />}
@@ -297,7 +303,8 @@ function BookingDetail({ id }: { id: string }) {
     if (!booking) return;
     void (async () => {
       if (Session.role === "venue") setArtist((await quietly(() => Market.artist(booking.artistId))) ?? null);
-      else setVenue((await quietly(() => Market.venue(booking.venueId))) ?? null);
+      // Both sides need the venue, for the agreement's stage and sound.
+      setVenue((await quietly(() => Market.venue(booking.venueId))) ?? null);
       if (canReview(booking, me)) {
         setMyReview(await Social.review(booking.id, me));
         setReviewChecked(true);
@@ -345,6 +352,28 @@ function BookingDetail({ id }: { id: string }) {
             {Session.role === "artist" && actions.includes("accept") && <Footnote>Accepting adds the gig to your Gigs tab with the venue, pay, contact and times filled in.</Footnote>}
           </div>
         )}
+        {/* What the venue provides, and the whole agreement to share. Before the booking is accepted
+            it's a draft: accepting is both sides agreeing to it. */}
+        {(booking.status === "accepted" || isOpen(booking.status)) && (() => {
+          const accepted = booking.status === "accepted";
+          const room = venue ? roomOf(venue) : null;
+          const lines = room ? roomLines(room) : [];
+          return (
+            <>
+              <SectionTitle>{accepted ? "Gig agreement" : "Draft agreement"}</SectionTitle>
+              <Card>
+                {lines.map(([k, v]) => <LabeledRow label={k} value={v} />)}
+                {venue && lines.length === 0 && <Footnote>{booking.venueName} hasn't listed its stage or sound yet. Ask in a message.</Footnote>}
+                <button class="text-btn icon" onClick={() => void share(agreementText(booking, room, money), `Gig agreement: ${booking.artistName} at ${booking.venueName}`)}>
+                  <FileText size={18} />{accepted ? "Share agreement" : "Share draft agreement"}
+                </button>
+              </Card>
+              <Footnote>{accepted
+                ? "Pay, times, what the venue provides and how changes and cancelling work, all in one place. Save it or send it to your band."
+                : "When this is accepted, these terms are what both sides agreed to. Anything else you need, ask for it in a message or a counter offer."}</Footnote>
+            </>
+          );
+        })()}
         {booking.status === "accepted" && (
           <>
             <SectionTitle>Payment</SectionTitle>
@@ -376,7 +405,7 @@ function BookingDetail({ id }: { id: string }) {
             </div>
           ))}
         {artist && <button class="text-btn" onClick={() => nav.push(() => <ArtistProfileView artist={artist} />)}>View {artist.name}'s profile</button>}
-        {venue && <button class="text-btn" onClick={() => nav.push(() => <VenueProfileView venue={venue} />)}>View {venue.name}</button>}
+        {venue && Session.role !== "venue" && <button class="text-btn" onClick={() => nav.push(() => <VenueProfileView venue={venue} />)}>View {venue.name}</button>}
         <SectionTitle>Messages</SectionTitle>
         {messages.length === 0 && <Footnote>No messages yet.</Footnote>}
         <div class="messages">{messages.map((m) => <MessageBubble m={m} mine={m.from === me} />)}</div>

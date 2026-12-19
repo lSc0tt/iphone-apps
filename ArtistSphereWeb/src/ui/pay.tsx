@@ -1,7 +1,6 @@
 // The Pay tab: set up payouts (to get paid), pay someone you've booked or messaged, tickets, and every
 // payment. Plus the Stripe payment window. The web version of ui/Pay.kt.
 
-import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Stripe, StripeElements } from "@stripe/stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
@@ -13,7 +12,6 @@ import {
   paymentOther, paymentOtherName, paymentStatusLabel,
 } from "../logic/payments";
 import { canBuyTickets } from "../logic/tickets";
-import { otherParty, waitingOn } from "../logic/market";
 import { quietly } from "../data/backend";
 import { ConnectModel } from "../data/connect";
 import { BookingsModel } from "../data/market";
@@ -21,27 +19,42 @@ import { Pay, PayModel, type StripeRequest, type StripeResult, stripeDialog } fr
 import { Session, blockedStore } from "../data/session";
 import { useStore, useStores } from "../data/store";
 import {
-  Button, Card, Empty, Field, Footnote, LabeledRow, NumberField, Progress, Screen, SectionTitle, Segmented, Spinner, fmt, notice,
+  Button, Card, Empty, Field, Footnote, LabeledRow, NumberField, Progress, Screen, SectionTitle, Spinner, fmt, notice,
   openURL, useBusy, useNav,
 } from "./kit";
 import { PersonRow } from "./media";
 import { EventsScreen, MyTicketsScreen } from "./tickets";
-import { GigsScreen } from "./gigs";
+import { GigButtons, GigSections } from "./gigs";
 
 /**
- * The artists' Pay tab: payments and the gig tracker, switched at the top (the waiting booking
- * requests count is on the tab and the Gigs side). Venues get PayScreen on its own.
+ * The artists' Pay tab: one page you scroll, the gig tracker (with booking requests) first and
+ * payments under it. Your venues and + are in the top bar; the waiting booking requests count is on
+ * the tab. Venues get PayScreen on its own.
  */
 export function PayTabScreen() {
-  const [gigs, setGigs] = useState(false);
-  const bookings = useStore(BookingsModel.all);
-  const blocked = useStore(blockedStore);
-  const waiting = bookings.filter((b) => !blocked.has(otherParty(b, Session.me)) && waitingOn(b, Session.me)).length;
-  const header = <Segmented options={[false, true]} selected={gigs} text={(g) => (g ? (waiting ? `Gigs (${waiting})` : "Gigs") : "Pay")} onSelect={setGigs} />;
-  return gigs ? <GigsScreen header={header} /> : <PayScreen header={header} />;
+  const { left, actions } = GigButtons();
+  return (
+    <Screen title="Gigs & Pay" back={false} left={left} actions={actions}>
+      <div class="pad column">
+        <GigSections />
+        <h2 class="page-heading later">Pay</h2>
+        <PaySections />
+      </div>
+    </Screen>
+  );
 }
 
-export function PayScreen({ header }: { header?: ComponentChildren } = {}) {
+/** The Pay tab: set up payouts (to get paid), pay someone you've booked or messaged, tickets, and every payment. */
+export function PayScreen() {
+  return (
+    <Screen title="Pay" back={false}>
+      <div class="pad column"><PaySections /></div>
+    </Screen>
+  );
+}
+
+/** Payouts, paying someone, tickets and every payment: the Pay screen, or the bottom of Gigs & Pay. */
+function PaySections() {
   const nav = useNav();
   const blocked = useStore(blockedStore);
   const payments = useStore(PayModel.payments);
@@ -77,8 +90,7 @@ export function PayScreen({ header }: { header?: ComponentChildren } = {}) {
   });
 
   return (
-    <Screen title="Pay" back={false} header={header}>
-      <div class="pad column">
+    <>
         <SectionTitle>Getting paid</SectionTitle>
         <Card>
           {stage === "none" && <button class="text-btn icon" disabled={busy} onClick={() => openStripe(Pay.setupLink)}><Landmark size={18} />Set up payouts</button>}
@@ -108,7 +120,7 @@ export function PayScreen({ header }: { header?: ComponentChildren } = {}) {
               const people = payPeople(BookingsModel.all.get(), ConnectModel.chats.get(), me, Session.role, blocked);
               nav.push(() => <PayPersonPicker people={people} pick={(p) => { nav.pop(); setTimeout(() => nav.push(() => <PayForm person={p} />), 0); }} />);
             }}>Pay an artist</Button>
-            <Footnote>Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card, Apple Pay or Google Pay. They get the full amount; a service fee is added on top.</Footnote>
+            <Footnote>Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card, Apple Pay or Google Pay. {PayMath.feeRule}</Footnote>
           </>
         )}
 
@@ -134,8 +146,7 @@ export function PayScreen({ header }: { header?: ComponentChildren } = {}) {
         <SectionTitle>Payments</SectionTitle>
         {loaded && list.length === 0 && <Footnote>No payments yet.</Footnote>}
         <Card class={list.length ? "" : "hidden"}>{list.map((p) => <PaymentRow p={p} me={me} onClick={() => nav.push(() => <PaymentDetail p={p} />)} />)}</Card>
-      </div>
-    </Screen>
+    </>
   );
 }
 
@@ -254,7 +265,7 @@ export function PayForm({ person, amount = 0, bookingId = "", startNote = "" }: 
             </Card>
             <Footnote>{method === "bank"
               ? `You'll log in to your bank in Stripe's secure window. Artist Sphere never sees your bank details. The money leaves your account now and reaches ${person.name} in about 4 business days.`
-              : "The service fee covers card processing and Artist Sphere."}</Footnote>
+              : PayMath.feeRule}</Footnote>
           </>
         )}
         {payable === false && <Footnote tone="warn">{person.name} hasn't set up payouts yet. Ask them to open the Pay tab and click Set up payouts.</Footnote>}

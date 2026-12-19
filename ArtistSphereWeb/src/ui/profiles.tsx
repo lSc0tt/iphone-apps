@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import {
-  Ban, Camera, CalendarCheck, Eye, EyeOff, Flag, Globe, Grid3x3, Info, Mail, Phone, Plus, Send, Star, SquareUser, Tag, Ticket,
+  BadgeCheck, Ban, Camera, CalendarCheck, Eye, EyeOff, Flag, Globe, Grid3x3, Info, Mail, Phone, Plus, Send, Star, SquareUser, Tag, Ticket,
   Trash2, AudioLines, Music, CirclePlay, UserPlus, Users, UserX,
 } from "lucide-preact";
 import {
@@ -15,7 +15,7 @@ import {
 import { priceText, money } from "../logic/payments";
 import { GigPlan, nextShowTime } from "../logic/gigs";
 import {
-  type Identity, type Post, type ProfileTab, type Review, artistIdentity, makeReview, placeOfVenue, ratingSummary,
+  type Identity, type Post, type ProfileTab, type Review, artistIdentity, makeReview, placeOfVenue, ratingSummary, trackRecord,
   shownTabs, venueIdentity,
 } from "../logic/social";
 import { TicketMath } from "../logic/tickets";
@@ -68,7 +68,7 @@ export function ReportBlockMenu({ target, kind, name, onBlocked = () => {} }: { 
       } },
       { label: `Block ${name}`, danger: true, icon: <Ban size={16} />, onClick: async () => {
         await quietly(() => Session.block(target));
-        await notice(`${name} is blocked. You won't see each other's profiles or requests. Unblock in Profile â†’ Settings â†’ Blocked.`);
+        await notice(`${name} is blocked. You won't see each other's profiles or requests. Unblock in Profile → Settings → Blocked.`);
         onBlocked();
       } },
     ]} />
@@ -225,7 +225,7 @@ export function ArtistProfileView({ artist, onEdit, extraActions }: { artist: Ar
   const links = [Links.instagram(artist.instagram), Links.url(artist.soundcloud), Links.url(artist.spotify), Links.url(artist.youtube), Links.url(artist.website)];
   return (
     <ProfilePage
-      identity={id} title={artist.name} subtitle={[artistKindLabel(artist.kind), artist.city].filter(Boolean).join(" Â· ")}
+      identity={id} title={artist.name} subtitle={[artistKindLabel(artist.kind), artist.city].filter(Boolean).join(" · ")}
       headline={artist.minPrice > 0 ? `From ${money(artist.minPrice)}` : ""} bio={artist.bio} genres={artist.genres}
       work={artist.portfolio ?? []} workTitle="Work"
       topActions={<>{extraActions}{!isMine && <ReportBlockMenu target={artist.id} kind="artist" name={artist.name} onBlocked={() => nav.pop()} />}</>}
@@ -275,7 +275,7 @@ export function VenueProfileView({ venue, onEdit, extraActions }: { venue: Venue
     .filter(([, v]) => v);
   return (
     <ProfilePage
-      identity={id} title={venue.name} subtitle={[venueKindLabel(venue.kind), venue.city].filter(Boolean).join(" Â· ")}
+      identity={id} title={venue.name} subtitle={[venueKindLabel(venue.kind), venue.city].filter(Boolean).join(" · ")}
       headline={venue.capacity > 0 ? `Capacity ${venue.capacity}` : ""} bio={venue.about} genres={venue.genres}
       work={venue.portfolio ?? []} workTitle="The room"
       topActions={<>{extraActions}{!isMine && <ReportBlockMenu target={venue.id} kind="venue" name={venue.name} onBlocked={() => nav.pop()} />}</>}
@@ -345,13 +345,14 @@ function ProfilePage(p: {
     return () => { live = false; };
   }, [p.identity.uid]);
   const r = ratingSummary(stats.reviews);
-  const tab = (t: ProfileTab) => setStats((s) => ({ ...s, tab: t }));
+  const record = trackRecord(stats.reviews, p.identity.role).label;
+  const tab =(t: ProfileTab) => setStats((s) => ({ ...s, tab: t }));
   const removed = (id: string) => setStats((s) => ({
     ...s, posts: s.posts.filter((x) => x.id !== id), tagged: s.tagged.filter((x) => x.id !== id),
     postCount: s.posts.some((x) => x.id === id) ? Math.max(0, s.postCount - 1) : s.postCount,
   }));
   const count = (n: number, one: string, many: string, onClick: () => void) => (
-    <button class="count" onClick={onClick}><b>{stats.loaded ? n : "â€“"}</b><small>{n === 1 ? one : many}</small></button>
+    <button class="count" onClick={onClick}><b>{stats.loaded ? n : "–"}</b><small>{n === 1 ? one : many}</small></button>
   );
 
   return (
@@ -368,8 +369,11 @@ function ProfilePage(p: {
           {p.subtitle && <small class="muted">{p.subtitle}</small>}
           {r.count > 0 && (
             <button class="plain left rating" onClick={() => tab("reviews")}>
-              <Star size={15} fill="currentColor" class="gold" /> {r.short} Â· {r.count === 1 ? "1 review" : `${r.count} reviews`}
+              <Star size={15} fill="currentColor" class="gold" /> {r.short} · {r.count === 1 ? "1 review" : `${r.count} reviews`}
             </button>
+          )}
+          {record && (
+            <small class="muted row-plain" aria-label={`Track record: ${record}`}><BadgeCheck size={15} /> {record}</small>
           )}
           {p.headline && <b class="small">{p.headline}</b>}
           {p.bio && <p class={"bio pre" + (bioOpen ? "" : " clamp")} onClick={() => setBioOpen(!bioOpen)}>{p.bio}</p>}
@@ -395,13 +399,28 @@ function ProfilePage(p: {
           detail={isMine ? "When an artist or venue tags you in a post, it shows up here, with where it was." : `When people tag ${p.identity.name} in a post, it shows up here.`}
           icon={<SquareUser size={40} />} onRemoved={removed} />
       )}
-      {stats.tab === "events" && <ProfileEventsTab events={TicketMath.upcoming(stats.events)} loaded={stats.loaded} isMine={isMine} name={p.identity.name} />}
-      {stats.tab === "services" && <div class="pad column">{p.services}</div>}
+      {/* One tab for an artist's tickets and their services and prices: tickets on top, then the
+          services under a divider. Venues have no services, so they see just the tickets. */}
+      {(stats.tab === "events" || stats.tab === "services") && (
+        <>
+          {p.services != null && <h3 class="tab-heading">Tickets</h3>}
+          <ProfileEventsTab events={TicketMath.upcoming(stats.events)} loaded={stats.loaded} isMine={isMine} name={p.identity.name} compact={p.services != null} />
+          {p.services != null && (
+            <div class="pad column services-part">
+              <h3 class="tab-heading flush">Services &amp; prices</h3>
+              {p.services}
+            </div>
+          )}
+        </>
+      )}
       {stats.tab === "reviews" && (stats.reviews.length === 0
-        ? <Empty title={stats.loaded ? "No reviews yet" : "Loadingâ€¦"} icon={<Star size={40} />} detail="Reviews come from artists and venues after a gig booked on Artist Sphere." />
+        ? <Empty title={stats.loaded ? "No reviews yet" : "Loading…"} icon={<Star size={40} />} detail="Reviews come from artists and venues after a gig booked on Artist Sphere." />
         : (
           <div class="pad column">
-            <b>{r.short} â˜… from {r.count} {r.count === 1 ? "review" : "reviews"}</b>
+            <span>
+              <b>{r.short} ★ from {r.count} {r.count === 1 ? "review" : "reviews"}</b>
+              <small class="muted block">Every review comes from a gig booked and played through Artist Sphere.</small>
+            </span>
             {stats.reviews.map((x) => <ReviewRow review={x} />)}
           </div>
         ))}
@@ -592,7 +611,7 @@ export function PitchForm({ venue, opening }: { venue: VenueProfile; opening?: P
     <FormScreen title={opening ? "I'm interested" : "Ask to play"} confirm="Send" busy={busy} confirmEnabled={offer >= 0} onConfirm={send}>
       <SectionTitle>{opening ? `${venue.name}'s gig opening` : `Play at ${venue.name}`}</SectionTitle>
       {services.length > 0 && picked && (
-        <Picker label="Service" options={services} selected={picked} text={(s) => `${s.name} Â· ${priceText(s.price)}`} onSelect={(s) => {
+        <Picker label="Service" options={services} selected={picked} text={(s) => `${s.name} · ${priceText(s.price)}`} onSelect={(s) => {
           setServiceId(s.id);
           if (!opening) { setSetMinutes(s.minutes); if (s.price > 0) setOffer(s.price); }
         }} />

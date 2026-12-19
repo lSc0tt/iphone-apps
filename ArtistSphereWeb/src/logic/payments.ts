@@ -68,6 +68,15 @@ export const PayMath = {
 
   /** Payments are in US dollars wherever you are. */
   format: (cents: number) => usd.format(cents / 100),
+
+  /** The venue fee as one published rule, built from the constants above so it can't drift from them. */
+  get feeRule(): string {
+    const pct = (p: number) => (p % 10 === 0 ? `${p / 10}%` : `${Math.floor(p / 10)}.${p % 10}%`);
+    const m = PayMath;
+    return `Artists keep 100%. The venue pays a service fee on top: Artist Sphere's ${pct(m.PLATFORM_PERMILLE)} `
+      + `(at most ${m.format(m.PLATFORM_CAP_CENTS)} a gig) plus payment processing, which is ${pct(m.BANK_PERMILLE)} `
+      + `(at most ${m.format(m.BANK_CAP_CENTS)}) from a bank account or ${pct(m.CARD_PERMILLE)} + ${m.CARD_FIXED_CENTS}¢ by card.`;
+  },
 };
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
