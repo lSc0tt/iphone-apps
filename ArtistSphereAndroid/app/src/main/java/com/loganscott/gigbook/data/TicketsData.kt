@@ -95,6 +95,10 @@ object Tickets {
         db.collection("events").whereEqualTo("hostId", uid).orderBy("startsAt").limit(300)
             .addSnapshotListener { snap, _ -> onChange(snap?.documents.orEmpty().mapNotNull { it.fields()?.let(Codec::event) }) }
 
+    /** One event, for a ticket link (TicketLink). Null if it doesn't exist. */
+    suspend fun event(id: String): EventListing? =
+        db.collection("events").document(id).get().await().takeIf { it.exists() }?.fields()?.let(Codec::event)
+
     /** Someone's events, for their profile. */
     suspend fun events(by: String): List<EventListing> =
         db.collection("events").whereEqualTo("hostId", by).orderBy("startsAt").limit(100).get().await()

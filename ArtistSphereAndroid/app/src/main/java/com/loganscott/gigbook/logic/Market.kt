@@ -3,6 +3,10 @@ package com.loganscott.gigbook.logic
 import java.net.URI
 import java.text.Normalizer
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 import java.util.UUID
 
 // The artist/venue marketplace: profiles, booking requests and the rules for them. A port of
@@ -378,6 +382,57 @@ data class GigImport(
         b.setMinutes, b.venueContactName, b.venuePhone, b.venueEmail,
         if (b.serviceName.isEmpty()) "Booked through Artist Sphere." else "Booked through Artist Sphere: ${b.serviceName}.",
     )
+}
+
+/**
+ * The gig agreement: everything both sides agreed to, written out so it can be read, saved and
+ * shared. It states only what the app actually holds and enforces; it invents no extra terms.
+ */
+object GigAgreement {
+    /** What the venue provides, from its profile. */
+    data class Room(val stage: String = "", val soundSystem: String = "", val backline: String = "", val capacity: Int = 0) {
+        constructor(v: VenueProfile) : this(v.stage, v.soundSystem, v.backline, v.capacity)
+
+        /** Label and value pairs, empty ones left out. */
+        val lines: List<Pair<String, String>> get() {
+            val out = listOf("Stage" to stage, "Sound" to soundSystem, "Backline" to backline)
+                .map { it.first to it.second.trim() }.filter { it.second.isNotEmpty() }.toMutableList()
+            if (capacity > 0) out += "Capacity" to "$capacity"
+            return out
+        }
+    }
+
+    /** Plain text for sharing or printing. `money` formats the pay. */
+    fun text(b: Booking, room: Room?, money: (Double) -> String, zone: ZoneId = ZoneId.systemDefault(),
+             locale: Locale = Locale.getDefault()): String {
+        val day = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", locale).withZone(zone)
+        val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone)
+        fun t(i: Instant) = time.format(i)
+
+        val lines = mutableListOf("GIG AGREEMENT", "${b.artistName} at ${b.venueName}", "")
+        lines += "Date: ${day.format(b.date)}"
+        if (b.venueAddress.isNotBlank()) lines += "Where: ${b.venueAddress.trim()}"
+        b.loadIn?.let { lines += "Load-in: ${t(it)}" }
+        lines += if (b.setMinutes > 0) {
+            "Set: ${t(b.date)}-${t(b.date.plusSeconds(b.setMinutes * 60L))} (${GigPlan.setLength(b.setMinutes)})"
+        } else {
+            "Set starts: ${t(b.date)}"
+        }
+        if (b.serviceName.isNotBlank()) lines += "Service: ${b.serviceName.trim()}"
+        lines += "Pay: ${money(b.offer)}, paid by ${b.venueName} through Artist Sphere. ${b.artistName} keeps the full amount; the venue covers the service fee."
+        if (room != null && room.lines.isNotEmpty()) {
+            lines += listOf("", "The venue provides")
+            lines += room.lines.map { "${it.first}: ${it.second}" }
+        }
+        val contact = listOf(b.venueContactName, b.venuePhone, b.venueEmail).map { it.trim() }.filter { it.isNotEmpty() }
+        if (contact.isNotEmpty()) lines += listOf("", "Venue contact: " + contact.joinToString(" · "))
+        lines += listOf(
+            "", "Changes: only by a counter offer in Artist Sphere that the other side agrees to.",
+            "Cancelling: either side can cancel in Artist Sphere before the show, and says why in a message.",
+            "", "Status: ${b.status.label}, last updated ${day.format(b.updatedAt)}.",
+        )
+        return lines.joinToString("\n").replace(' ', ' ')
+    }
 }
 
 object Links {

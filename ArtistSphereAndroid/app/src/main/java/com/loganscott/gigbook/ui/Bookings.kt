@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -210,6 +211,10 @@ fun BookingRequestForm(artist: ArtistProfile, service: Service?, date: Instant? 
         }
         TimesFields(start, { start = it }, loadIn, { loadIn = it }, setMinutes, { setMinutes = it })
         NumberField(offer, { offer = it }, "Your offer")
+        val cents = PayMath.cents(offer)
+        if (cents >= PayMath.MIN_CENTS && cents <= PayMath.MAX_CENTS) {
+            Footnote("${artist.name} keeps all ${PayMath.format(cents)}. You'd pay ${PayMath.format(PayMath.bankQuote(cents).total)} from a bank account or ${PayMath.format(PayMath.quote(cents).total)} by card, once the gig is booked.")
+        }
         SectionTitle("Message")
         Field(message, { message = it }, "Message", singleLine = false, minLines = 4, max = Message.MAX_LENGTH)
         Footnote("The night, the crowd, what you need. ${artist.name} can accept, decline or send a counter offer.")
@@ -243,7 +248,7 @@ fun BookingsList(asTab: Boolean = false) {
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (BookingsModel.loaded && list.isEmpty()) item {
                 Empty("No booking requests yet", Icons.Outlined.Inbox,
-                    if (Session.role == Role.ARTIST) "Pitch a venue (magnifying glass on Home), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+                    if (Session.role == Role.ARTIST) "Pitch a venue (Discover tab), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
                     else "Find an artist and tap Request a booking, or post a gig opening and let artists come to you.")
             }
             for ((title, items) in listOf("Waiting on you" to waiting, "Waiting on them" to open, "Booked" to booked, "Past and closed" to rest)) {
@@ -301,7 +306,8 @@ private fun BookingDetail(id: String) {
     }
     LaunchedEffect(id) {
         if (Session.role == Role.VENUE) artist = runCatching { Market.artist(booking.artistId) }.getOrNull()
-        else venue = runCatching { Market.venue(booking.venueId) }.getOrNull()
+        // Both sides need the venue, for the agreement's stage and sound.
+        venue = runCatching { Market.venue(booking.venueId) }.getOrNull()
         if (ReviewRules.canReview(booking, me)) {
             myReview = Social.review(booking.id, me)
             reviewChecked = true
@@ -335,6 +341,23 @@ private fun BookingDetail(id: String) {
                     }
                 }
             }
+            // What the venue provides, and the whole agreement to share. Before the booking is
+            // accepted it's a draft: accepting is both sides agreeing to it.
+            if (booking.status == BookingStatus.ACCEPTED || booking.status.isOpen) item {
+                val context = LocalContext.current
+                val accepted = booking.status == BookingStatus.ACCEPTED
+                val room = venue?.let { GigAgreement.Room(it) }
+                SectionTitle(if (accepted) "Gig agreement" else "Draft agreement")
+                Card {
+                    if (room != null && room.lines.isNotEmpty()) room.lines.forEach { (label, value) -> LabeledRow(label, value) }
+                    else if (venue != null) Footnote("${booking.venueName} hasn't listed its stage or sound yet. Ask in a message.")
+                    TextButton({ share(context, GigAgreement.text(booking, room, ::money)) }) {
+                        Icon(Icons.Outlined.Description, null); Text(if (accepted) " Share agreement" else " Share draft agreement")
+                    }
+                }
+                Footnote(if (accepted) "Pay, times, what the venue provides and how changes and cancelling work, all in one place. Save it or send it to your band."
+                    else "When this is accepted, these terms are what both sides agreed to. Anything else you need, ask for it in a message or a counter offer.")
+            }
             if (booking.status == BookingStatus.ACCEPTED) item {
                 val paid = PayModel.forBooking(booking.id)
                 SectionTitle("Payment")
@@ -364,7 +387,7 @@ private fun BookingDetail(id: String) {
             }
             item {
                 artist?.let { a -> TextButton({ nav.push { ArtistProfileView(a) } }) { Text("View ${a.name}'s profile") } }
-                venue?.let { v -> TextButton({ nav.push { VenueProfileView(v) } }) { Text("View ${v.name}") } }
+                venue?.let { v -> if (Session.role != Role.VENUE) TextButton({ nav.push { VenueProfileView(v) } }) { Text("View ${v.name}") } }
             }
             item { SectionTitle("Messages") }
             if (messages.isEmpty()) item { Footnote("No messages yet.") }

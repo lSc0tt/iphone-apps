@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.loganscott.gigbook",
+      "sha256_cert_fingerprints": [
+        "AD:1E:C5:9A:05:E5:45:91:79:41:88:51:05:72:60:DA:6B:86:B4:E3:7E:44:77:E2:06:21:D3:08:87:5B:8F:C4",
+        "F1:A4:22:58:59:16:3D:BF:ED:F0:53:7B:35:72:D3:6C:0B:33:56:88:B1:59:B6:C9:83:9D:64:C0:96:58:80:02"
+      ]
+    }
+  }
+]

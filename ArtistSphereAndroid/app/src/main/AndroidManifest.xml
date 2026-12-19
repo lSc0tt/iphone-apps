@@ -34,6 +34,17 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="artistsphere" />
             </intent-filter>
+            <!-- Event links (artistsphere.app/e/<event>) open the app's ticket screen, not the
+                 browser. Verified by firebase/site/.well-known/assetlinks.json. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="artistsphere.app" />
+                <data android:host="www.artistsphere.app" />
+                <data android:pathPrefix="/e/" />
+            </intent-filter>
         </activity>
 
         <service

@@ -14,6 +14,30 @@ import java.util.UUID
 //   events/{id}/tickets/{code}   Ticket        the host reads (the ID is the QR code's secret)
 //   ticketOrders/{id}            TicketOrder   the host reads (their guest list)
 
+/**
+ * Event links (artistsphere.app/e/<event>) opened on a phone with the app: an Android App Link
+ * (firebase/site/.well-known/assetlinks.json) brings them here instead of the browser, and the app's
+ * own ticket screen opens. artistsphere://e/<event> works too. The same as the iPhone app.
+ */
+object TicketLink {
+    val hosts = setOf("artistsphere.app", "www.artistsphere.app", "artistsphere.web.app")
+
+    /** The event ID in a link, or null if it isn't an event link. */
+    fun eventId(url: String?): String? {
+        val u = runCatching { java.net.URI(url ?: return null) }.getOrNull() ?: return null
+        val path = (u.path ?: "").split("/").filter { it.isNotEmpty() }
+        val parts = when {
+            u.scheme == "artistsphere" -> listOfNotNull(u.host) + path
+            u.scheme == "https" && (u.host ?: "").lowercase() in hosts -> path
+            else -> return null
+        }
+        if (parts.size != 2 || parts[0] != "e") return null
+        val id = parts[1]
+        val ok = id.isNotEmpty() && id.length <= 64 && id.all { it.code < 128 && (it.isLetterOrDigit() || it == '_' || it == '-') }
+        return if (ok) id else null
+    }
+}
+
 /** Limits. firebase/functions/tickets.js checks the same ones. */
 object TicketRules {
     /**

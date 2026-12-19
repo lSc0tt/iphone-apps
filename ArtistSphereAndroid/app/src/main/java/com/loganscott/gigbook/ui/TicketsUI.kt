@@ -444,12 +444,14 @@ private fun QRCamera(onCode: (String) -> Unit) {
 
 /** A profile's Events tab: upcoming events with Tickets buttons. On your own, a way in to sell tickets. */
 @Composable
-fun ProfileEventsTab(events: List<EventListing>, loaded: Boolean, isMine: Boolean, name: String) {
+fun ProfileEventsTab(events: List<EventListing>, loaded: Boolean, isMine: Boolean, name: String, compact: Boolean = false) {
     val nav = LocalNav.current
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (isMine) SecondaryButton("Sell tickets to your events", icon = Icons.Outlined.ConfirmationNumber) { nav.push { EventsScreen() } }
         if (events.isEmpty()) {
-            if (loaded) Empty("No upcoming events", Icons.Outlined.ConfirmationNumber,
+            // Sharing the tab with services and prices: one quiet line, not a big empty screen.
+            if (loaded && compact) Footnote(if (isMine) "No upcoming events. Make one and people buy tickets right here." else "No upcoming shows with tickets right now.")
+            else if (loaded) Empty("No upcoming events", Icons.Outlined.ConfirmationNumber,
                 if (isMine) "Make an event. People buy tickets right here on your profile, or from its ticket link." else "When $name sells tickets to a show, it shows up here.")
             else Loading()
         }
@@ -489,7 +491,7 @@ private fun EventCard(event: EventListing, mine: Boolean) {
 
 /** Pick tickets and pay, without leaving the app. */
 @Composable
-private fun BuyTickets(start: EventListing) {
+fun BuyTickets(start: EventListing) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var event by remember { mutableStateOf(start) }

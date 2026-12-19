@@ -72,6 +72,14 @@ object PayMath {
         return null
     }
 
+    /** The venue fee as one published rule, built from the constants above so it can't drift from them. */
+    val feeRule: String get() {
+        fun pct(permille: Int) = if (permille % 10 == 0) "${permille / 10}%" else "${permille / 10}.${permille % 10}%"
+        return "Artists keep 100%. The venue pays a service fee on top: Artist Sphere's ${pct(PLATFORM_PERMILLE)} " +
+            "(at most ${format(PLATFORM_CAP_CENTS)} a gig) plus payment processing, which is ${pct(BANK_PERMILLE)} " +
+            "(at most ${format(BANK_CAP_CENTS)}) from a bank account or ${pct(CARD_PERMILLE)} + ${CARD_FIXED_CENTS}¢ by card."
+    }
+
     /** Payments are in US dollars whatever the phone's region. */
     fun format(cents: Int): String = NumberFormat.getCurrencyInstance(Locale.US).format(dollars(cents))
 }

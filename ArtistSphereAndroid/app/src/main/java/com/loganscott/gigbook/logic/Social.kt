@@ -210,6 +210,37 @@ class RatingSummary(reviews: List<Review>) {
     val short get() = if (count == 0) "–" else "%.1f".format(average)
 }
 
+/**
+ * Proof that an artist draws, or that a venue books: gigs actually played through Artist Sphere and
+ * how many of the other side came back for more. Built from public reviews, since each one is tied
+ * to a real booking and bookings themselves are private to the two sides.
+ * `subjectRole`: the role of the profile being shown. Only reviews from the other side count.
+ */
+class TrackRecord(reviews: List<Review>, private val subjectRole: Role) {
+    private val byPartner = reviews
+        .filter { it.reviewerRole != subjectRole && it.reviewerRole != Role.FAN && it.bookingId.isNotEmpty() }
+        .groupBy({ it.reviewer }, { it.bookingId })
+        .mapValues { it.value.toSet() }
+
+    /** Booked gigs the other side reviewed. */
+    val gigs = byPartner.values.sumOf { it.size }
+    /** Different venues (or artists, on a venue's page) behind those gigs. */
+    val partners = byPartner.size
+    /** Partners who booked more than once. */
+    val repeatPartners = byPartner.values.count { it.size > 1 }
+
+    /** "12 gigs on Artist Sphere · 3 venues rebooked", or "" when there's nothing to show yet. */
+    val label: String get() {
+        if (gigs == 0) return ""
+        val parts = mutableListOf(if (gigs == 1) "1 gig on Artist Sphere" else "$gigs gigs on Artist Sphere")
+        if (repeatPartners > 0) {
+            val who = if (subjectRole == Role.VENUE) "artist" else "venue"
+            parts += if (repeatPartners == 1) "1 $who rebooked" else "$repeatPartners ${who}s rebooked"
+        }
+        return parts.joinToString(" · ")
+    }
+}
+
 enum class FeedScope {
     FOLLOWING, EVERYONE, GIGS;
 
@@ -286,8 +317,12 @@ enum class ProfileTab(val label: String) {
     ABOUT("About"), POSTS("Posts"), EVENTS("Events"), SERVICES("Services"), REVIEWS("Reviews"), TAGGED("Tagged");
 
     companion object {
-        /** All of them, minus Services when there are none to list (venues). */
-        fun shown(hasServices: Boolean) = entries.filter { hasServices || it != SERVICES }
+        /**
+         * The tabs a profile shows. Services and prices live inside the Events tab (under the
+         * tickets), so there's no separate Services tab.
+         */
+        @Suppress("UNUSED_PARAMETER")
+        fun shown(hasServices: Boolean) = entries.filter { it != SERVICES }
     }
 }
 

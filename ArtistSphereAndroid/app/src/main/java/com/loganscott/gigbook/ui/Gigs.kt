@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -29,57 +30,97 @@ import kotlinx.coroutines.launch
 
 private fun Gig.year() = start.atZone(ZoneId.systemDefault()).year
 
-/**
- * The artists' gig tracker (inside the Pay tab, behind its Pay | Gigs switch, which is `header`):
- * booking requests at the top, this year's money, then every gig.
- */
+/** A big heading that starts each part of the artists' Gigs & Pay page. */
 @Composable
-fun GigsScreen(header: @Composable (() -> Unit)? = null) {
-    val nav = LocalNav.current
+fun PageHeading(text: String) {
+    Text(text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+}
+
+/**
+ * The artists' gig tracker, as the first part of the Gigs & Pay page (PayTabScreen): tonight's show,
+ * booking requests, this year's money, then every gig.
+ */
+fun LazyListScope.gigSections(nav: Navigator) {
     val gigs = GigStore.gigs.sortedByDescending { it.date }
+    val now = Instant.now()
     val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant()
     val upcoming = gigs.filter { it.start >= today }.reversed()
     val past = gigs.filter { it.start < today }
     val owed = past.filter { !it.paid && it.status.counts }.sumOf { it.pay }
-    val waiting = BookingsModel.waitingCount(Session.me, Session.blocked)
     val year = LocalDate.now().year
     val t = GigMath.totals(gigs.filter { it.year() == year }.map { it.figures })
+    val showDay = gigs.lastOrNull { GigPlan.isShowDay(it.start, it.loadInAt, it.setMinutes, it.status, now) }
 
-    Screen("Gigs", navigation = {
-        IconButton({ nav.push { YourVenues() } }) { Icon(Icons.Outlined.Map, "Your venues") }
-    }, actions = {
-        IconButton({ nav.push { GigEditor(Gig(date = Gig.nextShowTime().toEpochMilli()), isNew = true) } }) { Icon(Icons.Default.Add, "Add gig") }
-    }, header = header) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Booking requests live here for artists (the tab bar is full).
-            item {
-                Card {
-                    Row(Modifier.fillMaxWidth().clickable { nav.push { BookingsList() } }, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Inbox, null)
-                        Text("  Booking requests", Modifier.weight(1f))
-                        if (waiting > 0) Badge { Text("$waiting") }
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
-                    }
-                }
+    item { PageHeading("Gigs") }
+    // Tonight's show, big and glanceable, above everything else.
+    if (showDay != null) item(key = "showday") { ShowDayCard(showDay) }
+    // Booking requests live here for artists (the tab bar is full).
+    item {
+        val waiting = BookingsModel.waitingCount(Session.me, Session.blocked)
+        Card {
+            Row(Modifier.fillMaxWidth().clickable { nav.push { BookingsList() } }, verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Inbox, null)
+                Text("  Booking requests", Modifier.weight(1f))
+                if (waiting > 0) Badge { Text("$waiting") }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
             }
-            // This year at a glance; tap for the full Money screen (totals, tax export, settings).
-            item {
-                SectionTitle("Money · $year")
-                Card {
-                    Row(Modifier.fillMaxWidth().clickable { nav.push { MoneyScreen() } }, verticalAlignment = Alignment.CenterVertically) {
-                        Stat("Earned", money(t.income), Modifier.weight(1f))
-                        Stat("Owed", money(t.owed), Modifier.weight(1f), if (t.owed > 0) Color(0xFFE65100) else null)
-                        Stat("Miles", "%.0f".format(t.miles), Modifier.weight(1f))
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
-                    }
-                }
+        }
+    }
+    // This year at a glance; tap for the full Money screen (totals, tax export, settings).
+    item {
+        SectionTitle("Money · $year")
+        Card {
+            Row(Modifier.fillMaxWidth().clickable { nav.push { MoneyScreen() } }, verticalAlignment = Alignment.CenterVertically) {
+                Stat("Earned", money(t.income), Modifier.weight(1f))
+                Stat("Owed", money(t.owed), Modifier.weight(1f), if (t.owed > 0) Color(0xFFE65100) else null)
+                Stat("Miles", "%.0f".format(t.miles), Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
             }
-            if (gigs.isEmpty()) item { Empty("No gigs yet", Icons.Outlined.MusicNote, "Tap + to add your next show: the venue, the pay, the setlist and how far you drove.") }
-            if (upcoming.isNotEmpty()) item { SectionTitle("Coming up") }
-            items(upcoming, key = { it.uid }) { GigRow(it) }
-            if (past.isNotEmpty()) item { SectionTitle("Past") }
-            items(past, key = { it.uid }) { GigRow(it) }
-            if (owed > 0) item { Footnote("${money(owed)} still owed to you.") }
+        }
+    }
+    if (gigs.isEmpty()) item { Empty("No gigs yet", Icons.Outlined.MusicNote, "Tap + to add your next show: the venue, the pay, the setlist and how far you drove.") }
+    if (upcoming.isNotEmpty()) item { SectionTitle("Coming up") }
+    items(upcoming, key = { it.uid }) { GigRow(it) }
+    if (past.isNotEmpty()) item { SectionTitle("Past") }
+    items(past, key = { it.uid }) { GigRow(it) }
+    if (owed > 0) item { Footnote("${money(owed)} still owed to you.") }
+}
+
+/**
+ * Show day at a glance: where, when, who to call and whether it's paid, readable mid-load-in.
+ * Shows from 6 hours before load-in until an hour after the set (GigPlan.isShowDay).
+ */
+@Composable
+private fun ShowDayCard(g: Gig) {
+    val context = LocalContext.current
+    var now by remember { mutableStateOf(Instant.now()) }
+    LaunchedEffect(g.uid) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            now = Instant.now()
+        }
+    }
+    SectionTitle("Show day")
+    Card {
+        Text(GigPlan.countdown(g.start, g.loadInAt, g.setMinutes, now), style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold, color = Pink)
+        Text(g.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            g.loadInAt?.let { Stat("Load-in", it.time(), Modifier) }
+            Stat("Set", g.start.time(), Modifier)
+            if (g.setMinutes > 0) Stat("Length", GigPlan.setLength(g.setMinutes), Modifier)
+            if (g.pay > 0) Stat(if (g.paid) "Paid" else "Pay", money(g.pay), Modifier, if (g.paid) Color(0xFF2E7D32) else null)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GigPlan.directionsURL(g.venueAddress, g.latitude, g.longitude)?.let { u ->
+                OutlinedButton({ open(context, u) }) { Icon(Icons.Default.DirectionsCar, null); Text(" Directions") }
+            }
+            GigPlan.phoneURL(g.contactPhone)?.let { u -> OutlinedButton({ open(context, u) }) { Icon(Icons.Default.Phone, null); Text(" Call") } }
+            GigPlan.phoneURL(g.contactPhone, "sms")?.let { u -> OutlinedButton({ open(context, u) }) { Icon(Icons.Default.Sms, null); Text(" Text") } }
+        }
+        if (g.contactName.isNotBlank()) Footnote("Ask for ${g.contactName.trim()}")
+        if (g.pay > 0 && !g.paid && g.start < now) {
+            PrimaryButton("Mark as paid", icon = Icons.Default.CheckCircle) { GigStore.upsert(g.copy(paid = true)) }
         }
     }
 }
@@ -124,7 +165,7 @@ private fun GigRow(g: Gig) {
 }
 
 @Composable
-private fun GigEditor(start: Gig, isNew: Boolean) {
+fun GigEditor(start: Gig, isNew: Boolean) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -277,7 +318,7 @@ private fun MoneyScreen() {
 
 /** Every venue you've played or will play, each opening in Google Maps (the iPhone app shows a map). */
 @Composable
-private fun YourVenues() {
+fun YourVenues() {
     val context = LocalContext.current
     val placed = GigStore.gigs.filter { it.hasPlace }.sortedByDescending { it.date }
     Screen("Your venues") { pad ->

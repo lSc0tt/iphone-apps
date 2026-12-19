@@ -10,11 +10,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import com.loganscott.gigbook.data.Backend
 import com.loganscott.gigbook.data.GigStore
 import com.loganscott.gigbook.data.Push
 import com.loganscott.gigbook.data.Session
 import com.loganscott.gigbook.data.StripeSheet
+import com.loganscott.gigbook.logic.TicketLink
 import com.loganscott.gigbook.ui.ArtistSphereTheme
 import com.loganscott.gigbook.ui.Root
 
@@ -32,6 +34,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Goes up when the app comes back from Stripe's payout sign-up (artistsphere://payouts/...). */
         val returns = mutableIntStateOf(0)
+
+        /** An event link someone opened (TicketLink), waiting until they're signed in to show its tickets. */
+        val ticketLink = mutableStateOf<String?>(null)
     }
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -39,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) TicketLink.eventId(intent?.dataString)?.let { ticketLink.value = it }
         setContent {
             ArtistSphereTheme {
                 StripeSheet.Install()
@@ -49,7 +55,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.data?.scheme == "artistsphere") returns.intValue++
+        // Event links (artistsphere.app/e/<event>) open the ticket screen in the app.
+        val event = TicketLink.eventId(intent.dataString)
+        if (event != null) ticketLink.value = event
+        else if (intent.data?.scheme == "artistsphere") returns.intValue++
     }
 
     /** Pushes and gig reminders need permission on Android 13 and later. Asked once, after sign-in. */

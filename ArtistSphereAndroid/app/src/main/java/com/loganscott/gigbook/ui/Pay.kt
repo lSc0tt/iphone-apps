@@ -3,6 +3,7 @@ package com.loganscott.gigbook.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -23,99 +24,116 @@ import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 /**
- * The artists' Pay tab: payments and the gig tracker, switched at the top (the waiting booking
- * requests count is on the tab and the Gigs side). Venues get PayScreen on its own.
+ * The artists' Pay tab: one page you scroll, the gig tracker (with booking requests) first and
+ * payments under it. Your venues and + are in the top bar; the waiting booking requests count is on
+ * the tab. Venues get PayScreen on its own.
  */
 @Composable
 fun PayTabScreen() {
-    var gigs by rememberSaveable { mutableStateOf(false) }
-    val waiting = BookingsModel.waitingCount(Session.me, Session.blocked)
-    val switch: @Composable () -> Unit = {
-        Segmented(listOf(false, true), gigs, { if (it) (if (waiting > 0) "Gigs ($waiting)" else "Gigs") else "Pay" }) { gigs = it }
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val busy = rememberBusy()
+    LaunchedEffect(Session.me, MainActivity.returns.intValue) { runCatching { Pay.refreshPayouts() } }
+    Screen("Gigs & Pay", back = false, navigation = {
+        IconButton({ nav.push { YourVenues() } }) { Icon(Icons.Outlined.Map, "Your venues") }
+    }, actions = {
+        IconButton({ nav.push { GigEditor(Gig(date = Gig.nextShowTime().toEpochMilli()), isNew = true) } }) { Icon(Icons.Default.Add, "Add gig") }
+    }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            gigSections(nav)
+            item { Spacer(Modifier.height(12.dp)); PageHeading("Pay") }
+            paySections(nav, context, scope, busy)
+        }
     }
-    if (gigs) GigsScreen(header = switch) else PayScreen(header = switch)
+    Notice(busy.error) { busy.error = null }
 }
 
 /** The Pay tab: set up payouts (to get paid), pay someone you've booked or messaged, tickets, and every payment. */
 @Composable
-fun PayScreen(header: @Composable (() -> Unit)? = null) {
+fun PayScreen() {
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val me = Session.me
     val busy = rememberBusy()
-    val list = PayModel.visible(Session.blocked)
-    val year = LocalDate.now().year
-    val (received, sent) = PaymentList.totals(PayModel.payments, me, year)
 
     // Stripe may have finished checking someone's details since the last visit, or they've just
     // come back from Stripe's form (artistsphere://payouts/...).
-    LaunchedEffect(me, MainActivity.returns.intValue) { runCatching { Pay.refreshPayouts() } }
+    LaunchedEffect(Session.me, MainActivity.returns.intValue) { runCatching { Pay.refreshPayouts() } }
 
-    Screen("Pay", back = false, header = header) { pad ->
+    Screen("Pay", back = false) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                SectionTitle("Getting paid")
-                Card {
-                    when (PayModel.stage) {
-                        PayoutAccount.Stage.NONE -> TextButton({ scope.launch { busy.run { open(context, Pay.setupLink()) } } }, enabled = !busy.working) {
-                            Icon(Icons.Outlined.AccountBalance, null); Text(" Set up payouts")
-                        }
-                        PayoutAccount.Stage.UNFINISHED -> TextButton({ scope.launch { busy.run { open(context, Pay.setupLink()) } } }, enabled = !busy.working) {
-                            Icon(Icons.Outlined.ErrorOutline, null)
-                            Text(if (PayModel.payout?.detailsSubmitted == true) " Stripe is checking your details" else " Finish setting up payouts")
-                        }
-                        PayoutAccount.Stage.READY -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Verified, null, tint = Color(0xFF2E7D32))
-                                Text("  You can get paid", color = Color(0xFF2E7D32))
-                            }
-                            TextButton({ scope.launch { busy.run { open(context, Pay.dashboardLink()) } } }, enabled = !busy.working) {
-                                Icon(Icons.Outlined.OpenInNew, null); Text(" Balance, payouts and bank")
-                            }
-                        }
-                    }
-                    if (busy.working) LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-                Footnote(when (PayModel.stage) {
-                    PayoutAccount.Stage.NONE -> "Payments go through Stripe. You'll give Stripe your name, the last four of your SSN (or your business's EIN) and a bank account, once. Artist Sphere never sees them."
-                    PayoutAccount.Stage.UNFINISHED -> if (PayModel.payout?.detailsSubmitted == true) "Stripe sometimes needs a day to check. Tap to see if it needs anything else."
-                        else "Stripe still needs a few details before people can pay you."
-                    PayoutAccount.Stage.READY -> "Money people send you lands in your bank, usually within 2 business days."
-                })
-            }
-            // Venues pay the artists they book; artists are the ones getting paid (PayRules).
-            if (PayRules.canPay(Session.role)) item {
-                PrimaryButton("Pay an artist", icon = Icons.Default.Send) {
-                    val people = PayPeople.from(BookingsModel.all, ConnectModel.chats, me, Session.role ?: Role.VENUE, Session.blocked)
-                    nav.push { PayPersonPicker(people) { p -> nav.pop(); nav.push { PayForm(p) } } }
-                }
-                Footnote("Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card or Google Pay. They get the full amount; a service fee is added on top.")
-            }
-            item {
-                SectionTitle("Tickets")
-                // Artists sell tickets to their shows; they don't buy them in the app (TicketRules).
-                val buys = TicketRules.canBuy(Session.role)
-                Card {
-                    if (buys) LabeledRow("Your tickets", "") { nav.push { MyTicketsScreen() } }
-                    LabeledRow("Sell tickets", "") { nav.push { EventsScreen() } }
-                }
-                Footnote(if (buys) "Your tickets: shows you've bought tickets to, ready to scan at the door. Sell tickets: people buy right in the app with a card or Google Pay, and you scan them in at the door."
-                    else "Sell tickets to your shows: fans buy from your ticket link with a card or Google Pay, and you scan them in at the door.")
-            }
-            if (received > 0 || sent > 0) item {
-                SectionTitle("$year through Artist Sphere")
-                Card {
-                    LabeledRow("Received", PayMath.format(received))
-                    LabeledRow("Sent", PayMath.format(sent))
-                }
-            }
-            item { SectionTitle("Payments") }
-            if (PayModel.loaded && list.isEmpty()) item { Footnote("No payments yet.") }
-            items(list, key = { it.id }) { p -> PaymentRow(p, me) { nav.push { PaymentDetail(p) } } }
+            paySections(nav, context, scope, busy)
         }
     }
     Notice(busy.error) { busy.error = null }
+}
+
+/** Payouts, paying someone, tickets and every payment: the Pay screen, or the bottom of Gigs & Pay. */
+private fun LazyListScope.paySections(nav: Navigator, context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope, busy: Busy) {
+    val me = Session.me
+    val list = PayModel.visible(Session.blocked)
+    val year = LocalDate.now().year
+    val (received, sent) = PaymentList.totals(PayModel.payments, me, year)
+    item {
+        SectionTitle("Getting paid")
+        Card {
+            when (PayModel.stage) {
+                PayoutAccount.Stage.NONE -> TextButton({ scope.launch { busy.run { open(context, Pay.setupLink()) } } }, enabled = !busy.working) {
+                    Icon(Icons.Outlined.AccountBalance, null); Text(" Set up payouts")
+                }
+                PayoutAccount.Stage.UNFINISHED -> TextButton({ scope.launch { busy.run { open(context, Pay.setupLink()) } } }, enabled = !busy.working) {
+                    Icon(Icons.Outlined.ErrorOutline, null)
+                    Text(if (PayModel.payout?.detailsSubmitted == true) " Stripe is checking your details" else " Finish setting up payouts")
+                }
+                PayoutAccount.Stage.READY -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Verified, null, tint = Color(0xFF2E7D32))
+                        Text("  You can get paid", color = Color(0xFF2E7D32))
+                    }
+                    TextButton({ scope.launch { busy.run { open(context, Pay.dashboardLink()) } } }, enabled = !busy.working) {
+                        Icon(Icons.Outlined.OpenInNew, null); Text(" Balance, payouts and bank")
+                    }
+                }
+            }
+            if (busy.working) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        Footnote(when (PayModel.stage) {
+            PayoutAccount.Stage.NONE -> "Payments go through Stripe. You'll give Stripe your name, the last four of your SSN (or your business's EIN) and a bank account, once. Artist Sphere never sees them."
+            PayoutAccount.Stage.UNFINISHED -> if (PayModel.payout?.detailsSubmitted == true) "Stripe sometimes needs a day to check. Tap to see if it needs anything else."
+                else "Stripe still needs a few details before people can pay you."
+            PayoutAccount.Stage.READY -> "Money people send you lands in your bank, usually within 2 business days."
+        })
+    }
+    // Venues pay the artists they book; artists are the ones getting paid (PayRules).
+    if (PayRules.canPay(Session.role)) item {
+        PrimaryButton("Pay an artist", icon = Icons.Default.Send) {
+            val people = PayPeople.from(BookingsModel.all, ConnectModel.chats, me, Session.role ?: Role.VENUE, Session.blocked)
+            nav.push { PayPersonPicker(people) { p -> nav.pop(); nav.push { PayForm(p) } } }
+        }
+        Footnote("Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card or Google Pay. " + PayMath.feeRule)
+    }
+    item {
+        SectionTitle("Tickets")
+        // Artists sell tickets to their shows; they don't buy them in the app (TicketRules).
+        val buys = TicketRules.canBuy(Session.role)
+        Card {
+            if (buys) LabeledRow("Your tickets", "") { nav.push { MyTicketsScreen() } }
+            LabeledRow("Sell tickets", "") { nav.push { EventsScreen() } }
+        }
+        Footnote(if (buys) "Your tickets: shows you've bought tickets to, ready to scan at the door. Sell tickets: people buy right in the app with a card or Google Pay, and you scan them in at the door."
+            else "Sell tickets to your shows: fans buy from your ticket link with a card or Google Pay, and you scan them in at the door.")
+    }
+    if (received > 0 || sent > 0) item {
+        SectionTitle("$year through Artist Sphere")
+        Card {
+            LabeledRow("Received", PayMath.format(received))
+            LabeledRow("Sent", PayMath.format(sent))
+        }
+    }
+    item { SectionTitle("Payments") }
+    if (PayModel.loaded && list.isEmpty()) item { Footnote("No payments yet.") }
+    items(list, key = { it.id }) { p -> PaymentRow(p, me) { nav.push { PaymentDetail(p) } } }
 }
 
 @Composable
@@ -232,7 +250,7 @@ fun PayForm(person: PayPerson, amount: Double = 0.0, bookingId: String = "", sta
                     LabeledRow("You pay", PayMath.format(q.total), bold = true)
                 }
                 Footnote(if (method == PayMethod.BANK) "You'll log in to your bank in Stripe's secure window. Artist Sphere never sees your bank details. The money leaves your account now and reaches ${person.name} in about 4 business days."
-                    else "The service fee covers card processing and Artist Sphere.")
+                    else PayMath.feeRule)
             }
             if (payable == false) Footnote("${person.name} hasn't set up payouts yet. Ask them to open the Pay tab and tap Set up payouts.", Color(0xFFE65100))
             PrimaryButton(if (cents > 0) "Pay ${PayMath.format(q.total)}" else "Pay", busy = busy.working,

@@ -170,6 +170,35 @@ object GigPlan {
         return ReminderPlan(dayOf, payChase)
     }
 
+    /**
+     * Show day: from 6 hours before load-in (or the set) until the set should be over, plus an hour
+     * to pack up. A set with no length is given 3 hours.
+     */
+    fun isShowDay(start: Instant, loadIn: Instant?, setMinutes: Int, status: GigStatus, now: Instant): Boolean {
+        if (status != GigStatus.CONFIRMED) return false
+        val from = minOf(loadIn ?: start, start).minusSeconds(6 * 3600L)
+        val until = start.plusSeconds((if (setMinutes > 0) setMinutes else 180) * 60L + 3600L)
+        return now >= from && now <= until
+    }
+
+    /** "Load-in in 1 h 20 min", "Set in 45 min", "On stage now", "Set's over". */
+    fun countdown(start: Instant, loadIn: Instant?, setMinutes: Int, now: Instant): String {
+        fun until(d: Instant): String {
+            val secs = d.epochSecond - now.epochSecond
+            return setLength(maxOf(1, ((secs + 59) / 60).toInt()))
+        }
+        if (loadIn != null && loadIn > now) return "Load-in in ${until(loadIn)}"
+        if (start > now) return "Set in ${until(start)}"
+        val end = start.plusSeconds((if (setMinutes > 0) setMinutes else 180) * 60L)
+        return if (now < end) "On stage now" else "Set's over"
+    }
+
+    /** A Google Maps driving-directions link to the venue, or null with nowhere to go. */
+    fun directionsURL(address: String, latitude: Double?, longitude: Double?): String? {
+        val dest = if (latitude != null && longitude != null) "$latitude,$longitude" else address.trim().ifEmpty { return null }
+        return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + java.net.URLEncoder.encode(dest, "UTF-8")
+    }
+
     /** "45 min", "2 h", "1 h 30 min". */
     fun setLength(minutes: Int): String {
         val h = minutes / 60

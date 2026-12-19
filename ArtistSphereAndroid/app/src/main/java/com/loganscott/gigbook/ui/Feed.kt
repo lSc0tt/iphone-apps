@@ -82,10 +82,10 @@ fun FeedScreen() {
             }
         }
     }), actions = {
-        // Finding artists and venues (what the Discover tab was). Posting is on your own profile;
-        // messages are their own tab.
-        IconButton({ nav.push { if (role == Role.VENUE) FindArtistsScreen() else DiscoverScreen() } }) {
-            Icon(Icons.Default.Search, if (role == Role.VENUE) "Find artists" else "Discover artists and venues")
+        // Artists and fans have a Discover tab; venues find artists from here. Posting is on your
+        // own profile; messages are their own tab.
+        if (role == Role.VENUE) IconButton({ nav.push { FindArtistsScreen() } }) {
+            Icon(Icons.Default.Search, "Find artists")
         }
     }) { pad ->
         PullToRefreshBox(loading && posts.isNotEmpty(), { scope.launch { load() } }, Modifier.padding(pad)) {

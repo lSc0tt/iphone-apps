@@ -19,7 +19,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.loganscott.gigbook.MainActivity
 import com.loganscott.gigbook.data.*
+import com.loganscott.gigbook.logic.EventStatus
 import com.loganscott.gigbook.logic.Role
+import com.loganscott.gigbook.logic.TicketRules
 
 /** Welcome (artist or venue, then sign in) until there's an account; then that side's tabs. */
 @Composable
@@ -57,10 +59,10 @@ fun Root() {
 private class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val badge: () -> Int = { 0 }, val root: @androidx.compose.runtime.Composable () -> Unit)
 
 /**
- * Artists: Home · Messages · Pay (with Gigs and booking requests behind its Pay | Gigs switch) · Profile.
- * Venues: Home · Messages · Requests · Pay · Profile.
- * Fans: Home · Messages · Tickets · Profile.
- * Discover is behind Home's search button, and posting is on your own profile. The same as the iPhone app.
+ * Artists: Home · Discover · Messages · Pay (Gigs & Pay on one page, with booking requests) · Profile.
+ * Venues: Home · Messages · Requests · Pay · Profile (finding artists is behind Home's search button).
+ * Fans: Home · Discover · Messages · Tickets · Profile.
+ * Posting is on your own profile. The same as the iPhone app.
  */
 @Composable
 private fun Tabs(role: Role) {
@@ -69,15 +71,18 @@ private fun Tabs(role: Role) {
     val unread = { ConnectModel.unreadChats(Session.blocked) }
     val tabs = remember(role) {
         val messages = Tab("Messages", Icons.AutoMirrored.Outlined.Send, Icons.AutoMirrored.Filled.Send, unread) { InboxScreen() }
+        val discover = Tab("Discover", Icons.Outlined.Search, Icons.Filled.Search) { DiscoverScreen() }
         when (role) {
             Role.FAN -> listOf(
                 Tab("Home", Icons.Outlined.Home, Icons.Filled.Home) { FeedScreen() },
+                discover,
                 messages,
                 Tab("Tickets", Icons.Outlined.ConfirmationNumber, Icons.Filled.ConfirmationNumber) { MyTicketsScreen() },
                 Tab("Profile", Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle) { FanAccountScreen() },
             )
             Role.ARTIST -> listOf(
                 Tab("Home", Icons.Outlined.Home, Icons.Filled.Home) { FeedScreen() },
+                discover,
                 messages,
                 Tab("Pay", Icons.Outlined.Paid, Icons.Filled.Paid, waiting) { PayTabScreen() },
                 Tab("Profile", Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle) { AccountScreen() },
@@ -93,6 +98,28 @@ private fun Tabs(role: Role) {
     }
     val navs = remember(role) { tabs.map { Navigator(it.root) } }
     var selected by rememberSaveable { mutableIntStateOf(0) }
+
+    // An opened event link (artistsphere.app/e/<event>): the ticket screen, or why it can't be bought.
+    var linkMessage by remember { mutableStateOf<String?>(null) }
+    val link = MainActivity.ticketLink.value
+    LaunchedEffect(link) {
+        val id = link ?: return@LaunchedEffect
+        MainActivity.ticketLink.value = null
+        linkMessage = try {
+            val e = Tickets.event(id)
+            when {
+                e == null -> "That event isn't on Artist Sphere anymore."
+                !TicketRules.canBuy(role) -> "Artists sell tickets rather than buy them. Share the link with fans instead."
+                !e.canBuy() -> when {
+                    e.isCancelled -> "This event was cancelled."
+                    e.status == EventStatus.PAUSED -> "Tickets for ${e.title} aren't on sale yet."
+                    else -> "${e.title} is sold out or over."
+                }
+                else -> { navs[selected].push { BuyTickets(e) }; null }
+            }
+        } catch (e: Exception) { e.friendly }
+    }
+    Notice(linkMessage, "Tickets") { linkMessage = null }
 
     // Artists: accepted bookings become gigs, and gigs paid through Artist Sphere are marked paid.
     if (role == Role.ARTIST) {

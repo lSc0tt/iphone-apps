@@ -18,6 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -356,6 +358,12 @@ private fun ProfilePage(
                             Icon(Icons.Default.Star, null, Modifier.size(16.dp), tint = Color(0xFFFFC107))
                             Text(" ${r.short} · ${if (r.count == 1) "1 review" else "${r.count} reviews"}", style = MaterialTheme.typography.bodyMedium)
                         }
+                        val record = TrackRecord(stats.reviews, identity.role).label
+                        if (record.isNotEmpty()) Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Track record: $record" },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Verified, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(" $record", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         if (headline.isNotEmpty()) Text(headline, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                         if (bio.isNotEmpty()) Text(bio, Modifier.clickable { bioExpanded = !bioExpanded }, style = MaterialTheme.typography.bodyMedium,
                             maxLines = if (bioExpanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
@@ -391,14 +399,29 @@ private fun ProfilePage(
                         if (isMine) "Photos and videos of you" else "No tagged posts",
                         if (isMine) "When an artist or venue tags you in a post, it shows up here, with where it was." else "When people tag ${identity.name} in a post, it shows up here.",
                         Icons.Outlined.AccountBox) { stats.removed(it) }
-                    ProfileTab.EVENTS -> ProfileEventsTab(TicketMath.upcoming(stats.events), stats.loaded, isMine, identity.name)
-                    ProfileTab.SERVICES -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { services?.invoke() }
+                    // One tab for an artist's tickets and their services and prices: tickets on top, then
+                    // the services under a divider. Venues have no services, so they see just the tickets.
+                    ProfileTab.EVENTS, ProfileTab.SERVICES -> Column {
+                        if (services != null) Text("Tickets", Modifier.padding(start = 16.dp, top = 16.dp),
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        ProfileEventsTab(TicketMath.upcoming(stats.events), stats.loaded, isMine, identity.name, compact = services != null)
+                        if (services != null) {
+                            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Text("Services & prices", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                services()
+                            }
+                        }
+                    }
                     ProfileTab.REVIEWS -> if (stats.reviews.isEmpty()) {
                         Empty(if (stats.loaded) "No reviews yet" else "Loading…", Icons.Outlined.StarOutline,
                             "Reviews come from artists and venues after a gig booked on Artist Sphere.")
                     } else Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         val r = stats.rating
-                        Text("${r.short} ★ from ${r.count} ${if (r.count == 1) "review" else "reviews"}", fontWeight = FontWeight.Bold)
+                        Column {
+                            Text("${r.short} ★ from ${r.count} ${if (r.count == 1) "review" else "reviews"}", fontWeight = FontWeight.Bold)
+                            Footnote("Every review comes from a gig booked and played through Artist Sphere.")
+                        }
                         stats.reviews.forEach { ReviewRow(it); HorizontalDivider() }
                     }
                     ProfileTab.ABOUT -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { about() }
