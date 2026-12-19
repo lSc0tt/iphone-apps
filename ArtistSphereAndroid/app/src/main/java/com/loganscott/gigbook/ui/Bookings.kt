@@ -52,7 +52,25 @@ fun DiscoverScreen() {
     // Fans have no profile, so their city is the private one on their account.
     val fan = Session.role == Role.FAN
     val city = if (fan) Session.city else SocialModel.me?.city ?: ""
+    var onMap by rememberSaveable { mutableStateOf(false) }
+    val controls = @Composable {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SearchField(text, { text = it }, if (venuesTab) "Venue, city or genre" else "Name, genre or style")
+            Segmented(listOf(true, false), venuesTab, { if (it) "Venues" else "Artists" }) { venuesTab = it }
+            if (venuesTab) Picker("Type", listOf<VenueKind?>(null) + VenueKind.entries, kind, { it?.label ?: "Any type" }) { kind = it }
+            if (venuesTab) Segmented(listOf(false, true), onMap, { if (it) "Map" else "List" }) { onMap = it }
+        }
+    }
     Screen("Discover") { pad ->
+        // The map takes the rest of the screen and doesn't scroll, so dragging moves the map.
+        if (venuesTab && onMap) {
+            Column(Modifier.padding(pad).fillMaxSize()) {
+                controls()
+                VenueMap(VenueSearch.filter(venues, text, city, kind, Session.blocked), city, { v -> nav.push { VenueProfileView(v) } },
+                    Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
+            }
+            return@Screen
+        }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (fan) item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -61,13 +79,7 @@ fun DiscoverScreen() {
                     Footnote(if (city.isEmpty()) "Add your city to see venues and artists there first." else "Venues and artists in $city come first.")
                 }
             }
-            item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SearchField(text, { text = it }, if (venuesTab) "Venue, city or genre" else "Name, genre or style")
-                    Segmented(listOf(true, false), venuesTab, { if (it) "Venues" else "Artists" }) { venuesTab = it }
-                    if (venuesTab) Picker("Type", listOf<VenueKind?>(null) + VenueKind.entries, kind, { it?.label ?: "Any type" }) { kind = it }
-                }
-            }
+            item { controls() }
             if (venuesTab) {
                 val shown = VenueSearch.filter(venues, text, city, kind, Session.blocked)
                 if (shown.isEmpty()) item { if (loading) Loading() else Empty("No venues found", Icons.Outlined.Business, error ?: "Try another type or search. New venues join every week.") }
