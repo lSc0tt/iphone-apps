@@ -433,9 +433,11 @@ private enum GoogleTiles {
     static let base = "https://artistsphere.app/api/maptiles"
     /// Streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js).
     static let style = "venues"
+    /// Bumped when TILE_STYLES changes, so phones drop map squares saved in the old look.
+    static let version = 2
 
     static func tileURL(z: Int, x: Int, y: Int) -> URL {
-        URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)")!
+        URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)&v=\(version)")!
     }
 
     /// Proof the request is from a signed-in person in the real app: a Firebase ID token and an App
