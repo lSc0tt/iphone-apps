@@ -1,7 +1,7 @@
-// Google Maps for the Android and web apps: venue/address search, city search, music venues near a spot, driving
-// distance, and the map itself (Map Tiles). The iPhone app uses Apple Maps (MapKit), which is free
-// and runs on the phone; Android and the web have no Apple Maps, so they ask Google through these
-// functions instead. The Google key never leaves this server: it's in Secret Manager
+// Google Maps for the apps: venue/address search, city search, music venues near a spot, driving
+// distance, and the map itself (Map Tiles). Android and the web use all of these; the iPhone app
+// uses mapTiles for Discover's venue map (the "venues" style) and Apple's free MapKit for the rest.
+// The Google key never leaves this server: it's in Secret Manager
 // (firebase functions:secrets:set GOOGLE_MAPS_KEY).
 //
 // The key needs these APIs turned on in Google Cloud (console.cloud.google.com → APIs & Services, in
@@ -76,24 +76,50 @@ const hasLocation = (p) => p.location && Number.isFinite(p.location.latitude) &&
 // key stays here. Google needs a session token for tiles; one lasts about two weeks and is shared by
 // every user, so each server instance makes one and reuses it.
 
-let tileSession = null; // { token, expiresMs }
+// Map looks, picked with ?style= on a tile or viewport request. "standard" is Google's normal
+// roadmap (Android and the web). "venues" is the iPhone's Discover map: nothing but land, water and
+// roads, with the roads in Artist Sphere's red, so the only other thing on it is the venue pins. No
+// businesses, parks, transit or labels at all (Map Tiles style reference).
+const TILE_STYLES = {
+  standard: null,
+  venues: [
+    { featureType: "all", elementType: "labels", stylers: [{ visibility: "off" }] },
+    { featureType: "poi", stylers: [{ visibility: "off" }] },
+    { featureType: "transit", stylers: [{ visibility: "off" }] },
+    { featureType: "administrative", stylers: [{ visibility: "off" }] },
+    { featureType: "landscape", elementType: "geometry", stylers: [{ color: "#f5f3f1" }] },
+    { featureType: "water", elementType: "geometry", stylers: [{ color: "#d6dde3" }] },
+    { featureType: "road", elementType: "geometry.stroke", stylers: [{ visibility: "off" }] },
+    { featureType: "road.highway", elementType: "geometry.fill", stylers: [{ color: "#d10035" }] },
+    { featureType: "road.arterial", elementType: "geometry.fill", stylers: [{ color: "#fe0557" }] },
+    { featureType: "road.local", elementType: "geometry.fill", stylers: [{ color: "#ff9cb3" }] },
+  ],
+};
 
-async function tilesSessionToken(fresh = false) {
-  if (!fresh && tileSession && tileSession.expiresMs - Date.now() > 24 * 3600 * 1000) return tileSession.token;
+const tileSessions = new Map(); // style → { token, expiresMs }
+
+async function tilesSessionToken(style = "standard", fresh = false) {
+  const s = tileSessions.get(style);
+  if (!fresh && s && s.expiresMs - Date.now() > 24 * 3600 * 1000) return s.token;
+  const styles = TILE_STYLES[style];
   const res = await fetch(`https://tile.googleapis.com/v1/createSession?key=${encodeURIComponent(GOOGLE_MAPS_KEY.value())}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     // highDpi + 2x: 512-pixel tiles drawn at 256 points, so the map is sharp on phones and retina screens.
-    body: JSON.stringify({ mapType: "roadmap", language: "en-US", region: "US", scale: "scaleFactor2x", highDpi: true }),
+    body: JSON.stringify({
+      mapType: "roadmap", language: "en-US", region: "US", scale: "scaleFactor2x", highDpi: true,
+      ...(styles ? { styles } : {}),
+    }),
     signal: AbortSignal.timeout(10000),
   });
   if (!res.ok) {
-    logger.error("map tiles session failed", { status: res.status, body: (await res.text()).slice(0, 500) });
+    logger.error("map tiles session failed", { style, status: res.status, body: (await res.text()).slice(0, 500) });
     throw new Error("tiles session");
   }
   const d = await res.json();
-  tileSession = { token: String(d.session), expiresMs: Number(d.expiry) * 1000 || Date.now() + 7 * 24 * 3600 * 1000 };
-  return tileSession.token;
+  const made = { token: String(d.session), expiresMs: Number(d.expiry) * 1000 || Date.now() + 7 * 24 * 3600 * 1000 };
+  tileSessions.set(style, made);
+  return made.token;
 }
 
 // Tiles come dozens at a time as people pan, so a Firestore write per tile (the callables' limiter)
@@ -241,6 +267,7 @@ module.exports = ({ db }) => {
      *   GET /api/maptiles/{z}/{x}/{y}  → a 512-pixel PNG roadmap tile
      *   GET /api/maptiles/viewport?zoom=&north=&south=&east=&west=  → { copyright }, the data credit
      *     Google requires under the map for that area.
+     * Both take an optional ?style= (TILE_STYLES): "standard" (the default) or "venues".
      * The apps send `Authorization: Bearer <Firebase ID token>` and `X-Firebase-AppCheck`. Responses
      * keep Google's Cache-Control and ETag (its terms say to honor them) but are always `private`,
      * so only that person's browser or phone keeps a copy.
@@ -281,6 +308,8 @@ module.exports = ({ db }) => {
       // The path after /api/maptiles (Hosting keeps the full path; a direct call to the function doesn't).
       const path = req.path.replace(/^\/api\/maptiles/, "").replace(/^\/+|\/+$/g, "");
       const key = encodeURIComponent(GOOGLE_MAPS_KEY.value());
+      const style = req.query.style === undefined ? "standard" : String(req.query.style);
+      if (!Object.prototype.hasOwnProperty.call(TILE_STYLES, style)) { res.status(400).json({ error: "Bad style." }); return; }
 
       try {
         if (path === "viewport") {
@@ -291,7 +320,7 @@ module.exports = ({ db }) => {
           const west = num(req.query.west, -180, 180);
           if ([zoom, north, south, east, west].includes(null)) { res.status(400).json({ error: "Bad viewport." }); return; }
           const ask = async (fresh) => fetch(
-            `https://tile.googleapis.com/tile/v1/viewport?session=${encodeURIComponent(await tilesSessionToken(fresh))}&key=${key}` +
+            `https://tile.googleapis.com/tile/v1/viewport?session=${encodeURIComponent(await tilesSessionToken(style, fresh))}&key=${key}` +
             `&zoom=${zoom}&north=${north}&south=${south}&east=${east}&west=${west}`,
             { signal: AbortSignal.timeout(8000) },
           );
@@ -312,7 +341,7 @@ module.exports = ({ db }) => {
 
         const etag = req.get("If-None-Match");
         const ask = async (fresh) => fetch(
-          `https://tile.googleapis.com/v1/2dtiles/${z}/${x}/${y}?session=${encodeURIComponent(await tilesSessionToken(fresh))}&key=${key}`,
+          `https://tile.googleapis.com/v1/2dtiles/${z}/${x}/${y}?session=${encodeURIComponent(await tilesSessionToken(style, fresh))}&key=${key}`,
           { headers: etag ? { "If-None-Match": etag } : {}, signal: AbortSignal.timeout(8000) },
         );
         let g = await ask(false);

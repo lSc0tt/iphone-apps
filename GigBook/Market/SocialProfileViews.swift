@@ -298,8 +298,9 @@ struct DiscoverView: View {
     @State private var loadedTabs: Set<Tab> = []
     @State private var loading = false
     @State private var error: String?
-    /// Venues on a map (VenueMapView) instead of a list.
-    @State private var onMap = false
+    /// Venues on a map (VenueMapView), which is what Discover opens to. The toolbar button switches
+    /// to the list.
+    @State private var onMap = true
 
     /// Pushed from Home's search button, inside Home's navigation stack.
     var embedded = false

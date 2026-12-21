@@ -15,7 +15,10 @@ phone: no servers, no API keys, no costs that grow with users.
 Artist Sphere's logo (app icon, launch screen, welcome screen) comes from `node tools/artistsphere-logo.mjs`.
 
 Venue search and driving distance use **Apple Maps (MapKit)**, which is free and needs no API
-key. Google Places would cost money per search and need a Firebase proxy.
+key. Google Places would cost money per search and need a Firebase proxy. The one Google piece on
+iPhone is **Discover's venue map**: Google map tiles in a plain style (roads in Artist Sphere's red,
+no businesses, labels or transit) with every venue as a pink pin, fetched through the `mapTiles`
+function (`?style=venues`) so the Google key stays on the server.
 
 Artist Sphere is the exception to "runs entirely on the phone": its network (accounts, profiles, posts,
 comments, likes, follows, reviews, bookings, messages, photos) runs on **Firebase**. The gig tracker
