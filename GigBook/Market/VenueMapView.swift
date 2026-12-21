@@ -1,16 +1,21 @@
 import FirebaseAppCheck
 import FirebaseAuth
+import FirebaseFunctions
 import MapKit
 import SwiftUI
 
-/// Discover's venue map: every Artist Sphere venue as a little pink pin on a plain Google map, with
-/// nothing else on it, just the roads in Artist Sphere's red. No businesses, labels, transit or "search this
-/// area". Pinch, drag, double-tap or scroll to zoom.
+/// Discover's venue map: a Google street map (street names, towns, parks, roads in hot pink, no red)
+/// showing only the kinds of places artists play:
+/// - Artist Sphere venues: hot pink pins, always shown.
+/// - Bars, clubs, live music venues, theaters and event spaces on Google Maps: smaller white pins.
+///   They load on their own once you're zoomed in to a town, one search per new area.
+/// Google's own business icons are hidden, so nothing else is on the map. Tap a pin for its name,
+/// and a card below to open it. Pinch, drag, double-tap or scroll to zoom.
 ///
-/// The map pictures are Google roadmap tiles in the "venues" style, fetched through the mapTiles
-/// Cloud Function (firebase/functions/places.js), so no Google key is in the app. MapKit only does the
-/// gestures and pins: its own Apple map is hidden under the Google tiles. The app never reads the
-/// phone's GPS. Android and the web draw their map from Google too (ui/VenueMap.kt, src/ui/map.tsx).
+/// The map pictures are Google roadmap tiles in the "venues" style, through the mapTiles Cloud
+/// Function, and the places come from the placesNearby function (firebase/functions/places.js), so no
+/// Google key is in the app. MapKit only does the gestures and pins; its own Apple map is hidden
+/// under the Google tiles. The app never reads the phone's GPS.
 struct VenueMapView: View {
     let venues: [VenueProfile]
     /// The person's city, to start the map there.
@@ -21,37 +26,69 @@ struct VenueMapView: View {
     @State private var placed = false
     @State private var credit = ""
     @State private var message: String?
+    @State private var places: [NearbyPlace] = []
+    /// Areas already searched on Google, so panning back doesn't search (and pay for) them again.
+    @State private var searched: [(center: CLLocation, radius: Double)] = []
+    @State private var searching = false
 
     private var pinned: [VenueProfile] { venues.filter { $0.latitude != nil && $0.longitude != nil } }
 
+    /// Google places that aren't already on the map as an Artist Sphere venue (same rule as Android's
+    /// MapMath.withoutListed): a similar name within about 160 m.
+    private var unlisted: [NearbyPlace] {
+        func key(_ s: String) -> String {
+            var t = s.lowercased()
+            if t.hasPrefix("the ") { t.removeFirst(4) }
+            return t.filter { $0.isLetter || $0.isNumber }
+        }
+        return places.filter { p in
+            let k = key(p.name)
+            let at = CLLocation(latitude: p.latitude, longitude: p.longitude)
+            return !pinned.contains { v in
+                let vk = key(v.name)
+                guard !k.isEmpty, !vk.isEmpty, k.contains(vk) || vk.contains(k) else { return false }
+                return at.distance(from: CLLocation(latitude: v.latitude!, longitude: v.longitude!)) < 160
+            }
+        }
+    }
+
+    private var pins: [MapPin] { pinned.map(MapPin.init(venue:)) + unlisted.map(MapPin.init(place:)) }
+
     var body: some View {
-        GoogleVenueMap(venues: pinned, focus: focus, selection: $selection, credit: $credit, message: $message)
-            .overlay(alignment: .top) {
-                if let message {
-                    Text(message).font(.footnote).foregroundStyle(.white)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
-                        .padding(.top, 10)
-                }
+        GoogleVenueMap(pins: pins, focus: focus, selection: $selection, credit: $credit, message: $message) { region in
+            Task { await lookAround(region) }
+        }
+        .overlay(alignment: .top) {
+            if let message {
+                Text(message).font(.footnote).foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.top, 10)
+            } else if searching {
+                ProgressView()
+                    .padding(8)
+                    .background(.regularMaterial, in: Circle())
+                    .padding(.top, 10)
             }
-            .overlay(alignment: .bottom) {
-                VStack(spacing: 8) {
-                    selectedCard
-                    attribution
-                }
+        }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                selectedCard
+                attribution
             }
-            .task(id: venues.isEmpty) { await placeOnce() }
-            .task(id: message) {
-                guard message != nil else { return }
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-                message = nil
-            }
+        }
+        .task(id: venues.isEmpty) { await placeOnce() }
+        .task(id: message) {
+            guard message != nil else { return }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            message = nil
+        }
     }
 
     // MARK: The tapped pin, and Google's credit
 
     @ViewBuilder private var selectedCard: some View {
-        if let s = selection, let v = pinned.first(where: { $0.id == s }) {
+        if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }) {
             NavigationLink { VenueProfileView(venue: v) } label: {
                 VenueRow(venue: v)
                     .padding(12)
@@ -59,6 +96,22 @@ struct VenueMapView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(.plain)
+            .padding(.horizontal, 12)
+        } else if let s = selection, s.hasPrefix("g:"), let p = unlisted.first(where: { "g:\($0.id)" == s }) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(p.name).font(.headline)
+                let line = [p.type, p.address].filter { !$0.isEmpty }.joined(separator: " · ")
+                if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(.secondary) }
+                Text("On Google Maps, not on Artist Sphere yet").font(.footnote).foregroundStyle(.secondary)
+                if let url = URL(string: p.mapsURL), !p.mapsURL.isEmpty {
+                    Link(destination: url) { Label("Open in Google Maps", systemImage: "arrow.up.right.square") }
+                        .buttonStyle(.bordered)
+                        .tint(Color.hotPink)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             .padding(.horizontal, 12)
         }
     }
@@ -88,7 +141,7 @@ struct VenueMapView: View {
     // MARK: Where the map starts
 
     /// Start where the person is: their city's venues, else the city itself, else every venue.
-    private func placeOnce() async {
+    @MainActor private func placeOnce() async {
         guard !placed else { return }
         let here = city.trimmingCharacters(in: .whitespaces).lowercased()
         let local = here.isEmpty ? [] : pinned.filter { $0.city.trimmingCharacters(in: .whitespaces).lowercased() == here }
@@ -103,10 +156,79 @@ struct VenueMapView: View {
         }
         placed = true
     }
+
+    // MARK: Bars, clubs and event spaces from Google
+
+    /// Once the map settles over a town, find the bars, clubs and event spaces there, unless this
+    /// area was already searched (each search costs money past Google's free monthly allowance).
+    @MainActor private func lookAround(_ region: MKCoordinateRegion) async {
+        // A town or closer (about 45 km tall or less); a whole state would only show 20 places.
+        guard region.span.latitudeDelta < 0.4, !searching else { return }
+        let center = CLLocation(latitude: region.center.latitude, longitude: region.center.longitude)
+        let corner = CLLocation(latitude: region.center.latitude + region.span.latitudeDelta / 2,
+                                longitude: region.center.longitude + region.span.longitudeDelta / 2)
+        let radius = min(30 * 1609.344, max(800, center.distance(from: corner)))
+        // Already covered: close to an earlier search's center, and not zoomed in a lot further than it
+        // (Google returns at most 20 places, so zooming in on a busy downtown searches again).
+        if searched.contains(where: { center.distance(from: $0.center) < $0.radius * 0.5 && radius > $0.radius * 0.35 }) { return }
+
+        searching = true
+        defer { searching = false }
+        do {
+            let found = try await NearbyPlace.search(center: region.center, radiusMeters: radius)
+            searched.append((center, radius))
+            var byID = Dictionary(places.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for p in found { byID[p.id] = p }
+            places = Array(byID.values.prefix(500))
+        } catch {
+            message = error.localizedDescription
+        }
+    }
 }
 
 private extension VenueProfile {
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude ?? 0, longitude: longitude ?? 0) }
+}
+
+/// A bar, club, theater, live music venue or event space on Google Maps (maybe not on Artist Sphere).
+struct NearbyPlace: Identifiable, Equatable {
+    var id: String
+    var name: String
+    var address: String
+    /// Google's word for it: "Live Music Venue", "Bar", "Night Club"...
+    var type: String
+    var latitude: Double
+    var longitude: Double
+    /// Opens the place in Google Maps (directions, hours, photos).
+    var mapsURL: String
+
+    /// Up to 20 of them within `radiusMeters` (half a mile to 30 miles) of a spot, most popular first,
+    /// through the placesNearby function.
+    static func search(center: CLLocationCoordinate2D, radiusMeters: Double) async throws -> [NearbyPlace] {
+        guard Backend.isConfigured else { throw MarketError.notConfigured }
+        let args: [String: Any] = [
+            "center": ["latitude": center.latitude, "longitude": center.longitude],
+            "radiusMiles": radiusMeters / 1609.344,
+        ]
+        let result: Any?
+        do {
+            result = try await Functions.functions(region: "us-central1").httpsCallable("placesNearby").call(args).data
+        } catch let e as NSError where e.domain == FunctionsErrorDomain {
+            if e.code == FunctionsErrorCode.unavailable.rawValue || e.code == FunctionsErrorCode.internal.rawValue {
+                throw MarketError(message: "Couldn't load bars and clubs here. Check your connection.")
+            }
+            throw MarketError(message: e.localizedDescription)
+        }
+        let list = (result as? [String: Any])?["places"] as? [[String: Any]] ?? []
+        return list.compactMap { d in
+            guard let id = d["id"] as? String, !id.isEmpty,
+                  let lat = (d["latitude"] as? NSNumber)?.doubleValue,
+                  let lon = (d["longitude"] as? NSNumber)?.doubleValue else { return nil }
+            return NearbyPlace(id: id, name: d["name"] as? String ?? "", address: d["address"] as? String ?? "",
+                               type: d["type"] as? String ?? "", latitude: lat, longitude: lon,
+                               mapsURL: d["mapsURL"] as? String ?? "")
+        }
+    }
 }
 
 /// Somewhere to move the map to, once.
@@ -131,14 +253,86 @@ struct MapFocus: Equatable {
     static func == (a: MapFocus, b: MapFocus) -> Bool { a.id == b.id }
 }
 
+// MARK: Pins
+
+/// One pin: an Artist Sphere venue ("as:<id>") or a Google place ("g:<id>"). Its name shows over it
+/// when tapped.
+private final class MapPin: NSObject, MKAnnotation {
+    let key: String
+    let isArtistSphere: Bool
+    let coordinate: CLLocationCoordinate2D
+    let title: String?
+    let subtitle: String?
+
+    init(venue v: VenueProfile) {
+        key = "as:\(v.id)"
+        isArtistSphere = true
+        coordinate = v.coordinate
+        title = v.name
+        subtitle = ["On Artist Sphere", v.kind.label].joined(separator: " · ")
+    }
+
+    init(place p: NearbyPlace) {
+        key = "g:\(p.id)"
+        isArtistSphere = false
+        coordinate = CLLocationCoordinate2D(latitude: p.latitude, longitude: p.longitude)
+        title = p.name
+        subtitle = p.type.isEmpty ? nil : p.type
+    }
+
+    /// Changes when the pin needs redrawing (moved or renamed).
+    var fingerprint: String { "\(key)|\(coordinate.latitude)|\(coordinate.longitude)|\(title ?? "")|\(subtitle ?? "")" }
+}
+
+/// Artist Sphere venues: a hot pink pin, always shown even where pins overlap. Google places: a
+/// smaller white pin that gives way when crowded.
+private final class MapPinView: MKAnnotationView {
+    static let reuseID = "pin"
+
+    private static let venueImage = symbol(size: 24, colors: [.white, UIColor(Color.hotPink)])
+    private static let placeImage = symbol(size: 19, colors: [UIColor(Color.hotPink), .white])
+
+    private static func symbol(size: CGFloat, colors: [UIColor]) -> UIImage {
+        let config = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
+            .applying(UIImage.SymbolConfiguration(paletteColors: colors))
+        return UIImage(systemName: "mappin.circle.fill", withConfiguration: config) ?? UIImage()
+    }
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        canShowCallout = true // The name (and kind), over the pin, when tapped.
+        collisionMode = .circle
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.3
+        layer.shadowRadius = 2
+        layer.shadowOffset = CGSize(width: 0, height: 1)
+        configure()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var annotation: MKAnnotation? {
+        didSet { configure() }
+    }
+
+    private func configure() {
+        let venue = (annotation as? MapPin)?.isArtistSphere ?? true
+        image = venue ? Self.venueImage : Self.placeImage
+        displayPriority = venue ? .required : .defaultHigh
+        zPriority = venue ? .max : .defaultUnselected
+    }
+}
+
 // MARK: The map itself
 
 private struct GoogleVenueMap: UIViewRepresentable {
-    let venues: [VenueProfile]
+    let pins: [MapPin]
     let focus: MapFocus?
     @Binding var selection: String?
     @Binding var credit: String
     @Binding var message: String?
+    /// The map stopped moving over this area.
+    let onSettle: (MKCoordinateRegion) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -157,7 +351,7 @@ private struct GoogleVenueMap: UIViewRepresentable {
         map.cameraZoomRange = MKMapView.CameraZoomRange(minCenterCoordinateDistance: 250, maxCenterCoordinateDistance: 12_000_000)
         // Lifts MapKit's own Legal link above Google's logo, which has to stay uncovered.
         map.layoutMargins.bottom = 28
-        map.register(VenuePinView.self, forAnnotationViewWithReuseIdentifier: VenuePinView.reuseID)
+        map.register(MapPinView.self, forAnnotationViewWithReuseIdentifier: MapPinView.reuseID)
 
         let tiles = GoogleTileOverlay()
         tiles.onFail = { [weak coordinator = context.coordinator] in
@@ -174,16 +368,13 @@ private struct GoogleVenueMap: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         context.coordinator.parent = self
 
-        // Pins: add new venues, drop ones that went away or moved.
-        let wanted = Dictionary(venues.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let have = map.annotations.compactMap { $0 as? VenuePin }
-        let stale = have.filter { pin in
-            guard let v = wanted[pin.venue.id] else { return true }
-            return v.latitude != pin.venue.latitude || v.longitude != pin.venue.longitude || v.name != pin.venue.name
-        }
+        // Pins: add new ones, drop ones that went away or changed.
+        let wanted = Dictionary(pins.map { ($0.fingerprint, $0) }, uniquingKeysWith: { a, _ in a })
+        let have = map.annotations.compactMap { $0 as? MapPin }
+        let stale = have.filter { wanted[$0.fingerprint] == nil }
         map.removeAnnotations(stale)
-        let kept = Set(have.map(\.venue.id)).subtracting(stale.map(\.venue.id))
-        map.addAnnotations(venues.filter { !kept.contains($0.id) }.map(VenuePin.init))
+        let kept = Set(have.map(\.fingerprint)).subtracting(stale.map(\.fingerprint))
+        map.addAnnotations(pins.filter { !kept.contains($0.fingerprint) })
 
         if selection == nil {
             for a in map.selectedAnnotations { map.deselectAnnotation(a, animated: false) }
@@ -198,7 +389,7 @@ private struct GoogleVenueMap: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: GoogleVenueMap
         var focused: UUID?
-        private var creditTask: Task<Void, Never>?
+        private var settleTask: Task<Void, Never>?
 
         init(_ parent: GoogleVenueMap) { self.parent = parent }
 
@@ -208,73 +399,29 @@ private struct GoogleVenueMap: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
-            guard annotation is VenuePin else { return nil }
-            return mapView.dequeueReusableAnnotationView(withIdentifier: VenuePinView.reuseID, for: annotation)
+            guard annotation is MapPin else { return nil }
+            return mapView.dequeueReusableAnnotationView(withIdentifier: MapPinView.reuseID, for: annotation)
         }
 
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
-            if let pin = view.annotation as? VenuePin { parent.selection = pin.venue.id }
+            if let pin = view.annotation as? MapPin { parent.selection = pin.key }
         }
 
         func mapView(_ mapView: MKMapView, didDeselect view: MKAnnotationView) {
             if mapView.selectedAnnotations.isEmpty { parent.selection = nil }
         }
 
-        /// Google's data credit for what's on screen, once the map settles.
+        /// Once the map settles: Google's data credit for what's on screen, and places to look up.
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
             let region = mapView.region
             let width = mapView.bounds.width
-            creditTask?.cancel()
-            creditTask = Task { @MainActor [weak self] in
+            settleTask?.cancel()
+            settleTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 600_000_000)
-                guard !Task.isCancelled, let text = await GoogleTiles.credit(region: region, widthPoints: width) else { return }
-                self?.parent.credit = text
+                guard !Task.isCancelled, let self else { return }
+                self.parent.onSettle(region)
+                if let text = await GoogleTiles.credit(region: region, widthPoints: width) { self.parent.credit = text }
             }
-        }
-    }
-}
-
-// MARK: Pins
-
-private final class VenuePin: NSObject, MKAnnotation {
-    let venue: VenueProfile
-    let coordinate: CLLocationCoordinate2D
-    var title: String? { venue.name }
-
-    init(_ venue: VenueProfile) {
-        self.venue = venue
-        coordinate = venue.coordinate
-    }
-}
-
-/// A little pink pin. Every one always shows, even where they overlap.
-private final class VenuePinView: MKAnnotationView {
-    static let reuseID = "venue"
-
-    private static let pin: UIImage = {
-        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .bold)
-            .applying(UIImage.SymbolConfiguration(paletteColors: [.white, UIColor(Color.brand)]))
-        return UIImage(systemName: "mappin.circle.fill", withConfiguration: config) ?? UIImage()
-    }()
-
-    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        image = Self.pin
-        canShowCallout = false
-        displayPriority = .required
-        collisionMode = .circle
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.3
-        layer.shadowRadius = 2
-        layer.shadowOffset = CGSize(width: 0, height: 1)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    override func setSelected(_ selected: Bool, animated: Bool) {
-        super.setSelected(selected, animated: animated)
-        UIView.animate(withDuration: animated ? 0.15 : 0) {
-            self.transform = selected ? CGAffineTransform(scaleX: 1.4, y: 1.4) : .identity
         }
     }
 }
@@ -284,7 +431,7 @@ private final class VenuePinView: MKAnnotationView {
 private enum GoogleTiles {
     /// A Hosting rewrite to the mapTiles function.
     static let base = "https://artistsphere.app/api/maptiles"
-    /// Roads only, in Artist Sphere's red (TILE_STYLES in places.js).
+    /// Streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js).
     static let style = "venues"
 
     static func tileURL(z: Int, x: Int, y: Int) -> URL {
