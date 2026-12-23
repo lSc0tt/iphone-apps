@@ -77,28 +77,38 @@ const hasLocation = (p) => p.location && Number.isFinite(p.location.latitude) &&
 // every user, so each server instance makes one and reuses it.
 
 // Map looks, picked with ?style= on a tile or viewport request. "standard" is Google's normal
-// roadmap (Android and the web). "venues" is the iPhone's Discover map: streets with their names,
-// towns and parks, with roads in hot pink (Miami Vice pink, no red anywhere, not even road
-// shields), and none of Google's own business icons. The only businesses on it are the bars, clubs
-// and event spaces the app pins itself (placesNearby), plus Artist Sphere venues. Map Tiles style
-// reference: later rules win.
+// roadmap (Android and the web). "venues" is the iPhone's Discover map, always black and pink
+// whatever the phone's light/dark setting: a black map with streets, towns and parks, roads in hot
+// pink (Miami Vice pink, no red anywhere, not even road shields), pink-white names, and none of
+// Google's own business icons. The only businesses on it are the bars, clubs and event spaces the
+// app pins itself (placesNearby), plus Artist Sphere venues. Map Tiles style reference: later rules
+// win.
 const TILE_STYLES = {
   standard: null,
   venues: [
+    // Everything black with pink-white names, then the parts below picked out.
+    { elementType: "geometry", stylers: [{ color: "#000000" }] },
+    { elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+    { elementType: "labels.text.fill", stylers: [{ color: "#ffb3dd" }] },
+    { elementType: "labels.text.stroke", stylers: [{ color: "#000000" }] },
+    { featureType: "administrative", elementType: "geometry.stroke", stylers: [{ color: "#6b1f47" }] },
+    { featureType: "administrative.locality", elementType: "labels.text.fill", stylers: [{ color: "#ffe3f2" }] },
     { featureType: "poi", stylers: [{ visibility: "off" }] },
-    { featureType: "poi.park", elementType: "geometry", stylers: [{ visibility: "on" }, { color: "#e4efdc" }] },
+    { featureType: "poi.park", elementType: "geometry", stylers: [{ visibility: "on" }, { color: "#1f0a16" }] },
     { featureType: "poi.park", elementType: "labels.text", stylers: [{ visibility: "on" }] },
+    { featureType: "poi.park", elementType: "labels.text.fill", stylers: [{ color: "#d97fb0" }] },
     { featureType: "transit", stylers: [{ visibility: "off" }] },
     { featureType: "administrative.land_parcel", stylers: [{ visibility: "off" }] },
-    { featureType: "landscape", elementType: "geometry", stylers: [{ color: "#f7f4f6" }] },
-    { featureType: "water", elementType: "geometry", stylers: [{ color: "#cde3ee" }] },
+    { featureType: "landscape", elementType: "geometry", stylers: [{ color: "#000000" }] },
+    { featureType: "water", elementType: "geometry", stylers: [{ color: "#160912" }] },
+    { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#8a4a6d" }] },
     { featureType: "road", elementType: "geometry.stroke", stylers: [{ visibility: "off" }] },
     { featureType: "road.highway", elementType: "geometry.fill", stylers: [{ color: "#ff2e93" }] },
-    { featureType: "road.arterial", elementType: "geometry.fill", stylers: [{ color: "#ff6ec7" }] },
-    { featureType: "road.local", elementType: "geometry.fill", stylers: [{ color: "#ffc6e6" }] },
+    { featureType: "road.arterial", elementType: "geometry.fill", stylers: [{ color: "#c71f78" }] },
+    { featureType: "road.local", elementType: "geometry.fill", stylers: [{ color: "#5a1a3c" }] },
     { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
-    { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#4b3a46" }] },
-    { featureType: "road", elementType: "labels.text.stroke", stylers: [{ color: "#ffffff" }] },
+    { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#ffd1ea" }] },
+    { featureType: "road", elementType: "labels.text.stroke", stylers: [{ color: "#000000" }] },
   ],
 };
 

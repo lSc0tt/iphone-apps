@@ -4,8 +4,9 @@ import FirebaseFunctions
 import MapKit
 import SwiftUI
 
-/// Discover's venue map: a Google street map (street names, towns, parks, roads in hot pink, no red)
-/// showing only the kinds of places artists play:
+/// Discover's venue map: a black Google street map (street names, towns, parks, roads in hot pink, no
+/// red) showing only the kinds of places artists play. It's always black and pink, cards and callouts
+/// included, whether the phone is in light or dark mode:
 /// - Artist Sphere venues: hot pink pins, always shown.
 /// - Bars, clubs, live music venues, theaters and event spaces on Google Maps: smaller white pins.
 ///   They load on their own once you're zoomed in to a town, one search per new area.
@@ -66,8 +67,10 @@ struct VenueMapView: View {
                     .padding(.top, 10)
             } else if searching {
                 ProgressView()
+                    .tint(Color.hotPink)
                     .padding(8)
-                    .background(.regularMaterial, in: Circle())
+                    .background(.black.opacity(0.85), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.hotPink.opacity(0.6), lineWidth: 1))
                     .padding(.top, 10)
             }
         }
@@ -77,6 +80,10 @@ struct VenueMapView: View {
                 attribution
             }
         }
+        .background(Color.black)
+        // Black and pink whatever the phone's light/dark setting: the cards, their text and buttons.
+        .environment(\.colorScheme, .dark)
+        .tint(Color.hotPink)
         .task(id: venues.isEmpty) { await placeOnce() }
         .task(id: message) {
             guard message != nil else { return }
@@ -93,7 +100,7 @@ struct VenueMapView: View {
                 VenueRow(venue: v)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .mapCard()
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 12)
@@ -111,7 +118,7 @@ struct VenueMapView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .mapCard()
             .padding(.horizontal, 12)
         }
     }
@@ -127,10 +134,10 @@ struct VenueMapView: View {
             if !credit.isEmpty {
                 Text(credit)
                     .font(.system(size: 10))
-                    .foregroundStyle(Color(white: 0.24))
+                    .foregroundStyle(Color(white: 0.85))
                     .lineLimit(1)
                     .padding(.horizontal, 4)
-                    .background(.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
+                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -183,6 +190,14 @@ struct VenueMapView: View {
         } catch {
             message = error.localizedDescription
         }
+    }
+}
+
+private extension View {
+    /// A tapped pin's card: black with a hot pink edge, to match the map.
+    func mapCard() -> some View {
+        background(Color.black.opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hotPink.opacity(0.7), lineWidth: 1))
     }
 }
 
@@ -339,6 +354,9 @@ private struct GoogleVenueMap: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
         map.delegate = context.coordinator
+        // Always dark (callouts, the Legal link, the grid while tiles load), whatever the phone's setting.
+        map.overrideUserInterfaceStyle = .dark
+        map.backgroundColor = .black
         // Nothing but Google's tiles and the pins.
         map.pointOfInterestFilter = .excludingAll
         map.showsCompass = false
@@ -431,10 +449,10 @@ private struct GoogleVenueMap: UIViewRepresentable {
 private enum GoogleTiles {
     /// A Hosting rewrite to the mapTiles function.
     static let base = "https://artistsphere.app/api/maptiles"
-    /// Streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js).
+    /// Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js).
     static let style = "venues"
     /// Bumped when TILE_STYLES changes, so phones drop map squares saved in the old look.
-    static let version = 2
+    static let version = 3
 
     static func tileURL(z: Int, x: Int, y: Int) -> URL {
         URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)&v=\(version)")!
