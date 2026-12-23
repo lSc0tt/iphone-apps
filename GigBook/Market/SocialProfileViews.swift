@@ -298,7 +298,6 @@ struct DiscoverView: View {
     @EnvironmentObject private var social: SocialModel
     @State private var tab = Tab.venues
     @State private var text = ""
-    @State private var venueKind: VenueKind?
     @State private var venues: [VenueProfile] = []
     @State private var artists: [ArtistProfile] = []
     @State private var loadedTabs: Set<Tab> = []
@@ -307,6 +306,11 @@ struct DiscoverView: View {
     /// Venues on a map (VenueMapView), which is what Discover opens to. The toolbar button switches
     /// to the list.
     @State private var onMap = true
+    @State private var filter = DiscoverFilter()
+    @State private var showFilter = false
+    /// Average stars per profile, loaded the first time the filter needs them.
+    @State private var ratings: [String: RatingSummary] = [:]
+    @State private var ratingsLoaded = false
 
     /// Pushed from Home's search button, inside Home's navigation stack.
     var embedded = false
@@ -330,7 +334,7 @@ struct DiscoverView: View {
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
-                VenueMapView(venues: VenueSearch.filter(venues, text: text, city: city, kind: venueKind, blocked: session.blocked), city: city)
+                VenueMapView(venues: shownVenues(city), city: city)
             }
           } else {
             List { Group {
@@ -348,28 +352,22 @@ struct DiscoverView: View {
                         ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    if tab == .venues {
-                        Picker("Type", selection: $venueKind) {
-                            Text("Any type").tag(VenueKind?.none)
-                            ForEach(VenueKind.allCases, id: \.self) { Text($0.label).tag(VenueKind?.some($0)) }
-                        }
-                    }
+                    filterSummary
                 }
                 if tab == .venues {
-                    let shown = VenueSearch.filter(venues, text: text, city: city, kind: venueKind, blocked: session.blocked)
+                    let shown = shownVenues(city)
                     if shown.isEmpty && !loading {
                         ContentUnavailableView("No venues found", systemImage: "building.2",
-                                               description: Text(error ?? "Try another type or search. New venues join every week."))
+                                               description: Text(error ?? "Try changing the filter or search. New venues join every week."))
                     }
                     ForEach(shown) { v in
                         NavigationLink { VenueProfileView(venue: v) } label: { VenueRow(venue: v) }
                     }
                 } else {
-                    let hidden = session.blocked.union([session.uid ?? ""])
-                    let shown = ArtistSearch.filter(artists, text: text, city: city, blocked: hidden)
+                    let shown = shownArtists(city)
                     if shown.isEmpty && !loading {
                         ContentUnavailableView("No artists found", systemImage: "music.mic",
-                                               description: Text(error ?? "Try another search."))
+                                               description: Text(error ?? "Try changing the filter or search."))
                     }
                     ForEach(shown) { a in
                         NavigationLink { ArtistProfileView(artist: a) } label: { ArtistRow(artist: a) }
@@ -385,6 +383,13 @@ struct DiscoverView: View {
             .searchable(text: $text, prompt: Text(tab == .venues ? "Venue, city or genre" : "Name, genre or style"))
             .navigationTitle("Discover")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showFilter = true } label: {
+                        let n = filter.activeCount(artists: tab == .artists)
+                        Label(n > 0 ? "Filter (\(n))" : "Filter",
+                              systemImage: n > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    }
+                }
                 if tab == .venues {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { onMap.toggle() } label: {
@@ -396,6 +401,45 @@ struct DiscoverView: View {
             // Each tab loads once, not again every time you come back from a profile (that reload
             // jumped the list back to the top). Pull down to refresh.
             .task(id: tab) { if !loadedTabs.contains(tab) { await load() } }
+            .sheet(isPresented: $showFilter) {
+                DiscoverFilterSheet(filter: $filter, artists: tab == .artists)
+                    .presentationDetents([.medium, .large])
+            }
+            .task(id: filter.needsRatings) { await loadRatingsIfNeeded() }
+    }
+
+    private func shownVenues(_ city: String) -> [VenueProfile] {
+        filter.apply(venues: VenueSearch.filter(venues, text: text, city: city, kind: filter.venueKind, blocked: session.blocked),
+                     ratings: ratings)
+    }
+
+    private func shownArtists(_ city: String) -> [ArtistProfile] {
+        let hidden = session.blocked.union([session.uid ?? ""])
+        return filter.apply(artists: ArtistSearch.filter(artists, text: text, city: city, blocked: hidden), ratings: ratings)
+    }
+
+    /// One line under the tabs saying what's filtered, with a way to clear it.
+    @ViewBuilder private var filterSummary: some View {
+        let n = filter.activeCount(artists: tab == .artists)
+        if n > 0 || filter.sort != .recommended {
+            HStack {
+                Button { showFilter = true } label: {
+                    Label(n > 0 ? "\(n) filter\(n == 1 ? "" : "s") on" : filter.sort.label,
+                          systemImage: "line.3.horizontal.decrease.circle.fill")
+                }
+                Spacer()
+                Button("Clear") { filter = DiscoverFilter() }.foregroundStyle(Color.textSecondary)
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private func loadRatingsIfNeeded() async {
+        guard filter.needsRatings, !ratingsLoaded else { return }
+        if let r = try? await Social.ratingsBySubject() {
+            ratings = r
+            ratingsLoaded = true
+        }
     }
 
     private func load() async {
@@ -430,6 +474,111 @@ struct VenueRow: View {
                 if venue.capacity > 0 { Text("\(venue.capacity) cap").font(.caption).foregroundStyle(Color.textSecondary) }
                 if !venue.typicalPay.isEmpty { Text(venue.typicalPay).font(.caption.bold()).lineLimit(1) }
             }
+        }
+    }
+}
+
+/// Discover's filter: sort, rating, genre, price and type for artists; pay, type and size for venues.
+struct DiscoverFilterSheet: View {
+    @Binding var filter: DiscoverFilter
+    let artists: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form { Group {
+                Section("Sort by") {
+                    Picker("Sort", selection: $filter.sort) {
+                        ForEach(DiscoverFilter.Sort.allCases, id: \.self) { Text(sortLabel($0)).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                Section("Reviews") {
+                    Picker("Rating", selection: $filter.minRating) {
+                        ForEach(DiscoverFilter.ratingChoices, id: \.self) { r in
+                            Text(r == 0 ? "Any rating" : "\(r.formatted()) stars and up").tag(r)
+                        }
+                    }
+                }
+                Section("Genre") {
+                    Picker("Genre", selection: $filter.genre) {
+                        Text("Any genre").tag(String?.none)
+                        ForEach(Genres.families, id: \.name) { f in
+                            Section(f.name) {
+                                ForEach(f.genres, id: \.self) { g in
+                                    Text(g == f.genres.first && f.genres.count > 1 ? "\(g) (all)" : g).tag(String?.some(g))
+                                }
+                            }
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                }
+                if artists {
+                    Section {
+                        Picker("Type", selection: $filter.artistKind) {
+                            Text("Any type").tag(ArtistKind?.none)
+                            Section("Performers") {
+                                ForEach(ArtistKind.performers, id: \.self) { Text($0.label).tag(ArtistKind?.some($0)) }
+                            }
+                            Section("Crew and staff") {
+                                ForEach(ArtistKind.crew, id: \.self) { Text($0.label).tag(ArtistKind?.some($0)) }
+                            }
+                            Text(ArtistKind.other.label).tag(ArtistKind?.some(.other))
+                        }
+                        .pickerStyle(.navigationLink)
+                        TextField("Service (e.g. wedding, 3 hours, open bar)", text: $filter.service)
+                    } header: {
+                        Text("Service needed")
+                    }
+                    Section("Price") {
+                        Picker("Starting price", selection: $filter.maxPrice) {
+                            ForEach(DiscoverFilter.priceChoices, id: \.self) { p in
+                                Text(p == 0 ? "Any price" : "Up to \(money(p))").tag(p)
+                            }
+                        }
+                    }
+                } else {
+                    Section("Venue") {
+                        Picker("Type", selection: $filter.venueKind) {
+                            Text("Any type").tag(VenueKind?.none)
+                            ForEach(VenueKind.allCases, id: \.self) { Text($0.label).tag(VenueKind?.some($0)) }
+                        }
+                        Picker("Size", selection: $filter.minCapacity) {
+                            ForEach(DiscoverFilter.capacityChoices, id: \.self) { c in
+                                Text(c == 0 ? "Any size" : "Holds \(c)+").tag(c)
+                            }
+                        }
+                        Picker("Pays", selection: $filter.minPay) {
+                            ForEach(DiscoverFilter.payChoices, id: \.self) { p in
+                                Text(p == 0 ? "Any pay" : "\(money(p))+ a gig").tag(p)
+                            }
+                        }
+                    }
+                }
+                }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
+            }
+            .navigationTitle("Filter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Clear") { filter = DiscoverFilter() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.bold()
+                }
+            }
+        }
+    }
+
+    /// Venues don't have a price; their sort is by what they pay.
+    private func sortLabel(_ s: DiscoverFilter.Sort) -> String {
+        guard !artists else { return s.label }
+        switch s {
+        case .priceLow: return "Pay: low to high"
+        case .priceHigh: return "Pay: high to low"
+        default: return s.label
         }
     }
 }

@@ -265,6 +265,13 @@ enum Social {
 
     // MARK: Reviews
 
+    /// Average stars per profile, from the most recent reviews, for Discover's rating filter and sort.
+    /// Loaded only when someone filters or sorts by rating.
+    static func ratingsBySubject() async throws -> [String: RatingSummary] {
+        let recent = try await run(db.collection("reviews").order(by: "at", descending: true).limit(to: 1000), as: Review.self)
+        return Ratings.bySubject(recent)
+    }
+
     static func reviews(of uid: String) async throws -> [Review] {
         try await run(db.collection("reviews").whereField("subject", isEqualTo: uid).order(by: "at", descending: true).limit(to: 50),
                       as: Review.self)
