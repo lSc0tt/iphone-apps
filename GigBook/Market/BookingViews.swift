@@ -74,7 +74,13 @@ struct FindArtistsView: View {
                     }
                     Picker("Type", selection: $kind) {
                         Text("Any type").tag(ArtistKind?.none)
-                        ForEach(ArtistKind.allCases, id: \.self) { Text($0.label).tag(ArtistKind?.some($0)) }
+                        Section("Performers") {
+                            ForEach(ArtistKind.performers, id: \.self) { Text($0.label).tag(ArtistKind?.some($0)) }
+                        }
+                        Section("Crew and staff") {
+                            ForEach(ArtistKind.crew, id: \.self) { Text($0.label).tag(ArtistKind?.some($0)) }
+                        }
+                        Text(ArtistKind.other.label).tag(ArtistKind?.some(.other))
                     }
                     Picker("Budget", selection: $maxPrice) {
                         Text("Any budget").tag(0.0)

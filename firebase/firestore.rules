@@ -96,7 +96,9 @@ service cloud.firestore {
         && validPortfolio(d, uid)
         && d.id == uid
         && str(d.name, 80) && d.name.size() > 0
-        && d.kind in ['dj', 'band', 'solo', 'duo', 'mc', 'producer', 'other']
+        && d.kind in ['dj', 'band', 'solo', 'duo', 'mc', 'producer', 'dancer', 'comedian', 'variety',
+                     'photographer', 'videographer', 'audio', 'lighting', 'visuals', 'stagehand',
+                     'bartender', 'server', 'hostess', 'security', 'promoter', 'other']
         && str(d.bio, 2000) && str(d.city, 80)
         && d.genres is list && d.genres.size() <= 8
         && d.services is list && d.services.size() >= 1 && d.services.size() <= 20

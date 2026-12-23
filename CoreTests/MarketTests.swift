@@ -145,6 +145,22 @@ final class MarketTests: XCTestCase {
         XCTAssertNil(Links.url(""))
     }
 
+    // MARK: Artist types
+
+    func testCrewDontNeedGenresButPerformersDo() {
+        var a = ArtistProfile(id: "1", name: "Sam", kind: .security, city: "Chicago")
+        a.services = [Service(name: "Door security, 6 hours", price: 250)]
+        XCTAssertEqual(a.problems, [])
+        a.kind = .dj
+        XCTAssertEqual(a.problems, ["Pick at least one genre."])
+        XCTAssertEqual(ArtistKind.performers.count + ArtistKind.crew.count + 1, ArtistKind.allCases.count)
+    }
+
+    func testUnknownArtistTypeReadsAsOther() throws {
+        let k = try JSONDecoder().decode([ArtistKind].self, from: Data(#"["juggler","videographer"]"#.utf8))
+        XCTAssertEqual(k, [.other, .videographer])
+    }
+
     // MARK: Portfolio
 
     func testOldProfilesWithoutAPortfolioStillDecode() throws {

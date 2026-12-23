@@ -50,12 +50,22 @@ object Genres {
     )
 }
 
-enum class ArtistKind(val raw: String, val label: String) {
-    DJ("dj", "DJ"), BAND("band", "Band"), SOLO("solo", "Solo artist"), DUO("duo", "Duo"),
-    MC("mc", "MC / host"), PRODUCER("producer", "Producer"), OTHER("other", "Other");
+/** What an artist account does: performers, plus the crew and staff venues pay for a night.
+ *  Keep in step with the iPhone Market.swift, the web market.ts and firebase/firestore.rules. */
+enum class ArtistKind(val raw: String, val label: String, val isPerformer: Boolean) {
+    DJ("dj", "DJ", true), BAND("band", "Band", true), SOLO("solo", "Solo artist", true), DUO("duo", "Duo", true),
+    MC("mc", "MC / emcee", true), PRODUCER("producer", "Producer", true), DANCER("dancer", "Dancer", true),
+    COMEDIAN("comedian", "Comedian", true), VARIETY("variety", "Variety act (magic, fire, aerial)", true),
+    PHOTOGRAPHER("photographer", "Photographer", false), VIDEOGRAPHER("videographer", "Videographer / camera", false),
+    AUDIO("audio", "Audio engineer", false), LIGHTING("lighting", "Lighting technician", false),
+    VISUALS("visuals", "Visuals / VJ", false), STAGEHAND("stagehand", "Stage crew / builder", false),
+    BARTENDER("bartender", "Bartender", false), SERVER("server", "Server / bottle service", false),
+    HOSTESS("hostess", "Host / hostess", false), SECURITY("security", "Security", false),
+    PROMOTER("promoter", "Promoter", false), OTHER("other", "Other", false);
 
     companion object {
-        fun of(s: Any?) = entries.firstOrNull { it.raw == s } ?: DJ
+        /** Unknown values (a kind added in a later version) read as Other. */
+        fun of(s: Any?) = entries.firstOrNull { it.raw == s } ?: if (s == null) DJ else OTHER
     }
 }
 
@@ -169,10 +179,13 @@ data class ArtistProfile(
 
     val problems: List<String>
         get() = buildList {
-            if (name.trimmed.isEmpty()) add("Add your artist or band name.")
+            if (name.trimmed.isEmpty()) add(if (kind.isPerformer) "Add your artist or band name." else "Add your name or business name.")
             if (city.trimmed.isEmpty()) add("Add the city you're based in.")
-            if (genres.isEmpty()) add("Pick at least one genre.")
-            if (services.isEmpty()) add("Add at least one service, like \"DJ set, 2 hours\".")
+            if (kind.isPerformer && genres.isEmpty()) add("Pick at least one genre.")
+            if (services.isEmpty()) add(
+                if (kind.isPerformer) "Add at least one service, like \"DJ set, 2 hours\"."
+                else "Add at least one service, like \"Event photos, 3 hours\"."
+            )
             if (services.any { it.name.trimmed.isEmpty() }) add("Every service needs a name.")
             if (services.any { it.price < 0 }) add("Prices can't be negative.")
         }

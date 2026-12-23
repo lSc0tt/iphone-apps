@@ -30,13 +30,24 @@ export const GENRES = [
   "Pop", "Punk", "R&B", "Reggae", "Rock", "Soul", "Techno", "Top 40",
 ];
 
+// What an artist account does: performers, then the crew and staff venues pay for a night.
+// Keep in step with the iPhone Market.swift, the Android Market.kt and firebase/firestore.rules.
 export const ARTIST_KINDS = [
-  ["dj", "DJ"], ["band", "Band"], ["solo", "Solo artist"], ["duo", "Duo"], ["mc", "MC / host"],
-  ["producer", "Producer"], ["other", "Other"],
+  ["dj", "DJ"], ["band", "Band"], ["solo", "Solo artist"], ["duo", "Duo"], ["mc", "MC / emcee"],
+  ["producer", "Producer"], ["dancer", "Dancer"], ["comedian", "Comedian"], ["variety", "Variety act (magic, fire, aerial)"],
+  ["photographer", "Photographer"], ["videographer", "Videographer / camera"], ["audio", "Audio engineer"],
+  ["lighting", "Lighting technician"], ["visuals", "Visuals / VJ"], ["stagehand", "Stage crew / builder"],
+  ["bartender", "Bartender"], ["server", "Server / bottle service"], ["hostess", "Host / hostess"],
+  ["security", "Security"], ["promoter", "Promoter"], ["other", "Other"],
 ] as const;
 export type ArtistKind = (typeof ARTIST_KINDS)[number][0];
-export const artistKindLabel = (k: ArtistKind) => ARTIST_KINDS.find((x) => x[0] === k)?.[1] ?? "DJ";
-export const artistKindOf = (s: unknown): ArtistKind => (ARTIST_KINDS.find((x) => x[0] === s)?.[0] ?? "dj");
+const PERFORMERS: readonly string[] = ["dj", "band", "solo", "duo", "mc", "producer", "dancer", "comedian", "variety"];
+/** Performers pick genres; crew and staff don't have to. */
+export const isPerformer = (k: ArtistKind) => PERFORMERS.includes(k);
+export const artistKindLabel = (k: ArtistKind) => ARTIST_KINDS.find((x) => x[0] === k)?.[1] ?? "Other";
+/** Unknown values (a kind added later) read as Other. */
+export const artistKindOf = (s: unknown): ArtistKind =>
+  ARTIST_KINDS.find((x) => x[0] === s)?.[0] ?? (s == null ? "dj" : "other");
 
 export const VENUE_KINDS = [
   ["bar", "Bar"], ["club", "Club"], ["restaurant", "Restaurant"], ["brewery", "Brewery / winery"],
@@ -150,10 +161,12 @@ export const newArtist = (): ArtistProfile => ({
 
 export function artistProblems(a: ArtistProfile): string[] {
   const out: string[] = [];
-  if (!a.name.trim()) out.push("Add your artist or band name.");
+  const performer = isPerformer(a.kind);
+  if (!a.name.trim()) out.push(performer ? "Add your artist or band name." : "Add your name or business name.");
   if (!a.city.trim()) out.push("Add the city you're based in.");
-  if (a.genres.length === 0) out.push("Pick at least one genre.");
-  if (a.services.length === 0) out.push('Add at least one service, like "DJ set, 2 hours".');
+  if (performer && a.genres.length === 0) out.push("Pick at least one genre.");
+  if (a.services.length === 0)
+    out.push(performer ? 'Add at least one service, like "DJ set, 2 hours".' : 'Add at least one service, like "Event photos, 3 hours".');
   if (a.services.some((s) => !s.name.trim())) out.push("Every service needs a name.");
   if (a.services.some((s) => s.price < 0)) out.push("Prices can't be negative.");
   return out;

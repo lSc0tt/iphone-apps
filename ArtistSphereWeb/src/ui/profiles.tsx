@@ -8,7 +8,7 @@ import {
   Trash2, AudioLines, Music, CirclePlay, UserPlus, Users, UserX,
 } from "lucide-preact";
 import {
-  type ArtistProfile, type Booking, type PortfolioItem, type Role, type Service, type VenueProfile, ARTIST_KINDS, Links, MESSAGE_MAX,
+  type ArtistProfile, type Booking, type PortfolioItem, type Role, type Service, type VenueProfile, ARTIST_KINDS, isPerformer, Links, MESSAGE_MAX,
   Portfolio, otherName, VENUE_KINDS, artistKindLabel, artistProblems, newService, preparedArtist, preparedVenue,
   venueKindLabel, venueProblems,
 } from "../logic/market";
@@ -106,10 +106,10 @@ export function ArtistProfileEditor({ uid, start, onSaved }: { uid: string; star
   return (
     <FormScreen title="Your artist profile" confirm="Save" busy={busy} confirmEnabled={!uploading} onCancel={cancel} onConfirm={save}>
       <PhotoRow url={p.photoURL} name={p.name} uid={uid} onChange={(u) => set({ photoURL: u })} />
-      <Field value={p.name} onInput={(v) => set({ name: v })} label="Artist or band name" max={80} />
+      <Field value={p.name} onInput={(v) => set({ name: v })} label={isPerformer(p.kind) ? "Artist or band name" : "Your name or business name"} max={80} />
       <Picker label="I'm a" options={ARTIST_KINDS.map((k) => k[0])} selected={p.kind} text={artistKindLabel} onSelect={(k) => set({ kind: k })} />
       <CityRow label="City you're based in" city={p.city} picked={(c) => set({ city: c })} />
-      <GenrePicker genres={p.genres} onChange={(g) => set({ genres: g })} />
+      {(isPerformer(p.kind) || p.genres.length > 0) && <GenrePicker genres={p.genres} onChange={(g) => set({ genres: g })} />}
       <SectionTitle>About</SectionTitle>
       <Field value={p.bio} onInput={(v) => set({ bio: v })} label="Bio" multiline rows={4} max={2000} />
       <PortfolioEditor items={work} onChange={(w) => set({ portfolio: w })} uid={uid} role="artist" onBusy={setUploading} onUploaded={(i) => uploaded.push(i)} />

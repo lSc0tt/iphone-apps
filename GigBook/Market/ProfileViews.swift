@@ -194,12 +194,14 @@ struct ArtistProfileEditor: View {
         Form { Group {
             Section {
                 PhotoRow(url: $profile.photoURL, name: profile.name, uid: uid)
-                TextField("Artist or band name", text: $profile.name)
+                TextField(profile.kind.isPerformer ? "Artist or band name" : "Your name or business name", text: $profile.name)
                 Picker("I'm a", selection: $profile.kind) {
-                    ForEach(ArtistKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ArtistKindOptions()
                 }
                 CityRow(label: "City you're based in", city: profile.city) { profile.city = $0 }
-                GenrePicker(genres: $profile.genres)
+                if profile.kind.isPerformer || !profile.genres.isEmpty {
+                    GenrePicker(genres: $profile.genres)
+                }
             }
             Section("About") {
                 TextEditor(text: $profile.bio).frame(minHeight: 100)
@@ -706,5 +708,18 @@ struct VenueProfileView: View {
             LinkRow(title: "Website", icon: "globe", url: Links.url(venue.website))
             LinkRow(title: "Instagram", icon: "camera", url: Links.instagram(venue.instagram))
         }
+    }
+}
+
+/// Picker rows for every artist type, split into performers and crew / staff.
+struct ArtistKindOptions: View {
+    var body: some View {
+        Section("Performers") {
+            ForEach(ArtistKind.performers, id: \.self) { Text($0.label).tag($0) }
+        }
+        Section("Crew and staff") {
+            ForEach(ArtistKind.crew, id: \.self) { Text($0.label).tag($0) }
+        }
+        Text(ArtistKind.other.label).tag(ArtistKind.other)
     }
 }

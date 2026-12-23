@@ -46,8 +46,16 @@ enum Genres {
     ]
 }
 
+/// What an artist account does: performers, plus the crew and staff venues pay for a night.
+/// Keep in step with firebase/firestore.rules, ArtistSphereWeb/src/logic/market.ts and the Android
+/// Market.kt.
 enum ArtistKind: String, Codable, CaseIterable {
-    case dj, band, solo, duo, mc, producer, other
+    // Performers
+    case dj, band, solo, duo, mc, producer, dancer, comedian, variety
+    // Crew and staff
+    case photographer, videographer, audio, lighting, visuals, stagehand
+    case bartender, server, hostess, security, promoter
+    case other
 
     var label: String {
         switch self {
@@ -55,10 +63,42 @@ enum ArtistKind: String, Codable, CaseIterable {
         case .band: return "Band"
         case .solo: return "Solo artist"
         case .duo: return "Duo"
-        case .mc: return "MC / host"
+        case .mc: return "MC / emcee"
         case .producer: return "Producer"
+        case .dancer: return "Dancer"
+        case .comedian: return "Comedian"
+        case .variety: return "Variety act (magic, fire, aerial)"
+        case .photographer: return "Photographer"
+        case .videographer: return "Videographer / camera"
+        case .audio: return "Audio engineer"
+        case .lighting: return "Lighting technician"
+        case .visuals: return "Visuals / VJ"
+        case .stagehand: return "Stage crew / builder"
+        case .bartender: return "Bartender"
+        case .server: return "Server / bottle service"
+        case .hostess: return "Host / hostess"
+        case .security: return "Security"
+        case .promoter: return "Promoter"
         case .other: return "Other"
         }
+    }
+
+    /// Performers pick genres; crew and staff don't have to.
+    var isPerformer: Bool {
+        switch self {
+        case .dj, .band, .solo, .duo, .mc, .producer, .dancer, .comedian, .variety: return true
+        default: return false
+        }
+    }
+
+    // Order for pickers: performers, then crew and staff, then Other.
+    static let performers = allCases.filter { $0.isPerformer }
+    static let crew = allCases.filter { !$0.isPerformer && $0 != .other }
+
+    /// Unknown values (a kind added in a later version) read as Other instead of failing the profile.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ArtistKind(rawValue: raw) ?? .other
     }
 }
 
@@ -199,10 +239,13 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
     /// What has to be fixed before saving.
     var problems: [String] {
         var p: [String] = []
-        if name.trimmed.isEmpty { p.append("Add your artist or band name.") }
+        if name.trimmed.isEmpty { p.append(kind.isPerformer ? "Add your artist or band name." : "Add your name or business name.") }
         if city.trimmed.isEmpty { p.append("Add the city you're based in.") }
-        if genres.isEmpty { p.append("Pick at least one genre.") }
-        if services.isEmpty { p.append("Add at least one service, like \"DJ set, 2 hours\".") }
+        if kind.isPerformer && genres.isEmpty { p.append("Pick at least one genre.") }
+        if services.isEmpty {
+            p.append(kind.isPerformer ? "Add at least one service, like \"DJ set, 2 hours\"."
+                                      : "Add at least one service, like \"Event photos, 3 hours\".")
+        }
         if services.contains(where: { $0.name.trimmed.isEmpty }) { p.append("Every service needs a name.") }
         if services.contains(where: { $0.price < 0 }) { p.append("Prices can't be negative.") }
         return p
