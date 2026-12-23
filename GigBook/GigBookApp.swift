@@ -20,9 +20,9 @@ struct GigBookApp: App {
         tabs.configureWithDefaultBackground()
         for item in [tabs.stackedLayoutAppearance, tabs.inlineLayoutAppearance, tabs.compactInlineLayoutAppearance] {
             item.normal.badgeBackgroundColor = UIColor(Color.neonMagenta)
-            item.normal.badgeTextColor = .black
+            item.normal.badgeTextAttributes = [.foregroundColor: UIColor.black]
             item.selected.badgeBackgroundColor = UIColor(Color.neonMagenta)
-            item.selected.badgeTextColor = .black
+            item.selected.badgeTextAttributes = [.foregroundColor: UIColor.black]
         }
         UITabBar.appearance().standardAppearance = tabs
         UITabBar.appearance().scrollEdgeAppearance = tabs
