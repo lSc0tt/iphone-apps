@@ -20,25 +20,12 @@ on:
         default: false
 
 jobs:
-  test:
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Tools
-        run: |
-          brew install xcodegen
-          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
-          sudo xcode-select -s "$XC"
-          xcodebuild -version
-      - run: xcodegen generate
-      - name: Unit tests (loudness, A-weighting, noise stats, gig math)
-        run: xcodebuild test -project Apps.xcodeproj -scheme CoreTests -destination 'platform=macOS'
-
+  # One Mac per app, with the unit tests run on it first: GitHub's macOS 26 machines are often
+  # scarce, and a separate test job meant waiting in the queue twice (a build once failed with
+  # "not acquired by Runner ... after multiple attempts").
   build:
-    needs: test
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +47,9 @@ jobs:
           xcodebuild -version
 
       - run: xcodegen generate
+
+      - name: Unit tests (loudness, A-weighting, noise stats, gig math)
+        run: xcodebuild test -quiet -project Apps.xcodeproj -scheme CoreTests -destination 'platform=macOS'
 
       - name: Build (unsigned, to check it compiles)
         if: ${{ !inputs.upload }}
