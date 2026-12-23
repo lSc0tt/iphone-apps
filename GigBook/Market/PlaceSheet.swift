@@ -25,7 +25,19 @@ struct PlaceDetails: Equatable {
     var whatPeopleSay = ""
     /// Kinds of music, worked out from Google's summaries and reviews.
     var music: [String] = []
+    /// Who plays there ("Live bands", "DJs", ...), and what the DJs play, worked out the same way.
+    var performers: [String] = []
+    var djStyles: [String] = []
+    var reviews: [Review] = []
+    /// The place's main photo (the first one on its Google listing).
     var photos: [Photo] = []
+
+    struct Review: Equatable, Hashable {
+        var author: String
+        var rating: Int?
+        var when: String
+        var text: String
+    }
 
     /// Today's line of the weekly hours ("Friday: 5 PM – 2 AM"), without the day.
     var hoursToday: String? {
@@ -62,6 +74,14 @@ struct PlaceDetails: Equatable {
         p.about = d["about"] as? String ?? ""
         p.whatPeopleSay = d["whatPeopleSay"] as? String ?? ""
         p.music = d["music"] as? [String] ?? []
+        p.performers = d["performers"] as? [String] ?? []
+        p.djStyles = d["djStyles"] as? [String] ?? []
+        p.reviews = (d["reviews"] as? [[String: Any]] ?? []).compactMap { rv in
+            guard let text = rv["text"] as? String, !text.isEmpty else { return nil }
+            return Review(author: rv["author"] as? String ?? "A Google user",
+                          rating: (rv["rating"] as? NSNumber)?.intValue,
+                          when: rv["when"] as? String ?? "", text: text)
+        }
         p.photos = (d["photos"] as? [[String: Any]] ?? []).compactMap { ph in
             guard let s = ph["url"] as? String, let u = URL(string: s) else { return nil }
             return Photo(url: u, by: ph["by"] as? String ?? "")
@@ -121,43 +141,36 @@ struct PlaceSheet: View {
 
     // MARK: Photos
 
-    private var photoURLs: [(URL, String)] {
+    /// One photo: the venue's own picture, or the place's main Google photo.
+    private var photo: (url: URL, by: String)? {
         if let venue {
-            let urls = ([venue.photoURL] + venue.work.compactMap { $0.kind == .video ? nil : $0.url })
-                .compactMap { URL(string: $0) }.filter { $0.scheme == "https" }
-            return urls.prefix(6).map { ($0, "") }
+            let first = ([venue.photoURL] + venue.work.compactMap { $0.kind == .video ? nil : $0.url })
+                .compactMap { URL(string: $0) }.first { $0.scheme == "https" }
+            return first.map { ($0, "") }
         }
-        return (details?.photos ?? []).map { ($0.url, $0.by) }
+        return details?.photos.first.map { ($0.url, $0.by) }
     }
 
     @ViewBuilder private var photos: some View {
-        let list = photoURLs
-        if !list.isEmpty {
-            TabView {
-                ForEach(Array(list.enumerated()), id: \.offset) { _, item in
-                    let (url, by) = item
-                    AsyncImage(url: url) { img in
-                        img.resizable().scaledToFill()
-                    } placeholder: {
-                        Color.surface.overlay(ProgressView().tint(Color.brand))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 210)
-                    .clipped()
-                    .overlay(alignment: .bottomLeading) {
-                        if !by.isEmpty {
-                            Text("Photo: \(by)")
-                                .font(.caption2)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(.black.opacity(0.6), in: Capsule())
-                                .padding(8)
-                        }
-                    }
+        if let photo {
+            AsyncImage(url: photo.url) { img in
+                img.resizable().scaledToFill()
+            } placeholder: {
+                Color.surface.overlay(ProgressView().tint(Color.brand))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 210)
+            .clipped()
+            .overlay(alignment: .bottomLeading) {
+                if !photo.by.isEmpty {
+                    Text("Photo: \(photo.by)")
+                        .font(.caption2)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(.black.opacity(0.6), in: Capsule())
+                        .padding(8)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: list.count > 1 ? .always : .never))
-            .frame(height: 210)
             .clipShape(RoundedRectangle(cornerRadius: 16))
         } else if googleID != nil && details == nil && problem == nil {
             RoundedRectangle(cornerRadius: 16).fill(Color.surface)
@@ -263,6 +276,13 @@ struct PlaceSheet: View {
                         .font(.caption2).foregroundStyle(Color.textSecondary.opacity(0.7))
                 }
             }
+            let who = d.performers.map { $0 == "DJs" && !d.djStyles.isEmpty ? "DJs: " + d.djStyles.joined(separator: ", ") : $0 }
+            if !who.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    section("WHO PLAYS HERE")
+                    chips(who, color: Color.brand)
+                }
+            }
             if !d.about.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     section("ABOUT")
@@ -273,6 +293,12 @@ struct PlaceSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     section("WHAT PEOPLE SAY")
                     Text(d.whatPeopleSay).font(.subheadline).foregroundStyle(Color.textSecondary)
+                }
+            }
+            if !d.reviews.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    section("REVIEWS")
+                    ForEach(d.reviews, id: \.self) { review($0) }
                 }
             }
             if !d.hours.isEmpty {
@@ -294,6 +320,26 @@ struct PlaceSheet: View {
                 }
             }
         }
+    }
+
+    /// One Google review: who wrote it, the stars, when, and what they said.
+    private func review(_ rv: PlaceDetails.Review) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(rv.author).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                if let stars = rv.rating {
+                    Text(String(repeating: "★", count: max(0, min(5, stars))))
+                        .font(.caption).foregroundStyle(Color.brand)
+                }
+                Spacer(minLength: 0)
+                Text(rv.when).font(.caption).foregroundStyle(Color.textSecondary)
+            }
+            Text(rv.text).font(.subheadline).foregroundStyle(Color.textSecondary).lineLimit(6)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.border, lineWidth: 1))
     }
 
     @ViewBuilder private func venueBody(_ v: VenueProfile) -> some View {

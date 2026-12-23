@@ -238,6 +238,44 @@ const MUSIC_WORDS = [
   ["Comedy", /comedy|stand-?up|comedians?/i],
 ];
 
+// Who plays there, worked out the same way. [label, pattern]
+const PERFORMER_WORDS = [
+  ["Live bands", /live bands?|\bbands?\b/i],
+  ["Singer-songwriters", /songwriters?/i],
+  ["Solo acoustic acts", /acoustic|solo (?:artists?|performers?|guitarists?|singers?|acts?)/i],
+  ["Cover bands", /cover bands?|\bcovers\b/i],
+  ["Tribute bands", /tribute (?:bands?|acts?|shows?)/i],
+  ["DJs", /\bdjs?\b/i],
+  ["Open mic performers", /open[- ]mic/i],
+  ["Jazz groups", /jazz (?:trios?|quartets?|bands?|combos?|ensembles?)/i],
+  ["Piano players", /pian(?:o|ist)/i],
+  ["Comedians", /comedians?|stand-?up/i],
+  ["Karaoke hosts", /karaoke/i],
+  ["Drag performers", /\bdrag (?:shows?|queens?|brunch)/i],
+  ["Touring acts", /touring|national acts?|big names?|headliners?/i],
+  ["Local artists", /local (?:bands?|artists?|musicians?|talent|acts?)/i],
+];
+// Music labels that describe a sound (for "DJs: Hip-hop, House"), not a format.
+const NOT_DJ_STYLES = new Set(["DJ sets", "Karaoke", "Comedy", "Open mic", "Singer-songwriter", "Cover bands", "Dueling pianos"]);
+
+function counted(words, all, max) {
+  return words
+    .map(([label, re]) => [label, (all.match(new RegExp(re.source, "gi")) || []).length])
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, max)
+    .map(([label]) => label);
+}
+
+/** Who plays there, and what DJs play (from sentences that mention DJs). */
+function performersFrom(texts) {
+  const all = texts.filter(Boolean).join("\n");
+  const performers = counted(PERFORMER_WORDS, all, 6);
+  const djText = all.split(/(?<=[.!?\n])\s+/).filter((t) => /\bdjs?\b/i.test(t)).join("\n");
+  const djStyles = djText ? counted(MUSIC_WORDS.filter(([l]) => !NOT_DJ_STYLES.has(l)), djText, 4) : [];
+  return { performers, djStyles };
+}
+
 function musicFrom(texts) {
   const all = texts.filter(Boolean).join("\n");
   return MUSIC_WORDS
@@ -359,7 +397,8 @@ module.exports = ({ db }) => {
     /**
      * Everything for the card that opens when a pin is tapped: { name, type, address, phone,
      * website, mapsURL, rating, ratingCount, price, openNow, hours: [7 lines], about, whatPeopleSay,
-     * music: ["Country", ...], photos: [{ url, by }] }. Photo links come from Google's photo service
+     * music: ["Country", ...], performers: ["Live bands", ...], djStyles: ["Hip-hop", ...],
+     * reviews: [{ author, rating, when, text }], photos: [{ url, by }] (the main photo only) }. Photo links come from Google's photo service
      * and carry no API key. `music` is worked out from Google's summaries and reviews.
      */
     placeDetails: onCall({ ...callable, timeoutSeconds: 20 }, async (req) => {
@@ -382,9 +421,11 @@ module.exports = ({ db }) => {
       const reviewTexts = (d.reviews || []).map((r) => text(r.text) || text(r.originalText));
       const about = text(d.editorialSummary) || text(d.generativeSummary && d.generativeSummary.overview);
       const whatPeopleSay = text(d.reviewSummary && d.reviewSummary.text);
+      const allText = [about, text(d.generativeSummary && d.generativeSummary.overview), whatPeopleSay, ...reviewTexts, text(d.primaryTypeDisplayName)];
 
-      // Up to 4 photos; each link is fetched here (it needs the key) and handed over without it.
-      const photos = (await Promise.all((d.photos || []).slice(0, 4).map(async (ph) => {
+      // The place's main photo (the first one on its Google listing); the link is fetched here (it
+      // needs the key) and handed over without it.
+      const photos = (await Promise.all((d.photos || []).slice(0, 1).map(async (ph) => {
         try {
           const m = await fetch(`https://places.googleapis.com/v1/${ph.name}/media?maxWidthPx=1000&skipHttpRedirect=true`, {
             headers: { "X-Goog-Api-Key": GOOGLE_MAPS_KEY.value() }, signal: AbortSignal.timeout(8000),
@@ -414,7 +455,15 @@ module.exports = ({ db }) => {
         hours: ((d.regularOpeningHours && d.regularOpeningHours.weekdayDescriptions) || []).slice(0, 7).map((h) => String(h).slice(0, 120)),
         about: about.slice(0, 600),
         whatPeopleSay: whatPeopleSay.slice(0, 600),
-        music: musicFrom([about, text(d.generativeSummary && d.generativeSummary.overview), whatPeopleSay, ...reviewTexts, text(d.primaryTypeDisplayName)]),
+        music: musicFrom(allText),
+        ...performersFrom(allText),
+        // Google's most recent reviews, with who wrote them (Google requires the credit).
+        reviews: (d.reviews || []).slice(0, 5).map((rv) => ({
+          author: String((rv.authorAttribution && rv.authorAttribution.displayName) || "A Google user").slice(0, 80),
+          rating: Number.isFinite(rv.rating) ? rv.rating : null,
+          when: String(rv.relativePublishTimeDescription || "").slice(0, 40),
+          text: (text(rv.text) || text(rv.originalText)).slice(0, 700),
+        })).filter((rv) => rv.text),
         photos,
       };
     }),
