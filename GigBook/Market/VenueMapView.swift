@@ -300,28 +300,55 @@ private final class MapPin: NSObject, MKAnnotation {
     var fingerprint: String { "\(key)|\(coordinate.latitude)|\(coordinate.longitude)|\(title ?? "")|\(subtitle ?? "")" }
 }
 
-/// Artist Sphere venues: a primary pink pin. Google places: a smaller secondary pink pin. Every pin is always
-/// shown, at every zoom, even where pins overlap (MapKit would otherwise hide some as you zoom out
-/// and bring them back as you zoom in). Artist Sphere venues sit on top.
+/// The pins, from branding/Neon Afterhours map pins.png. Pink pins vanished on the pink roads, so
+/// pins are dots in the theme's pop colours, each with a black ring that keeps them apart from the
+/// roads:
+/// - Artist Sphere venues: laser cyan (#00E5FF) with a white centre.
+/// - Bars, clubs and venues from Google Maps: acid lime (#C6FF1A), the board's second pin type.
+/// - The tapped pin: bigger, with a white ring, a black centre and a soft glow of its colour.
+/// Every pin is always shown, at every zoom, even where pins overlap (MapKit would otherwise hide
+/// some as you zoom out and bring them back as you zoom in).
 private final class MapPinView: MKAnnotationView {
     static let reuseID = "pin"
 
-    private static let venueImage = symbol(size: 24, colors: [.black, UIColor(Color.brand)])
-    private static let placeImage = symbol(size: 19, colors: [.black, UIColor(Color.brandSecondary)])
+    private static let cyan = UIColor(Color.laserCyan)
+    private static let lime = UIColor(Color.acidLime)
+    private static let venueImage = dot(cyan)
+    private static let placeImage = dot(lime)
+    private static let venueSelectedImage = selectedDot(cyan)
+    private static let placeSelectedImage = selectedDot(lime)
 
-    private static func symbol(size: CGFloat, colors: [UIColor]) -> UIImage {
-        let config = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
-            .applying(UIImage.SymbolConfiguration(paletteColors: colors))
-        return UIImage(systemName: "mappin.circle.fill", withConfiguration: config) ?? UIImage()
+    /// A 20 pt dot: a 2.5 pt black ring, the colour, a white centre. Drawn on a 30 pt square so it's
+    /// easy to tap.
+    private static func dot(_ color: UIColor) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { ctx in
+            let c = CGPoint(x: 15, y: 15)
+            circle(ctx.cgContext, c, 10, .black)
+            circle(ctx.cgContext, c, 7.5, color)
+            circle(ctx.cgContext, c, 3, .white)
+        }
+    }
+
+    /// The tapped pin: a soft glow, a black outline, a white ring, the colour, a black centre.
+    private static func selectedDot(_ color: UIColor) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 46, height: 46)).image { ctx in
+            let c = CGPoint(x: 23, y: 23)
+            circle(ctx.cgContext, c, 23, color.withAlphaComponent(0.22))
+            circle(ctx.cgContext, c, 16, .black)
+            circle(ctx.cgContext, c, 14, .white)
+            circle(ctx.cgContext, c, 10, color)
+            circle(ctx.cgContext, c, 4, .black)
+        }
+    }
+
+    private static func circle(_ g: CGContext, _ c: CGPoint, _ r: CGFloat, _ color: UIColor) {
+        g.setFillColor(color.cgColor)
+        g.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
     }
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         canShowCallout = true // The name (and kind), over the pin, when tapped.
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.3
-        layer.shadowRadius = 2
-        layer.shadowOffset = CGSize(width: 0, height: 1)
         configure()
     }
 
@@ -331,11 +358,21 @@ private final class MapPinView: MKAnnotationView {
         didSet { configure() }
     }
 
+    override func setSelected(_ selected: Bool, animated: Bool) {
+        super.setSelected(selected, animated: animated)
+        configure()
+    }
+
     private func configure() {
         let venue = (annotation as? MapPin)?.isArtistSphere ?? true
-        image = venue ? Self.venueImage : Self.placeImage
+        if isSelected {
+            image = venue ? Self.venueSelectedImage : Self.placeSelectedImage
+        } else {
+            image = venue ? Self.venueImage : Self.placeImage
+        }
+        centerOffset = .zero // The dot's centre sits on the spot.
         displayPriority = .required
-        zPriority = venue ? .max : .defaultUnselected
+        zPriority = isSelected ? .max : (venue ? .defaultSelected : .defaultUnselected)
     }
 }
 
