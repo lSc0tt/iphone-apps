@@ -208,6 +208,55 @@ const num = (s, lo, hi) => {
   return Number.isFinite(n) && n >= lo && n <= hi ? n : null;
 };
 
+
+// MARK: Place details (the card that opens when a pin is tapped)
+
+// Kinds of music, worked out from what Google says about a place (its summaries and reviews):
+// Google has no genre field. [label, pattern], most specific first.
+const MUSIC_WORDS = [
+  ["Singer-songwriter", /songwriter|singer-songwriter|writers? (?:night|round)|in the round/i],
+  ["Open mic", /open[- ]mic/i],
+  ["Country", /\bcountry\b|honky[- ]?tonk/i],
+  ["Bluegrass", /bluegrass/i],
+  ["Americana", /americana|folk\b/i],
+  ["Rock", /\brock\b|rock ['n&]+ roll|rock and roll/i],
+  ["Blues", /\bblues\b/i],
+  ["Jazz", /\bjazz\b/i],
+  ["Soul & R&B", /\br&b\b|\brnb\b|\bsoul\b|\bfunk\b|motown/i],
+  ["Hip-hop", /hip[- ]?hop|\brap\b/i],
+  ["DJ sets", /\bdjs?\b|\bdj sets?\b/i],
+  ["Electronic", /\bedm\b|techno|house music|electronic|\brave\b/i],
+  ["Latin", /\blatin\b|salsa|bachata|reggaeton|merengue|cumbia/i],
+  ["Pop", /\bpop\b|top 40/i],
+  ["Punk & metal", /\bpunk\b|\bmetal\b|hardcore/i],
+  ["Indie", /\bindie\b|alternative/i],
+  ["Reggae", /reggae/i],
+  ["Classical", /classical|orchestra|symphony|chamber music/i],
+  ["Cover bands", /cover bands?|tribute bands?|\bcovers\b/i],
+  ["Karaoke", /karaoke/i],
+  ["Dueling pianos", /dueling pianos?|piano bar/i],
+  ["Comedy", /comedy|stand-?up|comedians?/i],
+];
+
+function musicFrom(texts) {
+  const all = texts.filter(Boolean).join("\n");
+  return MUSIC_WORDS
+    .map(([label, re]) => [label, (all.match(new RegExp(re.source, "gi")) || []).length])
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([label]) => label);
+}
+
+const DETAIL_FIELDS = [
+  "id", "displayName", "primaryTypeDisplayName", "formattedAddress", "location", "nationalPhoneNumber",
+  "websiteUri", "googleMapsUri", "rating", "userRatingCount", "priceLevel", "currentOpeningHours.openNow",
+  "regularOpeningHours.weekdayDescriptions", "editorialSummary", "generativeSummary", "reviewSummary",
+  "reviews", "photos",
+].join(",");
+
+const PRICE = { PRICE_LEVEL_INEXPENSIVE: "$", PRICE_LEVEL_MODERATE: "$$", PRICE_LEVEL_EXPENSIVE: "$$$", PRICE_LEVEL_VERY_EXPENSIVE: "$$$$" };
+
 module.exports = ({ db }) => {
   const { limitBoth } = limiter(db);
 
@@ -307,6 +356,69 @@ module.exports = ({ db }) => {
      * square is searched at once (Google gives at most 20 places per search), so a whole city's
      * pins arrive in one go, up to 320 places.
      */
+    /**
+     * Everything for the card that opens when a pin is tapped: { name, type, address, phone,
+     * website, mapsURL, rating, ratingCount, price, openNow, hours: [7 lines], about, whatPeopleSay,
+     * music: ["Country", ...], photos: [{ url, by }] }. Photo links come from Google's photo service
+     * and carry no API key. `music` is worked out from Google's summaries and reviews.
+     */
+    placeDetails: onCall({ ...callable, timeoutSeconds: 20 }, async (req) => {
+      const uid = requireUser(req);
+      const id = String((req.data && req.data.id) || "");
+      if (!/^[A-Za-z0-9_-]{10,300}$/.test(id)) throw new HttpsError("invalid-argument", "Bad place.");
+      await limitBoth(req, uid, "details", 200, 400);
+
+      const res = await fetch(`https://places.googleapis.com/v1/places/${id}?languageCode=en`, {
+        headers: { "X-Goog-Api-Key": GOOGLE_MAPS_KEY.value(), "X-Goog-FieldMask": DETAIL_FIELDS },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.status === 404) throw new HttpsError("not-found", "Google doesn't have that place anymore.");
+      if (!res.ok) {
+        logger.error("place details failed", { status: res.status, body: (await res.text()).slice(0, 500) });
+        throw new HttpsError("unavailable", "Couldn't load this place right now. Try again in a bit.");
+      }
+      const d = await res.json();
+      const text = (x) => String((x && (x.text || (x.text && x.text.text))) || "");
+      const reviewTexts = (d.reviews || []).map((r) => text(r.text) || text(r.originalText));
+      const about = text(d.editorialSummary) || text(d.generativeSummary && d.generativeSummary.overview);
+      const whatPeopleSay = text(d.reviewSummary && d.reviewSummary.text);
+
+      // Up to 4 photos; each link is fetched here (it needs the key) and handed over without it.
+      const photos = (await Promise.all((d.photos || []).slice(0, 4).map(async (ph) => {
+        try {
+          const m = await fetch(`https://places.googleapis.com/v1/${ph.name}/media?maxWidthPx=1000&skipHttpRedirect=true`, {
+            headers: { "X-Goog-Api-Key": GOOGLE_MAPS_KEY.value() }, signal: AbortSignal.timeout(8000),
+          });
+          if (!m.ok) return null;
+          const u = String((await m.json()).photoUri || "");
+          if (!/^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//.test(u)) return null;
+          const by = (ph.authorAttributions || []).map((a) => String(a.displayName || "")).filter(Boolean).join(", ");
+          return { url: u, by: by.slice(0, 120) };
+        } catch {
+          return null;
+        }
+      }))).filter(Boolean);
+
+      return {
+        id: d.id,
+        name: text(d.displayName).slice(0, 200),
+        type: text(d.primaryTypeDisplayName).slice(0, 80),
+        address: String(d.formattedAddress || "").slice(0, 300),
+        phone: String(d.nationalPhoneNumber || "").slice(0, 40),
+        website: /^https?:\/\//.test(d.websiteUri || "") ? String(d.websiteUri).slice(0, 500) : "",
+        mapsURL: /^https:\/\/maps\.google\.com\//.test(d.googleMapsUri || "") ? d.googleMapsUri : "",
+        rating: Number.isFinite(d.rating) ? d.rating : null,
+        ratingCount: Number.isFinite(d.userRatingCount) ? d.userRatingCount : 0,
+        price: PRICE[d.priceLevel] || "",
+        openNow: d.currentOpeningHours && typeof d.currentOpeningHours.openNow === "boolean" ? d.currentOpeningHours.openNow : null,
+        hours: ((d.regularOpeningHours && d.regularOpeningHours.weekdayDescriptions) || []).slice(0, 7).map((h) => String(h).slice(0, 120)),
+        about: about.slice(0, 600),
+        whatPeopleSay: whatPeopleSay.slice(0, 600),
+        music: musicFrom([about, text(d.generativeSummary && d.generativeSummary.overview), whatPeopleSay, ...reviewTexts, text(d.primaryTypeDisplayName)]),
+        photos,
+      };
+    }),
+
     placesInArea: onCall(callable, async (req) => {
       const uid = requireUser(req);
       const d = req.data || {};

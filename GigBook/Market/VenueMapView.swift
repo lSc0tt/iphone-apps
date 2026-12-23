@@ -24,6 +24,8 @@ struct VenueMapView: View {
     let city: String
 
     @State private var selection: String?
+    /// The Artist Sphere venue to open from the tapped-pin card.
+    @State private var openVenue: VenueProfile?
     @State private var focus: MapFocus?
     @State private var placed = false
     @State private var credit = ""
@@ -124,11 +126,21 @@ struct VenueMapView: View {
                     .padding(.top, 10)
             }
         }
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
-                selectedCard
-                attribution
-            }
+        .overlay(alignment: .bottom) { attribution }
+        // Tapping a pin opens its card (PlaceSheet): photos, music, hours, buttons. Half height so
+        // the map stays usable above it; tapping another pin switches the card.
+        .sheet(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
+            placeCard
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Color.raised)
+                .presentationCornerRadius(24)
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                .environment(\.colorScheme, .dark)
+                .tint(Color.brand)
+        }
+        .navigationDestination(isPresented: Binding(get: { openVenue != nil }, set: { if !$0 { openVenue = nil } })) {
+            if let v = openVenue { VenueProfileView(venue: v) }
         }
         .background(Color.black)
         // Black and pink whatever the phone's light/dark setting: the cards, their text and buttons.
@@ -144,32 +156,17 @@ struct VenueMapView: View {
 
     // MARK: The tapped pin, and Google's credit
 
-    @ViewBuilder private var selectedCard: some View {
+    @ViewBuilder private var placeCard: some View {
+        let pin = pins.first(where: { $0.key == selection })
         if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }) {
-            NavigationLink { VenueProfileView(venue: v) } label: {
-                VenueRow(venue: v)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .mapCard()
+            PlaceSheet(title: v.name, subtitle: v.kind.label, booked: pin?.booked ?? false, googleID: nil, venue: v) { venue in
+                selection = nil
+                openVenue = venue
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-        } else if let s = selection, s.hasPrefix("g:"), let p = unlisted.first(where: { "g:\($0.id)" == s }) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(p.name).font(.headline)
-                let line = [p.type, p.address].filter { !$0.isEmpty }.joined(separator: " · ")
-                if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Color.textSecondary) }
-                Text("On Google Maps, not on Artist Sphere yet").font(.footnote).foregroundStyle(Color.textSecondary)
-                if let url = URL(string: p.mapsURL), !p.mapsURL.isEmpty {
-                    Link(destination: url) { Label("Open in Google Maps", systemImage: "arrow.up.right.square") }
-                        .buttonStyle(.bordered)
-                        .tint(Color.brand)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .mapCard()
-            .padding(.horizontal, 12)
+            .id(s)
+        } else if let s = selection, s.hasPrefix("g:"), let p = places.first(where: { "g:\($0.id)" == s }) {
+            PlaceSheet(title: p.name, subtitle: p.type, booked: pin?.booked ?? false, googleID: p.id, venue: nil)
+                .id(s)
         }
     }
 
@@ -426,7 +423,7 @@ private final class MapPinView: MKAnnotationView {
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        canShowCallout = true // The name (and kind), over the pin, when tapped.
+        canShowCallout = false // Tapping opens the place's card (PlaceSheet) instead.
         configure()
     }
 
