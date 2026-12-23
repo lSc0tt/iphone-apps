@@ -15,9 +15,9 @@ extension Color {
     static let brandSecondary = rgb(0xFF6FB5)
     /// Magenta accent (#FF1FD2): the like heart, badges.
     static let neonMagenta = rgb(0xFF1FD2)
-    /// Laser cyan pop (#00E5FF): live badges, unread dots, and the venue map's Artist Sphere pins.
+    /// Laser cyan pop (#00E5FF): live badges, unread dots, and the venue map's pins.
     static let laserCyan = rgb(0x00E5FF)
-    /// Acid lime (#C6FF1A): the venue map's second pin type, bars and clubs from Google Maps.
+    /// Acid lime (#C6FF1A): venue map pins where you have an upcoming booked gig.
     static let acidLime = rgb(0xC6FF1A)
     /// Text and icons on pink (#000000): black reads at 6.1:1 on the pink, white only 3.5:1.
     static let onBrand = Color.black

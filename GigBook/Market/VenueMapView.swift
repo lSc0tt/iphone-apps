@@ -2,6 +2,7 @@ import FirebaseAppCheck
 import FirebaseAuth
 import FirebaseFunctions
 import MapKit
+import SwiftData
 import SwiftUI
 
 /// Discover's venue map: a black Google street map (street names, towns, parks, roads in hot pink, no
@@ -31,29 +32,76 @@ struct VenueMapView: View {
     /// Areas already searched on Google, so panning back doesn't search (and pay for) them again.
     @State private var searched: [(center: CLLocation, radius: Double)] = []
     @State private var searching = false
+    @EnvironmentObject private var bookings: BookingsModel
+    @EnvironmentObject private var session: Session
+    /// The gig tracker, for gigs booked outside Artist Sphere.
+    @Query private var gigs: [Gig]
 
     private var pinned: [VenueProfile] { venues.filter { $0.latitude != nil && $0.longitude != nil } }
 
     /// Google places that aren't already on the map as an Artist Sphere venue (same rule as Android's
     /// MapMath.withoutListed): a similar name within about 160 m.
     private var unlisted: [NearbyPlace] {
-        func key(_ s: String) -> String {
-            var t = s.lowercased()
-            if t.hasPrefix("the ") { t.removeFirst(4) }
-            return t.filter { $0.isLetter || $0.isNumber }
-        }
-        return places.filter { p in
-            let k = key(p.name)
+        places.filter { p in
+            let k = Self.key(p.name)
             let at = CLLocation(latitude: p.latitude, longitude: p.longitude)
             return !pinned.contains { v in
-                let vk = key(v.name)
+                let vk = Self.key(v.name)
                 guard !k.isEmpty, !vk.isEmpty, k.contains(vk) || vk.contains(k) else { return false }
                 return at.distance(from: CLLocation(latitude: v.latitude!, longitude: v.longitude!)) < 160
             }
         }
     }
 
-    private var pins: [MapPin] { pinned.map(MapPin.init(venue:)) + unlisted.map(MapPin.init(place:)) }
+    /// A name boiled down for matching ("The Basement East" and "Basement East" match).
+    private static func key(_ s: String) -> String {
+        var t = s.lowercased()
+        if t.hasPrefix("the ") { t.removeFirst(4) }
+        return t.filter { $0.isLetter || $0.isNumber }
+    }
+
+    // MARK: Booked venues (acid lime pins)
+
+    /// Artist Sphere venues you have an upcoming booking with (accepted, not cancelled, not past).
+    private var bookedVenueIDs: Set<String> {
+        guard let me = session.uid else { return [] }
+        let today = Calendar.current.startOfDay(for: Date())
+        return Set(bookings.all
+            .filter { $0.status == .accepted && $0.date >= today && ($0.artistId == me || $0.venueId == me) }
+            .map(\.venueId))
+    }
+
+    /// Upcoming confirmed gigs in the gig tracker that have a place on the map, including ones booked
+    /// outside Artist Sphere.
+    private var bookedGigSpots: [(key: String, at: CLLocation)] {
+        let today = Calendar.current.startOfDay(for: Date())
+        return gigs.compactMap { g in
+            guard g.status == .confirmed, g.date >= today, let c = g.coordinate else { return nil }
+            return (Self.key(g.venueName), CLLocation(latitude: c.latitude, longitude: c.longitude))
+        }
+    }
+
+    /// A place counts as booked when an upcoming gig is there: a similar name within about 160 m, or
+    /// any gig within 40 m.
+    private func hasBookedGig(name: String, latitude: Double, longitude: Double, spots: [(key: String, at: CLLocation)]) -> Bool {
+        let k = Self.key(name)
+        let at = CLLocation(latitude: latitude, longitude: longitude)
+        return spots.contains { s in
+            let d = at.distance(from: s.at)
+            if d < 40 { return true }
+            return d < 160 && !k.isEmpty && !s.key.isEmpty && (k.contains(s.key) || s.key.contains(k))
+        }
+    }
+
+    private var pins: [MapPin] {
+        let ids = bookedVenueIDs
+        let spots = bookedGigSpots
+        return pinned.map { v in
+            MapPin(venue: v, booked: ids.contains(v.id) || hasBookedGig(name: v.name, latitude: v.latitude!, longitude: v.longitude!, spots: spots))
+        } + unlisted.map { p in
+            MapPin(place: p, booked: hasBookedGig(name: p.name, latitude: p.latitude, longitude: p.longitude, spots: spots))
+        }
+    }
 
     var body: some View {
         GoogleVenueMap(pins: pins, focus: focus, selection: $selection, credit: $credit, message: $message) { region in
@@ -276,35 +324,40 @@ struct MapFocus: Equatable {
 private final class MapPin: NSObject, MKAnnotation {
     let key: String
     let isArtistSphere: Bool
+    /// You have an upcoming booked gig here: an acid lime pin.
+    let booked: Bool
     let coordinate: CLLocationCoordinate2D
     let title: String?
     let subtitle: String?
 
-    init(venue v: VenueProfile) {
+    init(venue v: VenueProfile, booked: Bool) {
         key = "as:\(v.id)"
         isArtistSphere = true
+        self.booked = booked
         coordinate = v.coordinate
         title = v.name
-        subtitle = ["On Artist Sphere", v.kind.label].joined(separator: " · ")
+        subtitle = ((booked ? ["Booked"] : []) + ["On Artist Sphere", v.kind.label]).joined(separator: " · ")
     }
 
-    init(place p: NearbyPlace) {
+    init(place p: NearbyPlace, booked: Bool) {
         key = "g:\(p.id)"
         isArtistSphere = false
+        self.booked = booked
         coordinate = CLLocationCoordinate2D(latitude: p.latitude, longitude: p.longitude)
         title = p.name
-        subtitle = p.type.isEmpty ? nil : p.type
+        let line = ((booked ? ["Booked"] : []) + [p.type]).filter { !$0.isEmpty }.joined(separator: " · ")
+        subtitle = line.isEmpty ? nil : line
     }
 
     /// Changes when the pin needs redrawing (moved or renamed).
-    var fingerprint: String { "\(key)|\(coordinate.latitude)|\(coordinate.longitude)|\(title ?? "")|\(subtitle ?? "")" }
+    var fingerprint: String { "\(key)|\(booked)|\(coordinate.latitude)|\(coordinate.longitude)|\(title ?? "")|\(subtitle ?? "")" }
 }
 
 /// The pins, from branding/Neon Afterhours map pins.png. Pink pins vanished on the pink roads, so
 /// pins are dots in the theme's pop colours, each with a black ring that keeps them apart from the
 /// roads:
-/// - Artist Sphere venues: laser cyan (#00E5FF) with a white centre.
-/// - Bars, clubs and venues from Google Maps: acid lime (#C6FF1A), the board's second pin type.
+/// - Every venue (Artist Sphere or Google Maps): laser cyan (#00E5FF) with a white centre.
+/// - Venues you have an upcoming booked gig at: acid lime (#C6FF1A), the board's second pin type.
 /// - The tapped pin: bigger, with a white ring, a black centre and a soft glow of its colour.
 /// Every pin is always shown, at every zoom, even where pins overlap (MapKit would otherwise hide
 /// some as you zoom out and bring them back as you zoom in).
@@ -314,9 +367,9 @@ private final class MapPinView: MKAnnotationView {
     private static let cyan = UIColor(Color.laserCyan)
     private static let lime = UIColor(Color.acidLime)
     private static let venueImage = dot(cyan)
-    private static let placeImage = dot(lime)
+    private static let bookedImage = dot(lime)
     private static let venueSelectedImage = selectedDot(cyan)
-    private static let placeSelectedImage = selectedDot(lime)
+    private static let bookedSelectedImage = selectedDot(lime)
 
     /// A 20 pt dot: a 2.5 pt black ring, the colour, a white centre. Drawn on a 30 pt square so it's
     /// easy to tap.
@@ -364,15 +417,17 @@ private final class MapPinView: MKAnnotationView {
     }
 
     private func configure() {
-        let venue = (annotation as? MapPin)?.isArtistSphere ?? true
+        let pin = annotation as? MapPin
+        let booked = pin?.booked ?? false
         if isSelected {
-            image = venue ? Self.venueSelectedImage : Self.placeSelectedImage
+            image = booked ? Self.bookedSelectedImage : Self.venueSelectedImage
         } else {
-            image = venue ? Self.venueImage : Self.placeImage
+            image = booked ? Self.bookedImage : Self.venueImage
         }
         centerOffset = .zero // The dot's centre sits on the spot.
         displayPriority = .required
-        zPriority = isSelected ? .max : (venue ? .defaultSelected : .defaultUnselected)
+        // Booked venues on top, then Artist Sphere venues, then Google places.
+        zPriority = isSelected || booked ? .max : ((pin?.isArtistSphere ?? true) ? .defaultSelected : .defaultUnselected)
     }
 }
 
