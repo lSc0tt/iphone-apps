@@ -16,7 +16,7 @@ struct FollowList: View {
 
     var body: some View {
         let shown = list.filter { !session.blocked.contains(mode == .followers ? $0.follower : $0.target) }
-        List(shown) { f in
+        List(shown) { f in Group {
             let followers = mode == .followers
             NavigationLink {
                 ProfileScreen(uid: followers ? f.follower : f.target, role: followers ? f.followerRole : f.targetRole)
@@ -25,10 +25,12 @@ struct FollowList: View {
                     Avatar(url: followers ? f.followerPhotoURL : f.targetPhotoURL, name: followers ? f.followerName : f.targetName, size: 40)
                     VStack(alignment: .leading) {
                         Text(followers ? f.followerName : f.targetName).font(.headline)
-                        Text((followers ? f.followerRole : f.targetRole).label).font(.caption).foregroundStyle(.secondary)
+                        Text((followers ? f.followerRole : f.targetRole).label).font(.caption).foregroundStyle(Color.textSecondary)
                     }
                 }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .overlay {
             if !loaded {
@@ -80,7 +82,7 @@ struct ReviewRow: View {
                 Stars(value: review.stars)
                 Text(review.reviewerName).font(.subheadline.bold())
                 Spacer()
-                Text(review.at.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                Text(review.at.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(Color.textSecondary)
             }
             if !review.text.isEmpty { Text(review.text).font(.subheadline) }
         }
@@ -117,7 +119,7 @@ struct ReviewForm: View {
 
     var body: some View {
         let me = session.uid ?? ""
-        Form {
+        Form { Group {
             Section {
                 HStack(spacing: 10) {
                     ForEach(1...5, id: \.self) { i in
@@ -138,6 +140,8 @@ struct ReviewForm: View {
             } footer: {
                 Text("Shows on their profile with your name. Be fair: other artists and venues use it to decide who to work with.")
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Review")
         .navigationBarTitleDisplayMode(.inline)
@@ -196,7 +200,7 @@ struct PitchForm: View {
     }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 if let me, !me.services.isEmpty {
                     Picker("Service", selection: $serviceID) {
@@ -227,6 +231,8 @@ struct PitchForm: View {
             } footer: {
                 Text("Say who you are and why you'd fit the room; your profile links your mixes. \(venue.name) can book you, decline or send a counter offer.")
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle(opening == nil ? "Ask to play" : "I'm interested")
         .navigationBarTitleDisplayMode(.inline)
@@ -327,7 +333,7 @@ struct DiscoverView: View {
                 VenueMapView(venues: VenueSearch.filter(venues, text: text, city: city, kind: venueKind, blocked: session.blocked), city: city)
             }
           } else {
-            List {
+            List { Group {
                 if session.role == .fan {
                     Section {
                         CityField()
@@ -369,6 +375,8 @@ struct DiscoverView: View {
                         NavigationLink { ArtistProfileView(artist: a) } label: { ArtistRow(artist: a) }
                     }
                 }
+                }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
             .overlay { if loading && venues.isEmpty && artists.isEmpty { ProgressView() } }
             .refreshable { await load() }
@@ -412,14 +420,14 @@ struct VenueRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(venue.name).font(.headline)
                 Text([venue.kind.label, venue.city].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Color.textSecondary)
                 if !venue.genres.isEmpty {
-                    Text(venue.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                    Text(venue.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(Color.textSecondary)
                 }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                if venue.capacity > 0 { Text("\(venue.capacity) cap").font(.caption).foregroundStyle(.secondary) }
+                if venue.capacity > 0 { Text("\(venue.capacity) cap").font(.caption).foregroundStyle(Color.textSecondary) }
                 if !venue.typicalPay.isEmpty { Text(venue.typicalPay).font(.caption.bold()).lineLimit(1) }
             }
         }

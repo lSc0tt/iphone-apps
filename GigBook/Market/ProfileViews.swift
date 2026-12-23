@@ -50,7 +50,7 @@ struct PhotoRow: View {
                 }
                 if uploading { ProgressView() }
             } else {
-                Text("Photos are coming soon.").font(.footnote).foregroundStyle(.secondary)
+                Text("Photos are coming soon.").font(.footnote).foregroundStyle(Color.textSecondary)
             }
         }
         .onChange(of: item) { _, newItem in
@@ -80,7 +80,7 @@ struct GenrePicker: View {
 
     var body: some View {
         NavigationLink {
-            List(Genres.all, id: \.self) { g in
+            List(Genres.all, id: \.self) { g in Group {
                 Button {
                     if let i = genres.firstIndex(of: g) { genres.remove(at: i) } else if genres.count < 8 { genres.append(g) }
                 } label: {
@@ -90,6 +90,8 @@ struct GenrePicker: View {
                         if genres.contains(g) { Image(systemName: "checkmark").foregroundStyle(Color.brand) }
                     }
                 }
+                }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
             .navigationTitle("Genres (up to 8)")
         } label: {
@@ -189,7 +191,7 @@ struct ArtistProfileEditor: View {
     @State private var uploading = false
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 PhotoRow(url: $profile.photoURL, name: profile.name, uid: uid)
                 TextField("Artist or band name", text: $profile.name)
@@ -213,7 +215,7 @@ struct ArtistProfileEditor: View {
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(s.name.isEmpty ? "New service" : s.name)
-                                if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(.secondary) }
+                                if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(Color.textSecondary) }
                             }
                             Spacer()
                             Text(priceText(s.price)).monospacedDigit()
@@ -242,6 +244,8 @@ struct ArtistProfileEditor: View {
             } footer: {
                 Text("Turn this off to take a break from new requests. Your profile stays saved.")
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Your artist profile")
         .navigationBarTitleDisplayMode(.inline)
@@ -293,7 +297,7 @@ struct ServiceEditor: View {
     private var currency: String { Locale.current.currency?.identifier ?? "USD" }
 
     var body: some View {
-        Form {
+        Form { Group {
             TextField("Name, like \"DJ set\" or \"Full band, 3 sets\"", text: $service.name)
             Stepper(value: $service.minutes, in: 0...720, step: 15) {
                 LabeledContent("Length", value: service.minutes == 0 ? "Not set" : GigPlan.setLength(service.minutes))
@@ -306,6 +310,8 @@ struct ServiceEditor: View {
             Section("Details") {
                 TextEditor(text: $service.details).frame(minHeight: 80)
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Service")
         .navigationBarTitleDisplayMode(.inline)
@@ -375,6 +381,7 @@ struct ArtistProfileView: View {
                         Label("Request a booking", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(Color.onBrand)
                 }
             }
         } services: {
@@ -431,8 +438,8 @@ struct ArtistProfileView: View {
                                 Spacer()
                                 Text(priceText(s.price)).monospacedDigit().foregroundStyle(.primary)
                             }
-                            if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(.secondary) }
-                            if !s.details.isEmpty { Text(s.details).font(.subheadline).foregroundStyle(.secondary) }
+                            if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(Color.textSecondary) }
+                            if !s.details.isEmpty { Text(s.details).font(.subheadline).foregroundStyle(Color.textSecondary) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -458,7 +465,7 @@ struct ArtistProfileView: View {
             }
         }
         if !links.contains(where: { $0 != nil }) {
-            Text("Nothing here yet.").foregroundStyle(.secondary)
+            Text("Nothing here yet.").foregroundStyle(Color.textSecondary)
         }
     }
 }
@@ -479,7 +486,7 @@ struct VenueProfileEditor: View {
     @State private var uploading = false
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 PhotoRow(url: $profile.photoURL, name: profile.name, uid: uid)
                 TextField("Venue name", text: $profile.name)
@@ -491,7 +498,7 @@ struct VenueProfileEditor: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text(profile.address.isEmpty ? "Find the address on Apple Maps" : profile.address)
-                        if !profile.city.isEmpty { Text(profile.city).font(.caption).foregroundStyle(.secondary) }
+                        if !profile.city.isEmpty { Text(profile.city).font(.caption).foregroundStyle(Color.textSecondary) }
                     }
                 }
                 TextField("City", text: $profile.city)
@@ -543,6 +550,8 @@ struct VenueProfileEditor: View {
             Section {
                 Toggle("Show the venue to artists", isOn: $profile.published)
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Your venue")
         .navigationBarTitleDisplayMode(.inline)
@@ -634,6 +643,7 @@ struct VenueProfileView: View {
                         Label("Ask to play here", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(Color.onBrand)
                 }
             }
         } about: {
@@ -683,7 +693,7 @@ struct VenueProfileView: View {
             AboutSection("Details") {
                 ForEach(details.indices, id: \.self) { i in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(details[i].0).font(.caption).foregroundStyle(.secondary)
+                        Text(details[i].0).font(.caption).foregroundStyle(Color.textSecondary)
                         Text(details[i].1)
                     }
                 }

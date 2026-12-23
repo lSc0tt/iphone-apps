@@ -90,7 +90,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Text(stats.loaded ? "\(n)" : "–").font(.headline).monospacedDigit()
-                Text(n == 1 ? one : many).font(.caption).foregroundStyle(.secondary)
+                Text(n == 1 ? one : many).font(.caption).foregroundStyle(Color.textSecondary)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
@@ -101,7 +101,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(identity.name).font(.headline)
-            if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
+            if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(Color.textSecondary) }
             let r = stats.rating
             if r.count > 0 {
                 Button {
@@ -119,7 +119,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
             if !record.isEmpty {
                 Label(record, systemImage: "checkmark.seal.fill")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.textSecondary)
                     .accessibilityLabel("Track record: \(record)")
             }
             if !headline.isEmpty { Text(headline).font(.subheadline.bold()) }
@@ -153,7 +153,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                     VStack(spacing: 0) {
                         Image(systemName: on ? "\(t.icon).fill" : t.icon)
                             .font(.title3)
-                            .foregroundStyle(on ? Color.primary : Color.secondary)
+                            .foregroundStyle(on ? Color.primary : Color.textSecondary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                         Rectangle()
@@ -224,7 +224,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                     .padding([.horizontal, .top])
                 Text("Every review comes from a gig booked and played through Artist Sphere.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.textSecondary)
                     .padding([.horizontal, .bottom])
                 ForEach(stats.reviews) { review in
                     ReviewRow(review: review)
@@ -320,7 +320,7 @@ struct PostTile: View {
             }
         } else if post.isDated {
             ZStack {
-                LinearGradient(colors: [Color.brand, Color.brandDark], startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient.brandFade
                 VStack(spacing: 4) {
                     Image(systemName: post.kind.icon).font(.title3)
                     Text(post.kind.label.uppercased()).font(.caption2.bold())
@@ -328,7 +328,7 @@ struct PostTile: View {
                         Text(d.formatted(.dateTime.month(.abbreviated).day())).font(.headline)
                     }
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onBrand)
                 .padding(6)
             }
         } else {
@@ -395,6 +395,7 @@ struct FollowButtons: View {
                     Label("Shows and tickets", systemImage: "ticket").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Color.onBrand)
                 MessageButton(stats: stats)
             }
         } else {
@@ -411,6 +412,7 @@ struct FollowButtons: View {
             } else {
                 Button { Task { await toggle() } } label: { Label("Follow", systemImage: "plus").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(Color.onBrand)
                     .disabled(working)
             }
             MessageButton(stats: stats)
@@ -446,11 +448,11 @@ struct AboutSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.subheadline.bold()).foregroundStyle(.secondary)
+            Text(title).font(.subheadline.bold()).foregroundStyle(Color.textSecondary)
             VStack(alignment: .leading, spacing: 12) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.textSecondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
         }
     }
 }

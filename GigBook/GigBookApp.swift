@@ -15,6 +15,17 @@ struct GigBookApp: App {
 
     init() {
         Backend.configure()
+        // Tab badges (unread messages, waiting requests) in the magenta accent with black numbers.
+        let tabs = UITabBarAppearance()
+        tabs.configureWithDefaultBackground()
+        for item in [tabs.stackedLayoutAppearance, tabs.inlineLayoutAppearance, tabs.compactInlineLayoutAppearance] {
+            item.normal.badgeBackgroundColor = UIColor(Color.neonMagenta)
+            item.normal.badgeTextColor = .black
+            item.selected.badgeBackgroundColor = UIColor(Color.neonMagenta)
+            item.selected.badgeTextColor = .black
+        }
+        UITabBar.appearance().standardAppearance = tabs
+        UITabBar.appearance().scrollEdgeAppearance = tabs
         _session = StateObject(wrappedValue: Session())
     }
 
@@ -244,9 +255,11 @@ struct MoneyTab: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 GigsView(sectionsOnly: true)
                 PayView(sectionsOnly: true)
+                }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
             .navigationTitle("Gigs & Pay")
             .refreshable { _ = try? await Pay.refreshPayouts() }
@@ -329,7 +342,8 @@ struct GigMapView: View {
                     Text("Pick a venue from Apple Maps on a gig and it shows up here.")
                         .font(.footnote)
                         .padding()
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.border))
                         .padding()
                 }
             }

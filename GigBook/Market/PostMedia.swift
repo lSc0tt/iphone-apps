@@ -143,7 +143,7 @@ struct PlaceLine: View {
                 .accessibilityHint("Shows the location on a map")
                 .sheet(isPresented: $showing) { PlaceSheet(place: place) }
         } else {
-            label.foregroundStyle(.secondary)
+            label.foregroundStyle(Color.textSecondary)
         }
     }
 }
@@ -168,15 +168,15 @@ struct PlaceMapCard: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(place.name).font(.subheadline.bold()).foregroundStyle(.primary)
                         if !place.address.isEmpty {
-                            Text(place.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(place.address).font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1)
                         }
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.textSecondary)
                 }
                 .padding(10)
             }
-            .background(Color.secondary.opacity(0.08))
+            .background(Color.textSecondary.opacity(0.08))
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
@@ -196,12 +196,13 @@ struct PlaceSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(place.name).font(.title3.bold())
-                    if !place.address.isEmpty { Text(place.address).foregroundStyle(.secondary) }
+                    if !place.address.isEmpty { Text(place.address).foregroundStyle(Color.textSecondary) }
                     if let url = place.mapsURL {
                         Link(destination: url) {
                             Label("Open in Apple Maps", systemImage: "map").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
+                        .foregroundStyle(Color.onBrand)
                         .padding(.top, 6)
                     }
                 }
@@ -225,7 +226,7 @@ struct TagLine: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Image(systemName: "person.crop.square").font(.caption).foregroundStyle(.secondary)
+                Image(systemName: "person.crop.square").font(.caption).foregroundStyle(Color.textSecondary)
                 ForEach(tags) { t in
                     if linked {
                         NavigationLink {
@@ -250,7 +251,7 @@ struct TagLine: View {
         .padding(.leading, 3)
         .padding(.trailing, 8)
         .padding(.vertical, 3)
-        .background(Color.secondary.opacity(0.12), in: Capsule())
+        .background(Color.textSecondary.opacity(0.12), in: Capsule())
     }
 }
 
@@ -270,7 +271,7 @@ struct TagPicker: View {
     var body: some View {
         let found = Tagging.candidates(artists: artists, venues: venues, text: text, me: session.uid ?? "", blocked: session.blocked)
             .filter { t in !tags.contains { $0.uid == t.uid } }
-        List {
+        List { Group {
             if !tags.isEmpty {
                 Section("In this post") {
                     ForEach(tags) { row($0, on: true) }
@@ -283,6 +284,8 @@ struct TagPicker: View {
             } footer: {
                 Text("They're told they were tagged, and the post shows on their profile under Tagged. They can remove themselves.")
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .overlay {
             if loading && artists.isEmpty && venues.isEmpty {
@@ -315,12 +318,12 @@ struct TagPicker: View {
                 Avatar(url: t.photoURL, name: t.name, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(t.name).font(.headline).foregroundStyle(.primary)
-                    Text(t.role.label).font(.caption).foregroundStyle(.secondary)
+                    Text(t.role.label).font(.caption).foregroundStyle(Color.textSecondary)
                 }
                 Spacer()
                 Image(systemName: on ? "checkmark.circle.fill" : "plus.circle")
                     .font(.title3)
-                    .foregroundStyle(on ? Color.brand : Color.secondary)
+                    .foregroundStyle(on ? Color.brand : Color.textSecondary)
             }
         }
         .accessibilityLabel("\(t.name), \(t.role.label)")

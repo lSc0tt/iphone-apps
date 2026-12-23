@@ -31,7 +31,7 @@ struct WelcomeView: View {
                     Text("Artist Sphere").font(.largeTitle.bold())
                     Text("The network for artists, venues and the fans who go to their shows.")
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.textSecondary)
                 }
                 Spacer()
                 Text("I'm...").font(.headline)
@@ -71,7 +71,7 @@ private struct RoleCard: View {
                     .frame(width: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.title3.bold())
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    Text(detail).font(.subheadline).foregroundStyle(Color.textSecondary).multilineTextAlignment(.leading)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
@@ -95,7 +95,7 @@ struct SignInView: View {
     @State private var showTerms = false
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 SignInWithAppleButton(.continue) { req in
                     nonce = Nonce.random()
@@ -153,6 +153,8 @@ struct SignInView: View {
                 Button("By continuing you agree to the Terms") { showTerms = true }
                     .font(.footnote)
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("\(role.label) sign-in")
         .navigationBarTitleDisplayMode(.inline)

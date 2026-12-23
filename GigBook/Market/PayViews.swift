@@ -89,7 +89,7 @@ struct PayView: View {
                 }
                 Section("Payments") {
                     if pay.loaded && list.isEmpty {
-                        Text("No payments yet.").foregroundStyle(.secondary)
+                        Text("No payments yet.").foregroundStyle(Color.textSecondary)
                     }
                     ForEach(list) { p in
                         NavigationLink(value: AppRoute.payment(p.id)) { PaymentRow(payment: p, me: me) }
@@ -98,7 +98,9 @@ struct PayView: View {
     }
 
     @ViewBuilder private var payList: some View {
-            List { paySections }
+            List { Group { paySections }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
+            }
             .navigationTitle("Pay")
             .refreshable { await refresh() }
             // The form opens once the picker has gone (two sheets can't overlap).
@@ -210,14 +212,14 @@ struct PaymentRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(sent ? "To \(payment.otherName(of: me))" : "From \(payment.otherName(of: me))").font(.headline)
                 Text(payment.note.isEmpty ? payment.createdAt.formatted(date: .abbreviated, time: .shortened) : payment.note)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text((sent ? "−" : "+") + PayMath.format(payment.amount)).monospacedDigit()
                 if payment.status != .succeeded {
                     Text(payment.status.label).font(.caption2.bold())
-                        .foregroundStyle(payment.status == .pending ? Color.secondary : payment.status == .processing ? Color.blue : Color.orange)
+                        .foregroundStyle(payment.status == .pending ? Color.textSecondary : payment.status == .processing ? Color.blue : Color.orange)
                 }
             }
         }
@@ -231,7 +233,7 @@ struct PaymentDetail: View {
     var body: some View {
         let me = session.uid ?? ""
         let sent = payment.sent(by: me)
-        List {
+        List { Group {
             Section {
                 LabeledContent(sent ? "To" : "From", value: payment.otherName(of: me))
                 LabeledContent("Amount", value: PayMath.format(payment.amount))
@@ -245,8 +247,10 @@ struct PaymentDetail: View {
                 if !payment.note.isEmpty { LabeledContent("Note", value: payment.note) }
             }
             Section {
-                Text(help(sent: sent)).font(.footnote).foregroundStyle(.secondary)
+                Text(help(sent: sent)).font(.footnote).foregroundStyle(Color.textSecondary)
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle(sent ? "Sent" : "Received")
         .navigationBarTitleDisplayMode(.inline)
@@ -282,7 +286,7 @@ struct PayPersonPicker: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List {
+        List { Group {
             if people.isEmpty {
                 ContentUnavailableView("Nobody to pay yet", systemImage: "person.2",
                                        description: Text("You can pay anyone you've had a booking with or messaged on Artist Sphere."))
@@ -295,11 +299,13 @@ struct PayPersonPicker: View {
                         Avatar(url: p.photoURL, name: p.name, size: 40)
                         VStack(alignment: .leading) {
                             Text(p.name).font(.headline).foregroundStyle(.primary)
-                            Text(p.role.label).font(.caption).foregroundStyle(.secondary)
+                            Text(p.role.label).font(.caption).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Pay who?")
         .navigationBarTitleDisplayMode(.inline)
@@ -332,7 +338,7 @@ struct PayForm: View {
         let cents = PayMath.cents(dollars)
         let q = PayMath.quote(cents, method: method)
         let problem = cents > 0 ? PayMath.problem(cents, method: method) : nil
-        Form {
+        Form { Group {
             Section {
                 LabeledContent("Amount") {
                     TextField("0", value: $dollars, format: .currency(code: "USD"))
@@ -357,15 +363,15 @@ struct PayForm: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(m.label).foregroundStyle(.primary)
                                 Text(m == .bank ? "Lowest fee · arrives in about 4 business days" : "Instant · higher fee")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(Color.textSecondary)
                             }
                             Spacer()
                             if cents >= PayMath.minCents {
                                 Text("+" + PayMath.format(PayMath.quote(cents, method: m).fee))
-                                    .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                                    .font(.subheadline).monospacedDigit().foregroundStyle(Color.textSecondary)
                             }
                             Image(systemName: method == m ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(method == m ? Color.brand : Color.secondary)
+                                .foregroundStyle(method == m ? Color.brand : Color.textSecondary)
                         }
                     }
                     .accessibilityAddTraits(method == m ? .isSelected : [])
@@ -403,6 +409,8 @@ struct PayForm: View {
                 }
                 .disabled(working || payable == false || cents < PayMath.minCents || problem != nil)
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Pay")
         .navigationBarTitleDisplayMode(.inline)

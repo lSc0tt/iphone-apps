@@ -76,7 +76,9 @@ struct GigsView: View {
     }
 
     @ViewBuilder private var gigList: some View {
-            List { gigSections }
+            List { Group { gigSections }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
+            }
             .navigationTitle(embedded ? "Gigs" : "Artist Sphere")
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 if let g = gigs.first(where: { $0.persistentModelID == id }) { GigEditor(gig: g, isNew: false) }
@@ -116,7 +118,7 @@ struct GigsView: View {
 
     private func moneyStat(_ label: String, _ value: String, color: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(Color.textSecondary)
             Text(value).font(.headline).monospacedDigit().foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,9 +150,9 @@ struct GigsView: View {
                                 .background(g.status == .hold ? Color.yellow.opacity(0.3) : Color.red.opacity(0.2), in: Capsule())
                         }
                     }
-                    Text(g.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                    Text(g.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Color.textSecondary)
                     if let l = g.loadIn, g.date >= Date() {
-                        Text("Load-in \(l.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                        Text("Load-in \(l.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(Color.textSecondary)
                     }
                 }
                 Spacer()
@@ -224,7 +226,7 @@ struct ShowDayCard: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 if !gig.contactName.trimmed.isEmpty {
-                    Text("Ask for \(gig.contactName.trimmed)").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Ask for \(gig.contactName.trimmed)").font(.subheadline).foregroundStyle(Color.textSecondary)
                 }
                 if gig.pay > 0 && !gig.paid && gig.date < Date() {
                     Button("Mark as paid", systemImage: "checkmark.circle") {
@@ -232,6 +234,7 @@ struct ShowDayCard: View {
                         Reminders.update(gig)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(Color.onBrand)
                 }
             }
             .padding(.vertical, 6)
@@ -242,7 +245,7 @@ struct ShowDayCard: View {
 
     private func stat(_ label: String, _ value: String, color: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(Color.textSecondary)
             Text(value).font(.headline).monospacedDigit().foregroundStyle(color)
         }
     }
@@ -327,7 +330,7 @@ struct GigEditor: View {
     }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section("When and where") {
                 Picker("Status", selection: $gig.status) {
                     ForEach(GigStatus.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -340,7 +343,7 @@ struct GigEditor: View {
                     VStack(alignment: .leading) {
                         Text(gig.venueName.isEmpty ? "Choose venue" : gig.venueName)
                         if !gig.venueAddress.isEmpty {
-                            Text(gig.venueAddress).font(.caption).foregroundStyle(.secondary)
+                            Text(gig.venueAddress).font(.caption).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
@@ -408,6 +411,8 @@ struct GigEditor: View {
                     }
                 }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle(isNew ? "New gig" : gig.title)
         .navigationBarTitleDisplayMode(.inline)

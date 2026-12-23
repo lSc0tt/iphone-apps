@@ -14,10 +14,10 @@ struct BadgedIcon: View {
                 if count > 0 {
                     Text(count > 99 ? "99+" : "\(count)")
                         .font(.caption2.bold())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.onBrand)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 16, minHeight: 16)
-                        .background(Color.red, in: Capsule())
+                        .background(Color.neonMagenta, in: Capsule())
                         .offset(x: 10, y: -8)
                 }
             }
@@ -116,7 +116,7 @@ struct NewMessageSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(p.name).font(.headline).foregroundStyle(.primary)
                             Text([p.role.label, p.city].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
@@ -168,16 +168,16 @@ struct ChatRow: View {
                     Text(chat.otherName(of: me)).font(.headline)
                     Spacer()
                     Text(chat.lastAt.formatted(.relative(presentation: .named)))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Color.textSecondary)
                 }
                 Text((chat.lastFrom == me ? "You: " : "") + chat.lastText)
                     .font(.subheadline)
-                    .foregroundStyle(unread ? .primary : .secondary)
+                    .foregroundStyle(unread ? Color.primary : Color.textSecondary)
                     .fontWeight(unread ? .semibold : .regular)
                     .lineLimit(2)
             }
             if unread {
-                Circle().fill(Color.brand).frame(width: 10, height: 10)
+                Circle().fill(Color.laserCyan).frame(width: 10, height: 10)
             }
         }
         .padding(.vertical, 4)
@@ -213,7 +213,7 @@ struct ChatView: View {
                     }
                     if messages.isEmpty {
                         Text("Say hi. Keep it about gigs and music: messages can be reported.")
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .font(.footnote).foregroundStyle(Color.textSecondary).multilineTextAlignment(.center)
                     }
                     ForEach(messages) { m in
                         MessageBubble(message: m, mine: m.from == me).id(m.id)
@@ -237,7 +237,7 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom) {
             if blocked {
                 Text("You blocked \(chat.otherName(of: me)). Unblock in Profile → Blocked to message again.")
-                    .font(.footnote).foregroundStyle(.secondary).padding().frame(maxWidth: .infinity).background(.bar)
+                    .font(.footnote).foregroundStyle(Color.textSecondary).padding().frame(maxWidth: .infinity).background(.bar)
             } else {
                 HStack(alignment: .bottom) {
                     TextField("Message", text: $draft, axis: .vertical)
@@ -279,7 +279,7 @@ struct ChatView: View {
             Avatar(url: chat.otherPhoto(of: me), name: chat.otherName(of: me), size: 64)
             Text(chat.otherName(of: me)).font(.headline).foregroundStyle(.primary)
             Text(link ? "View profile" : chat.otherRole(of: me).label)
-                .font(.caption).foregroundStyle(link ? Color.brand : Color.secondary)
+                .font(.caption).foregroundStyle(link ? Color.brand : Color.textSecondary)
         }
         .padding(.vertical)
     }
@@ -411,17 +411,17 @@ struct ActivityRow: View {
                     .font(.subheadline)
                     .lineLimit(3)
                 Text(activity.at.formatted(.relative(presentation: .named)))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Color.textSecondary)
             }
             Spacer(minLength: 0)
-            if isNew { Circle().fill(Color.brand).frame(width: 8, height: 8).padding(.top, 6) }
+            if isNew { Circle().fill(Color.laserCyan).frame(width: 8, height: 8).padding(.top, 6) }
         }
         .padding(.vertical, 4)
     }
 
     private var color: Color {
         switch activity.kind {
-        case .like: return .pink
+        case .like: return Color.neonMagenta
         case .comment: return .blue
         case .follow: return Color.brand
         case .review: return .orange

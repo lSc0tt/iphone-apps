@@ -30,7 +30,7 @@ struct TotalsView: View {
     var body: some View {
         let t = GigMath.totals(yearGigs, rateOverride: rateOverride > 0 ? rateOverride : nil)
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     Picker("Year", selection: $year) {
                         ForEach(years, id: \.self) { Text(String($0)).tag($0) }
@@ -81,6 +81,8 @@ struct TotalsView: View {
                         Button("Restore purchase") { Task { await store.restore() } }
                     }
                 }
+                }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
             .navigationTitle("Money")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

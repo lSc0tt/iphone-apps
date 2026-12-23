@@ -24,10 +24,10 @@ const smooth = t => { t = clamp(t); return t * t * (3 - 2 * t) }
 const smin = (a, b, k) => { const h = clamp(0.5 + 0.5 * (b - a) / k); return b + (a - b) * h - k * h * (1 - h) }
 
 // ── Palette: black background, white globe and grid, the A and arrow in high-contrast hot
-// magenta (#FE0557, from iColorpalette #232774 in branding/logo pallette.jpg).
+// pink (#FF2E93, the Neon Afterhours primary pink: branding/Neon Afterhours Theme Design Board.png).
 const BLACK = [0, 0, 0]
 const WHITE = [255, 255, 255]
-const PINK = hex('#fe0557')
+const PINK = hex('#ff2e93')
 
 // ── Sizes.
 const G = { x: 512, y: 512, r: 400 } // the globe

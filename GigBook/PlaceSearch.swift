@@ -89,7 +89,7 @@ struct CityPicker: View {
 
     var body: some View {
         NavigationStack {
-            List(search.results, id: \.self) { c in
+            List(search.results, id: \.self) { c in Group {
                 Button {
                     resolving = true
                     Task {
@@ -100,10 +100,12 @@ struct CityPicker: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text(c.title).foregroundStyle(.primary)
-                        if !c.subtitle.isEmpty { Text(c.subtitle).font(.caption).foregroundStyle(.secondary) }
+                        if !c.subtitle.isEmpty { Text(c.subtitle).font(.caption).foregroundStyle(Color.textSecondary) }
                     }
                 }
                 .disabled(resolving)
+                }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
             .overlay {
                 if search.query.isEmpty {
@@ -160,7 +162,7 @@ struct PlacePicker: View {
 
     var body: some View {
         NavigationStack {
-            List(search.results, id: \.self) { c in
+            List(search.results, id: \.self) { c in Group {
                 Button {
                     resolving = true
                     Task {
@@ -173,10 +175,12 @@ struct PlacePicker: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text(c.title).foregroundStyle(.primary)
-                        if !c.subtitle.isEmpty { Text(c.subtitle).font(.caption).foregroundStyle(.secondary) }
+                        if !c.subtitle.isEmpty { Text(c.subtitle).font(.caption).foregroundStyle(Color.textSecondary) }
                     }
                 }
                 .disabled(resolving)
+                }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
             .overlay {
                 if search.query.isEmpty {

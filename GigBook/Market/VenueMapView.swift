@@ -67,10 +67,10 @@ struct VenueMapView: View {
                     .padding(.top, 10)
             } else if searching {
                 ProgressView()
-                    .tint(Color.hotPink)
+                    .tint(Color.brand)
                     .padding(8)
                     .background(.black.opacity(0.85), in: Circle())
-                    .overlay(Circle().strokeBorder(Color.hotPink.opacity(0.6), lineWidth: 1))
+                    .overlay(Circle().strokeBorder(Color.brand.opacity(0.6), lineWidth: 1))
                     .padding(.top, 10)
             }
         }
@@ -83,7 +83,7 @@ struct VenueMapView: View {
         .background(Color.black)
         // Black and pink whatever the phone's light/dark setting: the cards, their text and buttons.
         .environment(\.colorScheme, .dark)
-        .tint(Color.hotPink)
+        .tint(Color.brand)
         .task(id: venues.isEmpty) { await placeOnce() }
         .task(id: message) {
             guard message != nil else { return }
@@ -108,12 +108,12 @@ struct VenueMapView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(p.name).font(.headline)
                 let line = [p.type, p.address].filter { !$0.isEmpty }.joined(separator: " · ")
-                if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(.secondary) }
-                Text("On Google Maps, not on Artist Sphere yet").font(.footnote).foregroundStyle(.secondary)
+                if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Color.textSecondary) }
+                Text("On Google Maps, not on Artist Sphere yet").font(.footnote).foregroundStyle(Color.textSecondary)
                 if let url = URL(string: p.mapsURL), !p.mapsURL.isEmpty {
                     Link(destination: url) { Label("Open in Google Maps", systemImage: "arrow.up.right.square") }
                         .buttonStyle(.bordered)
-                        .tint(Color.hotPink)
+                        .tint(Color.brand)
                 }
             }
             .padding(12)
@@ -194,10 +194,11 @@ struct VenueMapView: View {
 }
 
 private extension View {
-    /// A tapped pin's card: black with a hot pink edge, to match the map.
+    /// A tapped pin's card: a raised card with the pink glow ring.
     func mapCard() -> some View {
-        background(Color.black.opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hotPink.opacity(0.7), lineWidth: 1))
+        background(Color.raised, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.glowRing, lineWidth: 1.5))
+            .shadow(color: Color.glowRing, radius: 10)
     }
 }
 
@@ -299,14 +300,14 @@ private final class MapPin: NSObject, MKAnnotation {
     var fingerprint: String { "\(key)|\(coordinate.latitude)|\(coordinate.longitude)|\(title ?? "")|\(subtitle ?? "")" }
 }
 
-/// Artist Sphere venues: a hot pink pin. Google places: a smaller white pin. Every pin is always
+/// Artist Sphere venues: a primary pink pin. Google places: a smaller secondary pink pin. Every pin is always
 /// shown, at every zoom, even where pins overlap (MapKit would otherwise hide some as you zoom out
 /// and bring them back as you zoom in). Artist Sphere venues sit on top.
 private final class MapPinView: MKAnnotationView {
     static let reuseID = "pin"
 
-    private static let venueImage = symbol(size: 24, colors: [.white, UIColor(Color.hotPink)])
-    private static let placeImage = symbol(size: 19, colors: [UIColor(Color.hotPink), .white])
+    private static let venueImage = symbol(size: 24, colors: [.black, UIColor(Color.brand)])
+    private static let placeImage = symbol(size: 19, colors: [.black, UIColor(Color.brandSecondary)])
 
     private static func symbol(size: CGFloat, colors: [UIColor]) -> UIImage {
         let config = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
@@ -496,7 +497,7 @@ private enum GoogleTiles {
     /// Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js).
     static let style = "venues"
     /// Bumped when TILE_STYLES changes, so phones drop map squares saved in the old look.
-    static let version = 3
+    static let version = 4
 
     static func tileURL(z: Int, x: Int, y: Int) -> URL {
         URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)&v=\(version)")!

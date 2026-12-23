@@ -66,7 +66,7 @@ struct FindArtistsView: View {
 
     @ViewBuilder private var artistList: some View {
         let shown = ArtistSearch.filter(results, text: text, city: city, maxPrice: maxPrice, kind: kind, blocked: session.blocked)
-            List {
+            List { Group {
                 Section {
                     Picker("Genre", selection: $genre) {
                         Text("Any genre").tag(String?.none)
@@ -92,6 +92,8 @@ struct FindArtistsView: View {
                         ArtistRow(artist: a)
                     }
                 }
+                }
+                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
             .overlay { if loading && results.isEmpty { ProgressView() } }
             .searchable(text: $text, prompt: "Name, genre or style")
@@ -127,13 +129,13 @@ struct ArtistRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(artist.name).font(.headline)
                 Text([artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
-                Text(artist.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Color.textSecondary)
+                Text(artist.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(Color.textSecondary)
             }
             Spacer()
             if artist.minPrice > 0 {
                 VStack(alignment: .trailing) {
-                    Text("from").font(.caption2).foregroundStyle(.secondary)
+                    Text("from").font(.caption2).foregroundStyle(Color.textSecondary)
                     Text(money(artist.minPrice)).font(.subheadline.bold()).monospacedDigit()
                 }
             }
@@ -168,7 +170,7 @@ struct BookingRequestForm: View {
     }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 if !artist.services.isEmpty {
                     Picker("Service", selection: $serviceID) {
@@ -209,6 +211,8 @@ struct BookingRequestForm: View {
             } footer: {
                 Text("The night, the crowd, what you need. \(artist.name) can accept, decline or send a counter offer.")
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Booking request")
         .navigationBarTitleDisplayMode(.inline)
@@ -270,7 +274,7 @@ struct BookingsList: View {
         let open = list.filter { $0.status.isOpen && !$0.waitingOn(me) }
         let booked = list.filter { $0.status == .accepted && $0.date >= Calendar.current.startOfDay(for: Date()) }
         let rest = list.filter { !$0.status.isOpen && !booked.contains($0) }
-        List {
+        List { Group {
             if model.loaded && list.isEmpty {
                 ContentUnavailableView("No booking requests yet", systemImage: "tray",
                                        description: Text(session.role == .artist
@@ -281,6 +285,8 @@ struct BookingsList: View {
             section("Waiting on them", open)
             section("Booked", booked)
             section("Past and closed", rest)
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Requests")
         .navigationDestination(for: BookingLink.self) { link in
@@ -312,15 +318,15 @@ struct BookingRow: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(booking.otherName(of: me)).font(.headline)
-                Text(booking.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-                if !booking.serviceName.isEmpty { Text(booking.serviceName).font(.caption).foregroundStyle(.secondary) }
+                Text(booking.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Color.textSecondary)
+                if !booking.serviceName.isEmpty { Text(booking.serviceName).font(.caption).foregroundStyle(Color.textSecondary) }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(money(booking.offer)).monospacedDigit()
                 Text(booking.status.label)
                     .font(.caption2.bold())
-                    .foregroundStyle(booking.status == .accepted ? Color.green : booking.waitingOn(me) ? Color.orange : Color.secondary)
+                    .foregroundStyle(booking.status == .accepted ? Color.green : booking.waitingOn(me) ? Color.orange : Color.textSecondary)
             }
         }
     }
@@ -350,7 +356,7 @@ struct BookingDetail: View {
 
     var body: some View {
         let actions = BookingRules.actions(for: booking, me: me)
-        List {
+        List { Group {
             Section {
                 LabeledContent("Status") {
                     Text(booking.status.label).bold().foregroundStyle(booking.status == .accepted ? Color.green : Color.primary)
@@ -362,7 +368,7 @@ struct BookingDetail: View {
                 LabeledContent(booking.status == .countered ? "Counter offer" : "Offer", value: money(booking.offer))
                 if booking.status.isOpen {
                     Text(booking.waitingOn(me) ? "Your answer is needed." : "Waiting for \(booking.otherName(of: me)) to answer.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.textSecondary)
                 }
             } header: {
                 Text(booking.otherName(of: me))
@@ -398,7 +404,7 @@ struct BookingDetail: View {
                     if PayRules.canPay(session.role) {
                         Button("Pay \(booking.otherName(of: me))", systemImage: "dollarsign.circle") { paying = true }
                     } else if paid.isEmpty {
-                        Text("No payment yet.").foregroundStyle(.secondary)
+                        Text("No payment yet.").foregroundStyle(Color.textSecondary)
                     }
                 } header: {
                     Text("Payment")
@@ -433,7 +439,7 @@ struct BookingDetail: View {
             }
 
             Section("Messages") {
-                if messages.isEmpty { Text("No messages yet.").foregroundStyle(.secondary) }
+                if messages.isEmpty { Text("No messages yet.").foregroundStyle(Color.textSecondary) }
                 ForEach(messages) { m in
                     MessageBubble(message: m, mine: m.from == me)
                         .listRowSeparator(.hidden)
@@ -453,6 +459,8 @@ struct BookingDetail: View {
                     .disabled(draft.trimmed.isEmpty)
                 }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle(booking.status.label)
         .navigationBarTitleDisplayMode(.inline)
@@ -530,7 +538,7 @@ struct BookingDetail: View {
                 }
             } else if venue != nil {
                 Text("\(booking.venueName) hasn't listed its stage or sound yet. Ask in a message.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(Color.textSecondary)
             }
             ShareLink(item: GigAgreement.text(booking, room: room, money: money),
                       subject: Text("Gig agreement: \(booking.artistName) at \(booking.venueName)")) {
@@ -564,9 +572,9 @@ struct MessageBubble: View {
                 Text(message.text)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(mine ? Color.brand : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 16))
+                    .background(mine ? Color.brand : Color.textSecondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 16))
                     .foregroundStyle(mine ? Color.white : Color.primary)
-                Text(message.at.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
+                Text(message.at.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(Color.textSecondary)
             }
             if !mine { Spacer(minLength: 40) }
         }
@@ -596,7 +604,7 @@ struct CounterForm: View {
     }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 LabeledContent("Offer") {
                     TextField("0", value: $offer, format: .currency(code: currency))
@@ -617,6 +625,8 @@ struct CounterForm: View {
             Section("Why (optional)") {
                 TextEditor(text: $note).frame(minHeight: 70)
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Counter offer")
         .navigationBarTitleDisplayMode(.inline)

@@ -197,7 +197,7 @@ struct PostCard: View {
             }
             if style == .compact {
                 Label("\(post.likeCount)   \(post.commentCount) comments", systemImage: "heart")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Color.textSecondary)
             } else {
                 actions
             }
@@ -251,7 +251,7 @@ struct PostCard: View {
     @ViewBuilder private var header: some View {
         let byline = VStack(alignment: .leading, spacing: 1) {
             Text(post.authorName).font(.subheadline.bold()).foregroundStyle(.primary)
-            Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            Text(subtitle).font(.caption).foregroundStyle(Color.textSecondary)
         }
         HStack(spacing: 10) {
             if style == .compact {
@@ -309,7 +309,7 @@ struct PostCard: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis").padding(8).foregroundStyle(.secondary)
+            Image(systemName: "ellipsis").padding(8).foregroundStyle(Color.textSecondary)
         }
     }
 
@@ -342,19 +342,19 @@ struct PostCard: View {
                 Task { await like() }
             } label: {
                 Label("\(max(0, post.likeCount + delta))", systemImage: liked ? "heart.fill" : "heart")
-                    .foregroundStyle(liked ? Color.pink : Color.secondary)
+                    .foregroundStyle(liked ? Color.neonMagenta : Color.textSecondary)
             }
             if style == .feed {
                 NavigationLink {
                     PostDetail(post: post)
                 } label: {
-                    Label("\(post.commentCount)", systemImage: "bubble.right").foregroundStyle(.secondary)
+                    Label("\(post.commentCount)", systemImage: "bubble.right").foregroundStyle(Color.textSecondary)
                 }
             } else {
-                Label("\(post.commentCount)", systemImage: "bubble.right").foregroundStyle(.secondary)
+                Label("\(post.commentCount)", systemImage: "bubble.right").foregroundStyle(Color.textSecondary)
             }
             ShareLink(item: shareText) {
-                Image(systemName: "square.and.arrow.up").foregroundStyle(.secondary)
+                Image(systemName: "square.and.arrow.up").foregroundStyle(Color.textSecondary)
             }
             Spacer()
             callToAction
@@ -374,6 +374,7 @@ struct PostCard: View {
                     if opening { ProgressView() } else { Text("I'm interested") }
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Color.onBrand)
                 .controlSize(.small)
             } else if post.kind == .available && session.role == .venue {
                 Button {
@@ -382,6 +383,7 @@ struct PostCard: View {
                     if opening { ProgressView() } else { Text("Book") }
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Color.onBrand)
                 .controlSize(.small)
             }
         }
@@ -446,13 +448,13 @@ struct LinkCard: View {
                     .background(Color.brand.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(site.name).font(.subheadline.bold()).foregroundStyle(.primary)
-                    Text(url.absoluteString).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(url.absoluteString).font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1)
                 }
                 Spacer()
-                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Color.textSecondary)
             }
             .padding(10)
-            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color.textSecondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
     }
@@ -513,7 +515,7 @@ struct PostDetail: View {
                 }
                 Divider()
                 if shown.isEmpty {
-                    Text("No comments yet.").foregroundStyle(.secondary).padding()
+                    Text("No comments yet.").foregroundStyle(Color.textSecondary).padding()
                 }
                 ForEach(shown) { c in
                     CommentRow(comment: c, canDelete: c.from == me || post.authorId == me) {
@@ -591,7 +593,7 @@ struct CommentRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(comment.fromName).font(.subheadline.bold())
-                    Text(comment.at.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(.secondary)
+                    Text(comment.at.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(Color.textSecondary)
                 }
                 Text(comment.text).fixedSize(horizontal: false, vertical: true)
             }
@@ -607,7 +609,7 @@ struct CommentRow: View {
                     }
                 }
             } label: {
-                Image(systemName: "ellipsis").padding(6).foregroundStyle(.secondary)
+                Image(systemName: "ellipsis").padding(6).foregroundStyle(Color.textSecondary)
             }
         }
         .padding(.horizontal)
@@ -670,7 +672,7 @@ struct ComposeView: View {
     }
 
     var body: some View {
-        Form {
+        Form { Group {
             if let status {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
@@ -717,6 +719,8 @@ struct ComposeView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .disabled(posting)
         .navigationTitle("New post")
@@ -758,7 +762,7 @@ struct ComposeView: View {
             if loadingMedia {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("Adding…").foregroundStyle(.secondary)
+                    Text("Adding…").foregroundStyle(Color.textSecondary)
                 }
             } else if media.count < Post.maxMedia {
                 PhotosPicker(selection: $picks, maxSelectionCount: Post.maxMedia - media.count,
@@ -826,7 +830,7 @@ struct ComposeView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(place.name)
-                            if !place.address.isEmpty { Text(place.address).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            if !place.address.isEmpty { Text(place.address).font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1) }
                         }
                     } icon: {
                         Image(systemName: "mappin.and.ellipse").foregroundStyle(Color.brand)
@@ -835,7 +839,7 @@ struct ComposeView: View {
                     Button {
                         draft.place = nil
                     } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Color.textSecondary)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Remove location")

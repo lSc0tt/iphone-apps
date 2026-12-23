@@ -59,9 +59,9 @@ struct BuyTicketsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(e.title).font(.headline)
                         Text(e.startsAt.formatted(date: .complete, time: .shortened)).font(.subheadline)
-                        Text(e.place.label).font(.subheadline).foregroundStyle(.secondary)
+                        Text(e.place.label).font(.subheadline).foregroundStyle(Color.textSecondary)
                         if !e.hostName.isEmpty {
-                            Text("Hosted by \(e.hostName)").font(.caption).foregroundStyle(.secondary)
+                            Text("Hosted by \(e.hostName)").font(.caption).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
@@ -131,7 +131,7 @@ struct BuyTicketsView: View {
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.name).font(.headline)
-                if !t.details.isEmpty { Text(t.details).font(.caption).foregroundStyle(.secondary) }
+                if !t.details.isEmpty { Text(t.details).font(.caption).foregroundStyle(Color.textSecondary) }
                 Text(PayMath.format(EventListing.allIn(t.price)) + " incl. fees").font(.subheadline).monospacedDigit()
                 if left == 0 {
                     Text("Sold out").font(.caption.bold()).foregroundStyle(.red)
@@ -175,7 +175,7 @@ struct MyTicketsView: View {
 
     var body: some View {
         let split = BoughtOrder.sorted(model.orders)
-        List {
+        List { Group {
             if !split.upcoming.isEmpty {
                 Section("Coming up") {
                     ForEach(split.upcoming) { o in
@@ -194,6 +194,8 @@ struct MyTicketsView: View {
                 ContentUnavailableView("No tickets yet", systemImage: "ticket",
                                        description: Text(model.error ?? "Tickets you buy from an artist's or venue's Events tab show up here, ready to scan at the door."))
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .overlay { if !model.loaded { ProgressView() } }
         .navigationTitle("Your tickets")
@@ -211,7 +213,7 @@ struct BoughtOrderRow: View {
             if let e = order.event { EventDateBadge(date: e.startsAt) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(order.event?.title ?? "Event").font(.headline).lineLimit(2)
-                Text(order.summary).font(.caption).foregroundStyle(.secondary)
+                Text(order.summary).font(.caption).foregroundStyle(Color.textSecondary)
                 if let note = BoughtOrderView.note(order) {
                     Text(note).font(.caption.bold()).foregroundStyle(.red)
                 }
@@ -247,9 +249,9 @@ struct BoughtOrderView: View {
                         Text(e.title).font(.title2.bold())
                         Text(e.startsAt.formatted(date: .complete, time: .shortened))
                         Text([e.placeName, e.placeAddress].filter { !$0.isEmpty }.joined(separator: ", "))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.textSecondary)
                         if !e.hostName.isEmpty {
-                            Text("Hosted by \(e.hostName)").font(.caption).foregroundStyle(.secondary)
+                            Text("Hosted by \(e.hostName)").font(.caption).foregroundStyle(Color.textSecondary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,7 +272,7 @@ struct BoughtOrderView: View {
                 }
                 .font(.subheadline)
                 .padding()
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.textSecondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             }
             .padding()
         }
@@ -291,16 +293,16 @@ struct TicketCardView: View {
             HStack {
                 Text(ticket.tierName).font(.headline)
                 Spacer()
-                if ticket.of > 1 { Text("\(ticket.n) of \(ticket.of)").font(.subheadline).foregroundStyle(.secondary) }
+                if ticket.of > 1 { Text("\(ticket.n) of \(ticket.of)").font(.subheadline).foregroundStyle(Color.textSecondary) }
             }
             QRCodeImage(text: ticket.qr)
                 .frame(width: 220, height: 220)
                 .opacity(usable ? 1 : 0.25)
                 .accessibilityLabel("Ticket QR code")
-            Text(ticket.short).font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text(ticket.short).font(.caption.monospaced()).foregroundStyle(Color.textSecondary)
             if !ticket.holderName.isEmpty { Text(ticket.holderName).font(.subheadline) }
             if ticket.status == .used {
-                Text("Scanned in").font(.caption.bold()).foregroundStyle(.secondary)
+                Text("Scanned in").font(.caption.bold()).foregroundStyle(Color.textSecondary)
             } else if !usable {
                 Text("Not valid").font(.caption.bold()).foregroundStyle(.red)
             }
@@ -308,7 +310,7 @@ struct TicketCardView: View {
         .padding()
         .frame(maxWidth: .infinity)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.brand.opacity(0.3)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.glowRing))
         .environment(\.colorScheme, .light)
     }
 }
@@ -321,7 +323,7 @@ struct QRCodeImage: View {
         if let image = Self.make(text) {
             Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
         } else {
-            Image(systemName: "qrcode").resizable().scaledToFit().foregroundStyle(.secondary)
+            Image(systemName: "qrcode").resizable().scaledToFit().foregroundStyle(Color.textSecondary)
         }
     }
 
@@ -346,7 +348,7 @@ struct EventsView: View {
     @State private var preparing = false
 
     var body: some View {
-        List {
+        List { Group {
             if pay.stage != .ready {
                 Section {
                     Label("Set up payouts in the Pay tab before you sell tickets, so the money has somewhere to go. You can make events now and put them on sale after.",
@@ -382,6 +384,8 @@ struct EventsView: View {
                 ContentUnavailableView("No events yet", systemImage: "ticket",
                                        description: Text("Make one for your next show and share its ticket link."))
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Events")
         .task(id: session.uid) { model.start(uid: session.uid ?? "") }
@@ -411,7 +415,7 @@ struct EventRow: View {
             EventDateBadge(date: event.startsAt)
             VStack(alignment: .leading, spacing: 2) {
                 Text(event.title).font(.headline).lineLimit(2)
-                Text(event.place.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(event.place.name).font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1)
                 Text(statusLine).font(.caption.bold()).foregroundStyle(statusColor)
             }
         }
@@ -438,7 +442,7 @@ struct EventDateBadge: View {
         VStack(spacing: 0) {
             Text(date.formatted(.dateTime.month(.abbreviated)).uppercased())
                 .font(.caption2.bold())
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onBrand)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 2)
                 .background(Color.brand)
@@ -467,7 +471,7 @@ struct EventEditor: View {
     private var isNew: Bool { event.id.isEmpty }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 TextField("Event name", text: $event.title)
                     .onChange(of: event.title) { _, v in
@@ -481,7 +485,7 @@ struct EventEditor: View {
                     VStack(alignment: .leading) {
                         Text(event.place.isValid ? event.place.name : "Where? Find it on Apple Maps")
                         if event.place.isValid && !event.place.address.isEmpty {
-                            Text(event.place.address).font(.caption).foregroundStyle(.secondary)
+                            Text(event.place.address).font(.caption).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
@@ -502,7 +506,7 @@ struct EventEditor: View {
                             VStack(alignment: .leading) {
                                 Text(t.name.isEmpty ? "New ticket" : t.name)
                                 Text("\(t.capacity) for sale" + (event.sold(t) > 0 ? " · \(event.sold(t)) sold" : ""))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(Color.textSecondary)
                             }
                             Spacer()
                             Text(t.price > 0 ? PayMath.format(t.price) : "Set a price").monospacedDigit()
@@ -532,6 +536,8 @@ struct EventEditor: View {
                     Text("Paused keeps the ticket page up but stops sales.")
                 }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle(isNew ? "New event" : "Edit event")
         .navigationBarTitleDisplayMode(.inline)
@@ -580,7 +586,7 @@ struct TierEditor: View {
     @State private var dollars: Double = 0
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 TextField("Name, like General admission or VIP", text: $tier.name)
                     .onChange(of: tier.name) { _, v in
@@ -616,6 +622,8 @@ struct TierEditor: View {
                     Text("The service fee covers card processing and Artist Sphere (5% + 99¢ a ticket). The ticket page shows buyers the price with fees included.")
                 }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle(tier.name.isEmpty ? "Ticket" : tier.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -666,7 +674,7 @@ struct EventDashboard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(e.title).font(.title3.bold())
                     Text(e.startsAt.formatted(date: .complete, time: .shortened)).font(.subheadline)
-                    Text(e.place.label).font(.subheadline).foregroundStyle(.secondary)
+                    Text(e.place.label).font(.subheadline).foregroundStyle(Color.textSecondary)
                     Text(e.isPast() && !e.isCancelled ? "Over" : e.status.label)
                         .font(.caption.bold())
                         .foregroundStyle(e.isCancelled ? Color.red : e.status == .paused ? Color.orange : Color.green)
@@ -790,7 +798,7 @@ struct GuestListView: View {
         let key = search.searchKey
         let shown = key.isEmpty ? all : all.filter { ($0.name + " " + $0.email).searchKey.contains(key) }
         let refunded = live.orders.filter { $0.status == .refunded || $0.status == .disputed }
-        List {
+        List { Group {
             if all.isEmpty {
                 ContentUnavailableView("No tickets sold yet", systemImage: "person.3",
                                        description: Text("Buyers show up here as soon as they've paid."))
@@ -803,11 +811,11 @@ struct GuestListView: View {
                         Spacer()
                         Text("\(scanned)/\(o.count) in")
                             .font(.caption.bold())
-                            .foregroundStyle(scanned == o.count ? Color.green : Color.secondary)
+                            .foregroundStyle(scanned == o.count ? Color.green : Color.textSecondary)
                     }
                     Text(o.summary).font(.subheadline)
                     if !o.email.isEmpty {
-                        Text(o.email).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(o.email).font(.caption).foregroundStyle(Color.textSecondary).textSelection(.enabled)
                     }
                 }
             }
@@ -816,11 +824,13 @@ struct GuestListView: View {
                     ForEach(refunded) { o in
                         VStack(alignment: .leading) {
                             Text(o.name.isEmpty ? "No name" : o.name)
-                            Text("\(o.summary) · \(o.status.label)").font(.caption).foregroundStyle(.secondary)
+                            Text("\(o.summary) · \(o.status.label)").font(.caption).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .searchable(text: $search, prompt: "Name or email")
         .navigationTitle("Guest list")
@@ -862,6 +872,7 @@ struct ScannerScreen: View {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(Color.onBrand)
                 }
                 .foregroundStyle(.white)
                 .padding()
@@ -891,6 +902,7 @@ struct ScannerScreen: View {
             Spacer()
             Button("Done") { dismiss() }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Color.onBrand)
         }
         .foregroundStyle(.white)
         .padding(12)
@@ -1063,7 +1075,7 @@ struct ProfileEventsTab: View {
                 if loaded && compact {
                     Text(isMine ? "No upcoming events. Make one and people buy tickets right here." : "No upcoming shows with tickets right now.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.textSecondary)
                 } else if loaded {
                     ContentUnavailableView("No upcoming events", systemImage: "ticket",
                                            description: Text(isMine ? "Make an event. People buy tickets right here on your profile, or from its ticket link."
@@ -1098,8 +1110,8 @@ struct EventCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.title).font(.headline).foregroundStyle(.primary)
                 Text(event.startsAt.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Text(event.place.label).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.subheadline).foregroundStyle(Color.textSecondary)
+                Text(event.place.label).font(.subheadline).foregroundStyle(Color.textSecondary).lineLimit(1)
                 HStack {
                     Text(event.priceLabel).font(.subheadline.bold())
                     Spacer()
@@ -1109,14 +1121,14 @@ struct EventCard: View {
             }
         }
         .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.textSecondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
         .contentShape(Rectangle())
         .sheet(isPresented: $buying) { BuyTicketsView(event: event) }
     }
 
     @ViewBuilder private var action: some View {
         if mine {
-            Text("\(event.ticketsSold) of \(event.capacity) sold").font(.caption.bold()).foregroundStyle(.secondary)
+            Text("\(event.ticketsSold) of \(event.capacity) sold").font(.caption.bold()).foregroundStyle(Color.textSecondary)
         } else if event.canBuy() && !TicketRules.canBuy(session.role) {
             // Artists sell tickets rather than buy them; they can still pass a show's link along.
             if let url = event.webURL {
@@ -1129,11 +1141,12 @@ struct EventCard: View {
             // in-app purchase: App Review guideline 3.1.3(e)).
             Button("Tickets") { buying = true }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Color.onBrand)
                 .controlSize(.small)
         } else {
             Text(event.status == .paused ? "Not on sale yet" : "Sold out")
                 .font(.caption.bold())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.textSecondary)
         }
     }
 }

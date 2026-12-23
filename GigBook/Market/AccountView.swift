@@ -77,6 +77,7 @@ struct AccountView: View {
         } actions: {
             Button("Set up") { editing = true }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Color.onBrand)
         }
         .navigationTitle("Profile")
     }
@@ -103,7 +104,7 @@ struct FanAccountView: View {
     @EnvironmentObject private var session: Session
 
     var body: some View {
-        List {
+        List { Group {
             Section {
                 Label("Fan account", systemImage: Role.fan.icon).font(.headline)
                 if let email = Auth.auth().currentUser?.email { LabeledContent("Signed in as", value: email) }
@@ -121,6 +122,8 @@ struct FanAccountView: View {
             Section {
                 NavigationLink("Settings") { AccountSettingsView() }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Profile")
     }
@@ -218,7 +221,7 @@ struct AccountSettingsView: View {
     @State private var error: String?
 
     var body: some View {
-        List {
+        List { Group {
             Section("Account") {
                 LabeledContent("Account type", value: session.role?.label ?? "")
                 if let email = Auth.auth().currentUser?.email { LabeledContent("Signed in as", value: email) }
@@ -231,6 +234,8 @@ struct AccountSettingsView: View {
             Section {
                 Button("Delete account", role: .destructive) { confirmDelete = true }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -256,7 +261,7 @@ struct AccountSettingsView: View {
         .sheet(isPresented: $appleDelete) {
             VStack(spacing: 20) {
                 Text("Confirm with Apple").font(.title2.bold())
-                Text("Sign in once more to delete your Artist Sphere account.").foregroundStyle(.secondary)
+                Text("Sign in once more to delete your Artist Sphere account.").foregroundStyle(Color.textSecondary)
                 SignInWithAppleButton(.continue) { req in
                     nonce = Nonce.random()
                     req.nonce = Nonce.sha256(nonce)
@@ -295,9 +300,9 @@ struct BlockedView: View {
     @State private var names: [String: String] = [:]
 
     var body: some View {
-        List {
+        List { Group {
             if session.blocked.isEmpty {
-                Text("You haven't blocked anyone.").foregroundStyle(.secondary)
+                Text("You haven't blocked anyone.").foregroundStyle(Color.textSecondary)
             }
             ForEach(session.blocked.sorted(), id: \.self) { id in
                 HStack {
@@ -307,6 +312,8 @@ struct BlockedView: View {
                         .buttonStyle(.borderless)
                 }
             }
+            }
+            .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .navigationTitle("Blocked")
         .task {
