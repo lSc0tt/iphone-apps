@@ -8,14 +8,14 @@ import SwiftUI
 /// Discover's venue map: a black Google street map (street names, towns, parks, roads in hot pink, no
 /// red) showing only the kinds of places artists play. It's always black and pink, cards and callouts
 /// included, whether the phone is in light or dark mode:
-/// - Artist Sphere venues: hot pink pins, always shown.
-/// - Bars, clubs, live music venues, theaters and event spaces on Google Maps: smaller white pins.
-///   They load on their own once you're zoomed in to a town, one search per new area.
+/// - Artist Sphere venues and bars, clubs, music venues and event spaces on Google Maps: cyan pins
+///   (acid lime where you have a booked gig; see MapPinView). The Google ones for the whole screen
+///   load in one go as soon as the map settles (placesInArea), city-wide or closer.
 /// Google's own business icons are hidden, so nothing else is on the map. Tap a pin for its name,
 /// and a card below to open it. Pinch, drag, double-tap or scroll to zoom.
 ///
 /// The map pictures are Google roadmap tiles in the "venues" style, through the mapTiles Cloud
-/// Function, and the places come from the placesNearby function (firebase/functions/places.js), so no
+/// Function, and the places come from the placesInArea function (firebase/functions/places.js), so no
 /// Google key is in the app. MapKit only does the gestures and pins; its own Apple map is hidden
 /// under the Google tiles. The app never reads the phone's GPS.
 struct VenueMapView: View {
@@ -30,8 +30,10 @@ struct VenueMapView: View {
     @State private var message: String?
     @State private var places: [NearbyPlace] = []
     /// Areas already searched on Google, so panning back doesn't search (and pay for) them again.
-    @State private var searched: [(center: CLLocation, radius: Double)] = []
+    @State private var searched: [MKMapRect] = []
     @State private var searching = false
+    /// Where the map settled while a search was running; looked up when that search finishes.
+    @State private var waiting: MKCoordinateRegion?
     @EnvironmentObject private var bookings: BookingsModel
     @EnvironmentObject private var session: Session
     /// The gig tracker, for gigs booked outside Artist Sphere.
@@ -214,30 +216,45 @@ struct VenueMapView: View {
 
     // MARK: Bars, clubs and event spaces from Google
 
-    /// Once the map settles over a town, find the bars, clubs and event spaces there, unless this
-    /// area was already searched (each search costs money past Google's free monthly allowance).
+    /// Whenever the map settles, load every bar, club, music venue and event space on screen plus a
+    /// margin around it (so panning a little shows pins straight away), in one go: the server
+    /// searches the area as a grid of squares at once. Areas already loaded aren't searched again
+    /// (each search costs money past Google's free monthly allowance), unless you zoom in a lot
+    /// further, where the closer look can show places a wide search had no room for.
     @MainActor private func lookAround(_ region: MKCoordinateRegion) async {
-        // A town or closer (about 45 km tall or less); a whole state would only show 20 places.
-        guard region.span.latitudeDelta < 0.4, !searching else { return }
-        let center = CLLocation(latitude: region.center.latitude, longitude: region.center.longitude)
-        let corner = CLLocation(latitude: region.center.latitude + region.span.latitudeDelta / 2,
-                                longitude: region.center.longitude + region.span.longitudeDelta / 2)
-        let radius = min(30 * 1609.344, max(800, center.distance(from: corner)))
-        // Already covered: close to an earlier search's center, and not zoomed in a lot further than it
-        // (Google returns at most 20 places, so zooming in on a busy downtown searches again).
-        if searched.contains(where: { center.distance(from: $0.center) < $0.radius * 0.5 && radius > $0.radius * 0.35 }) { return }
+        // Wider than a big metro area: too many places for one look; zoom in a little first.
+        guard region.span.latitudeDelta < 1.0 else { return }
+        if searching { waiting = region; return }
+        let visible = Self.mapRect(region)
+        if searched.contains(where: { $0.contains(visible) && $0.size.width < visible.size.width * 3 }) { return }
+
+        // The screen plus a quarter of it on each side, within what one search covers.
+        let latSpan = min(1.15, region.span.latitudeDelta * 1.5)
+        let lonSpan = min(1.55, region.span.longitudeDelta * 1.5)
+        let area = MKCoordinateRegion(center: region.center, span: MKCoordinateSpan(latitudeDelta: latSpan, longitudeDelta: lonSpan))
 
         searching = true
-        defer { searching = false }
+        defer {
+            searching = false
+            if let next = waiting { waiting = nil; Task { await lookAround(next) } }
+        }
         do {
-            let found = try await NearbyPlace.search(center: region.center, radiusMeters: radius)
-            searched.append((center, radius))
+            let found = try await NearbyPlace.search(in: area)
+            searched.append(Self.mapRect(area))
             var byID = Dictionary(places.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             for p in found { byID[p.id] = p }
-            places = Array(byID.values.prefix(500))
+            places = Array(byID.values.prefix(2000))
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    private static func mapRect(_ r: MKCoordinateRegion) -> MKMapRect {
+        let a = MKMapPoint(CLLocationCoordinate2D(latitude: min(85, r.center.latitude + r.span.latitudeDelta / 2),
+                                                  longitude: r.center.longitude - r.span.longitudeDelta / 2))
+        let b = MKMapPoint(CLLocationCoordinate2D(latitude: max(-85, r.center.latitude - r.span.latitudeDelta / 2),
+                                                  longitude: r.center.longitude + r.span.longitudeDelta / 2))
+        return MKMapRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 }
 
@@ -266,17 +283,25 @@ struct NearbyPlace: Identifiable, Equatable {
     /// Opens the place in Google Maps (directions, hours, photos).
     var mapsURL: String
 
-    /// Up to 20 of them within `radiusMeters` (half a mile to 30 miles) of a spot, most popular first,
-    /// through the placesNearby function.
-    static func search(center: CLLocationCoordinate2D, radiusMeters: Double) async throws -> [NearbyPlace] {
+    /// Every one in a map area (up to about a big city across), through the placesInArea function,
+    /// which searches the area as a grid of squares at once.
+    static func search(in area: MKCoordinateRegion) async throws -> [NearbyPlace] {
         guard Backend.isConfigured else { throw MarketError.notConfigured }
+        func wrap(_ lon: Double) -> Double {
+            var l = lon.truncatingRemainder(dividingBy: 360)
+            if l > 180 { l -= 360 } else if l < -180 { l += 360 }
+            return l
+        }
+        let c = area.center, s = area.span
         let args: [String: Any] = [
-            "center": ["latitude": center.latitude, "longitude": center.longitude],
-            "radiusMiles": radiusMeters / 1609.344,
+            "north": min(85, c.latitude + s.latitudeDelta / 2),
+            "south": max(-85, c.latitude - s.latitudeDelta / 2),
+            "east": wrap(c.longitude + s.longitudeDelta / 2),
+            "west": wrap(c.longitude - s.longitudeDelta / 2),
         ]
         let result: Any?
         do {
-            result = try await Functions.functions(region: "us-central1").httpsCallable("placesNearby").call(args).data
+            result = try await Functions.functions(region: "us-central1").httpsCallable("placesInArea").call(args).data
         } catch let e as NSError where e.domain == FunctionsErrorDomain {
             if e.code == FunctionsErrorCode.unavailable.rawValue || e.code == FunctionsErrorCode.internal.rawValue {
                 throw MarketError(message: "Couldn't load bars and clubs here. Check your connection.")
@@ -528,10 +553,10 @@ private struct GoogleVenueMap: UIViewRepresentable {
             let width = mapView.bounds.width
             settleTask?.cancel()
             settleTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 600_000_000)
+                try? await Task.sleep(nanoseconds: 250_000_000)
                 guard !Task.isCancelled, let self else { return }
-                GoogleTiles.prefetch(region: region, widthPoints: width)
                 self.parent.onSettle(region)
+                GoogleTiles.prefetch(region: region, widthPoints: width)
                 if let text = await GoogleTiles.credit(region: region, widthPoints: width) { self.parent.credit = text }
             }
         }

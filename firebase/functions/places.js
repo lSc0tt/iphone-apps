@@ -26,12 +26,52 @@ const callable = { enforceAppCheck: true, cors: WEB_ORIGINS, secrets: [GOOGLE_MA
 
 const METERS_PER_MILE = 1609.344;
 
-// Kinds of place an artist could play or a fan could see a show at (Places API (New) "Table A"
-// types). Nearby Search returns places with any of these as a type.
+// Places an artist could play or a fan could see a show at: bars, clubs, music venues and spaces
+// people book for events (weddings, parties). Matched on a place's MAIN type (Places API (New)
+// "Table A" types), so a trampoline park that also lists "event venue" as a side type stays off the
+// map; amusement-type places are excluded outright.
 const VENUE_TYPES = [
-  "live_music_venue", "concert_hall", "performing_arts_theater", "amphitheatre", "event_venue",
-  "night_club", "bar", "comedy_club", "karaoke",
+  "bar", "pub", "cocktail_bar", "lounge_bar", "sports_bar", "wine_bar", "beer_garden", "brewpub",
+  "night_club", "dance_hall", "karaoke", "comedy_club",
+  "live_music_venue", "concert_hall", "amphitheatre", "performing_arts_theater",
+  "event_venue", "wedding_venue", "banquet_hall",
 ];
+const NOT_VENUES = [
+  "amusement_center", "amusement_park", "bowling_alley", "go_karting_venue", "adventure_sports_center",
+  "childrens_camp",
+];
+// Google's main-type filter still lets these through (stadiums, campus halls, restaurants), so they
+// are excluded in the request too, and every result is checked against VENUE_TYPES afterwards.
+const NOT_VENUE_MAIN_TYPES = [
+  "stadium", "arena", "sports_complex", "race_course", "community_center", "convention_center",
+  "auditorium", "bar_and_grill",
+];
+
+/** One Google Nearby Search per circle, all at once; the places, deduplicated, in circle order. */
+async function venueSearch(circles) {
+  const results = await Promise.all(circles.map((circle) => google(
+    "https://places.googleapis.com/v1/places:searchNearby",
+    "places.id,places.displayName,places.formattedAddress,places.location,places.primaryType,places.primaryTypeDisplayName,places.googleMapsUri",
+    {
+      includedPrimaryTypes: VENUE_TYPES, excludedPrimaryTypes: NOT_VENUE_MAIN_TYPES, excludedTypes: NOT_VENUES,
+      maxResultCount: 20, rankPreference: "POPULARITY", languageCode: "en",
+      locationRestriction: { circle },
+    },
+  ).catch((e) => ({ failed: e }))));
+  if (results.every((d) => d.failed)) throw results[0].failed;
+  const seen = new Set();
+  return results.flatMap((d) => d.places || [])
+    .filter((p) => p.id && hasLocation(p) && VENUE_TYPES.includes(p.primaryType) && !seen.has(p.id) && seen.add(p.id))
+    .map((p) => ({
+      id: String(p.id || "").slice(0, 300),
+      name: String((p.displayName && p.displayName.text) || "").slice(0, 200),
+      address: String(p.formattedAddress || "").slice(0, 300),
+      type: String((p.primaryTypeDisplayName && p.primaryTypeDisplayName.text) || "").slice(0, 80),
+      latitude: p.location.latitude,
+      longitude: p.location.longitude,
+      mapsURL: /^https:\/\/maps\.google\.com\//.test(p.googleMapsUri || "") ? p.googleMapsUri : "",
+    }));
+}
 
 /** A latitude/longitude from the app, or an error. */
 function point(p, what) {
@@ -256,27 +296,51 @@ module.exports = ({ db }) => {
           });
         }
       }
-      const results = await Promise.all(circles.map((circle) => google(
-        "https://places.googleapis.com/v1/places:searchNearby",
-        "places.id,places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName,places.googleMapsUri",
-        {
-          includedTypes: VENUE_TYPES, maxResultCount: 20, rankPreference: "POPULARITY", languageCode: "en",
-          locationRestriction: { circle },
-        },
-      )));
       // The whole-area search first, so the most popular places stay first; then the quarters'.
-      const seen = new Set();
-      const found = results.flatMap((d) => d.places || []).filter((p) => p.id && !seen.has(p.id) && seen.add(p.id));
-      const places = found.filter(hasLocation).map((p) => ({
-        id: String(p.id || "").slice(0, 300),
-        name: String((p.displayName && p.displayName.text) || "").slice(0, 200),
-        address: String(p.formattedAddress || "").slice(0, 300),
-        type: String((p.primaryTypeDisplayName && p.primaryTypeDisplayName.text) || "").slice(0, 80),
-        latitude: p.location.latitude,
-        longitude: p.location.longitude,
-        mapsURL: /^https:\/\/maps\.google\.com\//.test(p.googleMapsUri || "") ? p.googleMapsUri : "",
-      }));
-      return { places };
+      return { places: await venueSearch(circles) };
+    }),
+
+    /**
+     * Every bar, club, music venue and event space in a map area, for the iPhone's venue map:
+     * { places: [...] } as placesNearby, plus { cells }. The area (north/south/east/west, at most
+     * about a big city across) is cut into a grid of up to 4 x 4 squares of about 6 km and each
+     * square is searched at once (Google gives at most 20 places per search), so a whole city's
+     * pins arrive in one go, up to 320 places.
+     */
+    placesInArea: onCall(callable, async (req) => {
+      const uid = requireUser(req);
+      const d = req.data || {};
+      const north = Number(d.north), south = Number(d.south), east = Number(d.east), west = Number(d.west);
+      if (![north, south, east, west].every(Number.isFinite) || north > 85 || south < -85 || north <= south
+          || Math.abs(east) > 180 || Math.abs(west) > 180) {
+        throw new HttpsError("invalid-argument", "Bad map area.");
+      }
+      const latSpan = north - south;
+      const lonSpan = east >= west ? east - west : east - west + 360;
+      if (latSpan > 1.2 || lonSpan > 1.6) throw new HttpsError("invalid-argument", "Zoom in to a city first.");
+      // Up to 16 Google searches per call.
+      await limitBoth(req, uid, "area", 40, 100);
+
+      const midLat = (north + south) / 2;
+      const kmTall = latSpan * 111.32;
+      const kmWide = lonSpan * 111.32 * Math.max(0.05, Math.cos(midLat * Math.PI / 180));
+      const rows = Math.min(4, Math.max(1, Math.ceil(kmTall / 6)));
+      const cols = Math.min(4, Math.max(1, Math.ceil(kmWide / 6)));
+      // Each square's circle reaches its corners.
+      const radius = Math.min(50000, Math.round(Math.hypot(kmTall / rows, kmWide / cols) / 2 * 1000 * 1.05));
+      const circles = [];
+      for (let i = 0; i < rows; i++) {
+        for (let j = 0; j < cols; j++) {
+          circles.push({
+            center: {
+              latitude: south + (i + 0.5) * latSpan / rows,
+              longitude: ((west + (j + 0.5) * lonSpan / cols + 540) % 360) - 180,
+            },
+            radius,
+          });
+        }
+      }
+      return { places: await venueSearch(circles), cells: circles.length };
     }),
 
     /** Driving distance in miles between two points: { miles }. */
