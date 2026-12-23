@@ -15,5 +15,7 @@
     "firebase-functions": "^6.0.0",
     "qrcode": "^1.5.4",
     "stripe": "^17.0.0"
-  }
+  },
+  "author": "Logan Travis Scott",
+  "license": "UNLICENSED"
 }

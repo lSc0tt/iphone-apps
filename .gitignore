@@ -16,3 +16,11 @@ ArtistSphereAndroid/app/build/
 
 # Python bytecode from tools/
 __pycache__/
+
+# Signing keys, certificates and passwords: never commit.
+KEYS AND CERTIFICATES/
+*.p8
+*.p12
+*.mobileprovision
+*.jks
+*.keystore

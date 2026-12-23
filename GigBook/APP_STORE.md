@@ -14,7 +14,7 @@ Copy these into App Store Connect → Artist Sphere. Character limits are Apple'
 | Privacy policy URL | https://artistsphere.app/privacy |
 | Support URL | https://artistsphere.app/support |
 | Marketing URL (optional) | https://artistsphere.app |
-| Copyright | `2026 Logan Scott` |
+| Copyright | `2026 Logan Travis Scott` |
 | Price | Free |
 
 ## Promotional text (170)

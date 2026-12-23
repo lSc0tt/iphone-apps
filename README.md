@@ -1,5 +1,9 @@
 # iPhone apps
 
+**Copyright (c) 2026 Logan Travis Scott. All rights reserved.** This code and everything in this
+repository is owned by Logan Travis Scott and is shown for viewing only: no one may copy, use,
+modify or distribute any of it without his written permission. See [LICENSE](LICENSE).
+
 Three small paid iPhone apps meant to cover the Apple Developer fee ($99/year) and API bills.
 They share one Xcode project and one set of GitHub secrets. Each one runs entirely on the
 phone: no servers, no API keys, no costs that grow with users.

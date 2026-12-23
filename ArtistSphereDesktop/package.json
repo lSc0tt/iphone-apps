@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Artist Sphere for Windows",
-  "author": "Logan Scott",
+  "author": "Logan Travis Scott",
   "main": "main.js",
   "scripts": {
     "web": "node scripts/build-web.mjs",
@@ -19,9 +19,17 @@
   "build": {
     "appId": "app.artistsphere.desktop",
     "productName": "Artist Sphere",
-    "copyright": "© 2026 Logan Scott",
-    "directories": { "output": "dist", "buildResources": "assets" },
-    "files": ["main.js", "web/**/*", "assets/icon.png", "package.json"],
+    "copyright": "Copyright \u00a9 2026 Logan Travis Scott. All rights reserved.",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "web/**/*",
+      "assets/icon.png",
+      "package.json"
+    ],
     "win": {
       "target": "nsis",
       "icon": "assets/icon.png",
@@ -37,5 +45,6 @@
       "runAfterFinish": true,
       "artifactName": "ArtistSphere-Setup-${version}.${ext}"
     }
-  }
+  },
+  "license": "UNLICENSED"
 }

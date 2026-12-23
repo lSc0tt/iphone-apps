@@ -54,6 +54,7 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
+        NSHumanReadableCopyright: "Copyright © 2026 Logan Travis Scott. All rights reserved."
         NSMicrophoneUsageDescription: The live meter measures how loud the room is. Audio is analyzed on your iPhone and never recorded or sent anywhere.
     settings:
       base:
@@ -72,6 +73,7 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
+        NSHumanReadableCopyright: "Copyright © 2026 Logan Travis Scott. All rights reserved."
         # Logging carries on with the screen locked (the mic stays on; iOS shows the orange dot).
         UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: Noise Log measures sound levels with the microphone. Only the levels are saved; no audio is recorded.
@@ -147,6 +149,7 @@ targets:
         # Always dark (black and pink), whatever the phone's light/dark setting.
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false
+        NSHumanReadableCopyright: "Copyright © 2026 Logan Travis Scott. All rights reserved."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.loganscott.gigbook
