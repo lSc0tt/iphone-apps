@@ -43,7 +43,15 @@ jobs:
 
       - name: Tools
         run: |
-          brew install xcodegen
+          # XcodeGen's ready-made release (seconds) instead of Homebrew, which took ~8 minutes on
+          # the Intel machines; Homebrew stays as a fallback.
+          if curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
+             && unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-dl"; then
+            echo "$RUNNER_TEMP/xcodegen-dl/xcodegen/bin" >> "$GITHUB_PATH"
+            "$RUNNER_TEMP/xcodegen-dl/xcodegen/bin/xcodegen" --version
+          else
+            brew install xcodegen
+          fi
           # Apple only accepts uploads built with Xcode 26 or later: pick the newest installed.
           XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           sudo xcode-select -s "$XC"
