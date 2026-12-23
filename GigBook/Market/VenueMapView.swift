@@ -74,6 +74,7 @@ struct VenueMapView: View {
                     .padding(.top, 10)
             }
         }
+        .overlay(alignment: .topLeading) { MapKey() }
         .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
                 selectedCard
@@ -300,14 +301,48 @@ private final class MapPin: NSObject, MKAnnotation {
     var fingerprint: String { "\(key)|\(coordinate.latitude)|\(coordinate.longitude)|\(title ?? "")|\(subtitle ?? "")" }
 }
 
-/// Artist Sphere venues: a primary pink pin. Google places: a smaller secondary pink pin. Every pin is always
+/// Pin colours: bright yellow and green so they stand out from the black map and its pink roads
+/// (the board's status yellow and green). Shown in the map's key (MapKey).
+extension Color {
+    /// Artist Sphere venues (#FFD60A).
+    static let venuePin = Color(red: 1, green: 214 / 255, blue: 10 / 255)
+    /// Bars, clubs and venues from Google Maps (#30D158).
+    static let placePin = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
+}
+
+/// What the two pin colours mean, top left of the map.
+private struct MapKey: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            row(Color.venuePin, "On Artist Sphere")
+            row(Color.placePin, "On Google Maps")
+        }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(Color.raised.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.border))
+        .padding(10)
+        .allowsHitTesting(false)
+    }
+
+    private func row(_ color: Color, _ label: String) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 9, height: 9)
+            Text(label)
+        }
+    }
+}
+
+/// Artist Sphere venues: a bright yellow pin. Google places: a smaller bright green pin, each with a
+/// glow of its own colour so it pops off the black map. Every pin is always
 /// shown, at every zoom, even where pins overlap (MapKit would otherwise hide some as you zoom out
 /// and bring them back as you zoom in). Artist Sphere venues sit on top.
 private final class MapPinView: MKAnnotationView {
     static let reuseID = "pin"
 
-    private static let venueImage = symbol(size: 24, colors: [.black, UIColor(Color.brand)])
-    private static let placeImage = symbol(size: 19, colors: [.black, UIColor(Color.brandSecondary)])
+    private static let venueImage = symbol(size: 28, colors: [.black, UIColor(Color.venuePin)])
+    private static let placeImage = symbol(size: 22, colors: [.black, UIColor(Color.placePin)])
 
     private static func symbol(size: CGFloat, colors: [UIColor]) -> UIImage {
         let config = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
@@ -318,10 +353,9 @@ private final class MapPinView: MKAnnotationView {
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         canShowCallout = true // The name (and kind), over the pin, when tapped.
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.3
-        layer.shadowRadius = 2
-        layer.shadowOffset = CGSize(width: 0, height: 1)
+        layer.shadowOpacity = 0.7
+        layer.shadowRadius = 5
+        layer.shadowOffset = .zero
         configure()
     }
 
@@ -334,6 +368,7 @@ private final class MapPinView: MKAnnotationView {
     private func configure() {
         let venue = (annotation as? MapPin)?.isArtistSphere ?? true
         image = venue ? Self.venueImage : Self.placeImage
+        layer.shadowColor = UIColor(venue ? Color.venuePin : Color.placePin).cgColor
         displayPriority = .required
         zPriority = venue ? .max : .defaultUnselected
     }
