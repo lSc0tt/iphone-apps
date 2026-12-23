@@ -74,29 +74,60 @@ struct PhotoRow: View {
     }
 }
 
-/// Up to eight genres.
+/// Up to eight genres, picked from the grouped list (House, Techno, Hip-hop...), with search.
 struct GenrePicker: View {
     @Binding var genres: [String]
 
     var body: some View {
         NavigationLink {
-            List(Genres.all, id: \.self) { g in Group {
-                Button {
-                    if let i = genres.firstIndex(of: g) { genres.remove(at: i) } else if genres.count < 8 { genres.append(g) }
-                } label: {
-                    HStack {
-                        Text(g).foregroundStyle(.primary)
-                        Spacer()
-                        if genres.contains(g) { Image(systemName: "checkmark").foregroundStyle(Color.brand) }
-                    }
-                }
-                }
-                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
-            }
-            .navigationTitle("Genres (up to 8)")
+            GenreList(genres: $genres)
         } label: {
             LabeledContent("Genres", value: genres.isEmpty ? "None" : genres.joined(separator: ", "))
         }
+    }
+}
+
+private struct GenreList: View {
+    @Binding var genres: [String]
+    @State private var search = ""
+
+    private var families: [GenreFamily] {
+        let key = search.searchKey
+        guard !key.isEmpty else { return Genres.families }
+        return Genres.families.compactMap { f in
+            let hits = f.name.searchKey.contains(key) ? f.genres : f.genres.filter { $0.searchKey.contains(key) }
+            return hits.isEmpty ? nil : GenreFamily(name: f.name, genres: hits)
+        }
+    }
+
+    var body: some View {
+        List {
+            if !genres.isEmpty {
+                Section("Picked (\(genres.count) of 8)") {
+                    ForEach(genres, id: \.self) { row($0) }
+                }
+            }
+            ForEach(families, id: \.name) { f in
+                Section(f.name) {
+                    ForEach(f.genres, id: \.self) { row($0) }
+                }
+            }
+        }
+        .searchable(text: $search, prompt: "Search genres")
+        .navigationTitle("Genres (up to 8)")
+    }
+
+    private func row(_ g: String) -> some View {
+        Button {
+            if let i = genres.firstIndex(of: g) { genres.remove(at: i) } else if genres.count < 8 { genres.append(g) }
+        } label: {
+            HStack {
+                Text(g).foregroundStyle(.primary)
+                Spacer()
+                if genres.contains(g) { Image(systemName: "checkmark").foregroundStyle(Color.brand) }
+            }
+        }
+        .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
     }
 }
 

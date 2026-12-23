@@ -1,3 +1,4 @@
+import { GENRE_FAMILIES as GENRE_FAMILIES_LIST } from "./genres";
 // The artist/venue marketplace: profiles, booking requests and the rules for them. A port of
 // GigBook/Logic/Market.swift (iPhone) and logic/Market.kt (Android): change all three together.
 // Plain TypeScript, so the tests run it without a browser; the Firebase code is in data/.
@@ -24,16 +25,16 @@ export const hasProfile = (r: Role | null | undefined) => r === "artist" || r ==
 /** Where the public profile lives, for artists and venues. */
 export const profileCollection = (r: Role) => (r === "artist" ? "artists" : r === "venue" ? "venues" : null);
 
-export const GENRES = [
-  "Afro house", "Amapiano", "Blues", "Classical", "Country", "Disco", "Drum & bass", "EDM", "Folk",
-  "Funk", "Go-go", "Gospel", "Hip-hop", "House", "Indie", "Jazz", "Latin", "Metal", "Open format",
-  "Pop", "Punk", "R&B", "Reggae", "Rock", "Soul", "Techno", "Top 40",
-];
+/** Every genre, grouped (the list itself is genres.ts, made by tools/genres.py). */
+export { GENRE_FAMILIES } from "./genres";
+export const GENRES: string[] = GENRE_FAMILIES_LIST.flatMap((f) => f.genres);
+/** What a genre filter should match: a group's broad genre finds every genre in the group. */
+export const genresMatching = (g: string): string[] => GENRE_FAMILIES_LIST.find((f) => f.genres[0] === g)?.genres ?? [g];
 
 // What an artist account does: performers, then the crew and staff venues pay for a night.
 // Keep in step with the iPhone Market.swift, the Android Market.kt and firebase/firestore.rules.
 export const ARTIST_KINDS = [
-  ["dj", "DJ"], ["band", "Band"], ["solo", "Solo artist"], ["duo", "Duo"], ["mc", "MC / emcee"],
+  ["dj", "DJ"], ["band", "Band"], ["solo", "Solo artist"], ["duo", "Duo"], ["mc", "MC"],
   ["producer", "Producer"], ["dancer", "Dancer"], ["comedian", "Comedian"], ["variety", "Variety act (magic, fire, aerial)"],
   ["photographer", "Photographer"], ["videographer", "Videographer / camera"], ["audio", "Audio engineer"],
   ["lighting", "Lighting technician"], ["visuals", "Visuals / VJ"], ["stagehand", "Stage crew / builder"],

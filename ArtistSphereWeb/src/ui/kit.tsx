@@ -5,7 +5,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { createContext } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { ArrowLeft, Check, Ellipsis, Minus, Plus, Star } from "lucide-preact";
-import { GENRES } from "../logic/market";
+import { GENRE_FAMILIES } from "../logic/market";
 import { GigPlan } from "../logic/gigs";
 import { friendly } from "../data/backend";
 import { Store, useStore } from "../data/store";
@@ -279,18 +279,23 @@ function GenreScreen({ start, onChange }: { start: string[]; onChange: (g: strin
   const [picked, setPicked] = useState(start);
   return (
     <Screen title="Genres (up to 8)">
-      <div class="list">
-        {GENRES.map((g) => (
-          <button class="list-row" onClick={() => {
-            const next = picked.includes(g) ? picked.filter((x) => x !== g) : picked.length < 8 ? [...picked, g] : picked;
-            setPicked(next);
-            onChange(next);
-          }}>
-            <span class="grow">{g}</span>
-            {picked.includes(g) && <Check size={18} class="accent" />}
-          </button>
-        ))}
-      </div>
+      {GENRE_FAMILIES.map((f) => (
+        <>
+          <SectionTitle>{f.name}</SectionTitle>
+          <div class="list">
+            {f.genres.map((g) => (
+              <button class="list-row" onClick={() => {
+                const next = picked.includes(g) ? picked.filter((x) => x !== g) : picked.length < 8 ? [...picked, g] : picked;
+                setPicked(next);
+                onChange(next);
+              }}>
+                <span class="grow">{g}</span>
+                {picked.includes(g) && <Check size={18} class="accent" />}
+              </button>
+            ))}
+          </div>
+        </>
+      ))}
     </Screen>
   );
 }

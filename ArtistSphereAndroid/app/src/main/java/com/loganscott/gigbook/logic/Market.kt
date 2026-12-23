@@ -42,19 +42,23 @@ enum class Role(val raw: String) {
     }
 }
 
+/** A group of related genres; the first one is the broad genre ("House" for Deep house, Tech house...). */
+data class GenreFamily(val name: String, val genres: List<String>)
+
+/** Every genre, grouped (the list itself is GenreList.kt, made by tools/genres.py). */
 object Genres {
-    val all = listOf(
-        "Afro house", "Amapiano", "Blues", "Classical", "Country", "Disco", "Drum & bass", "EDM", "Folk",
-        "Funk", "Go-go", "Gospel", "Hip-hop", "House", "Indie", "Jazz", "Latin", "Metal", "Open format",
-        "Pop", "Punk", "R&B", "Reggae", "Rock", "Soul", "Techno", "Top 40",
-    )
+    val families get() = GENRE_FAMILIES
+    val all: List<String> by lazy { GENRE_FAMILIES.flatMap { it.genres } }
+
+    /** What a genre filter should match: a group's broad genre finds every genre in the group. */
+    fun matching(genre: String): List<String> = GENRE_FAMILIES.firstOrNull { it.genres.first() == genre }?.genres ?: listOf(genre)
 }
 
 /** What an artist account does: performers, plus the crew and staff venues pay for a night.
  *  Keep in step with the iPhone Market.swift, the web market.ts and firebase/firestore.rules. */
 enum class ArtistKind(val raw: String, val label: String, val isPerformer: Boolean) {
     DJ("dj", "DJ", true), BAND("band", "Band", true), SOLO("solo", "Solo artist", true), DUO("duo", "Duo", true),
-    MC("mc", "MC / emcee", true), PRODUCER("producer", "Producer", true), DANCER("dancer", "Dancer", true),
+    MC("mc", "MC", true), PRODUCER("producer", "Producer", true), DANCER("dancer", "Dancer", true),
     COMEDIAN("comedian", "Comedian", true), VARIETY("variety", "Variety act (magic, fire, aerial)", true),
     PHOTOGRAPHER("photographer", "Photographer", false), VIDEOGRAPHER("videographer", "Videographer / camera", false),
     AUDIO("audio", "Audio engineer", false), LIGHTING("lighting", "Lighting technician", false),

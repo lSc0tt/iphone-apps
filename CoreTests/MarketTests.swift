@@ -161,6 +161,16 @@ final class MarketTests: XCTestCase {
         XCTAssertEqual(k, [.other, .videographer])
     }
 
+    // MARK: Genres
+
+    func testGenreGroupsFitTheSearchQuery() {
+        XCTAssertEqual(Set(Genres.all).count, Genres.all.count, "No genre in two groups")
+        XCTAssertTrue(Genres.families.allSatisfy { $0.genres.count <= 30 }, "Firestore's arrayContainsAny takes 30 values")
+        XCTAssertTrue(Genres.matching("House").contains("Tech house"))
+        XCTAssertEqual(Genres.matching("Tech house"), ["Tech house"])
+        for old in ["Go-go", "Open format", "Indie", "Top 40", "Metal"] { XCTAssertTrue(Genres.all.contains(old)) }
+    }
+
     // MARK: Portfolio
 
     func testOldProfilesWithoutAPortfolioStillDecode() throws {

@@ -7,7 +7,7 @@ import {
 } from "firebase/firestore";
 import {
   type ArtistProfile, type Booking, type BookingAction, type Message, type Role, type VenueProfile,
-  BookingRules, MESSAGE_MAX, clipped, preparedArtist, preparedVenue,
+  BookingRules, MESSAGE_MAX, clipped, genresMatching, preparedArtist, preparedVenue,
 } from "../logic/market";
 import { db } from "./backend";
 import * as C from "./codec";
@@ -40,7 +40,7 @@ export const Market = {
   /** Published artists, newest first, optionally of one genre. Further filtering is filterArtists. */
   async artists(genre: string | null): Promise<ArtistProfile[]> {
     const parts = [where("published", "==", true)];
-    if (genre) parts.push(where("genres", "array-contains", genre));
+    if (genre) parts.push(where("genres", "array-contains-any", genresMatching(genre)));
     const snap = await getDocs(query(collection(db, "artists"), ...parts, orderBy("updatedAt", "desc"), limit(200)));
     return snap.docs.map((d) => C.artist(C.fields(d)!));
   },

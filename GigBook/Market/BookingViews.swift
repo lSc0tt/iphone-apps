@@ -70,8 +70,15 @@ struct FindArtistsView: View {
                 Section {
                     Picker("Genre", selection: $genre) {
                         Text("Any genre").tag(String?.none)
-                        ForEach(Genres.all, id: \.self) { Text($0).tag(String?.some($0)) }
+                        ForEach(Genres.families, id: \.name) { f in
+                            Section(f.name) {
+                                ForEach(f.genres, id: \.self) { g in
+                                    Text(g == f.genres.first && f.genres.count > 1 ? "\(g) (all)" : g).tag(String?.some(g))
+                                }
+                            }
+                        }
                     }
+                    .pickerStyle(.navigationLink)
                     Picker("Type", selection: $kind) {
                         Text("Any type").tag(ArtistKind?.none)
                         Section("Performers") {

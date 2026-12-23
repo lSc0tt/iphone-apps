@@ -316,13 +316,17 @@ fun GenrePicker(genres: List<String>, onChange: (List<String>) -> Unit) {
             var picked by remember { mutableStateOf(genres) }
             Screen("Genres (up to 8)") { pad ->
                 Column(Modifier.padding(pad).verticalScrollable()) {
-                    Genres.all.forEach { g ->
-                        Row(Modifier.fillMaxWidth().clickable {
-                            picked = if (g in picked) picked - g else if (picked.size < 8) picked + g else picked
-                            onChange(picked)
-                        }.padding(16.dp)) {
-                            Text(g, Modifier.weight(1f))
-                            if (g in picked) Icon(Icons.Default.Check, null, tint = Pink)
+                    Genres.families.forEach { f ->
+                        Text(f.name.uppercase(), Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
+                            color = Pink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        f.genres.forEach { g ->
+                            Row(Modifier.fillMaxWidth().clickable {
+                                picked = if (g in picked) picked - g else if (picked.size < 8) picked + g else picked
+                                onChange(picked)
+                            }.padding(16.dp)) {
+                                Text(g, Modifier.weight(1f))
+                                if (g in picked) Icon(Icons.Default.Check, null, tint = Pink)
+                            }
                         }
                     }
                 }

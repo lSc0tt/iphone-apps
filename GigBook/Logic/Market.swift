@@ -38,12 +38,21 @@ enum Role: String, Codable, CaseIterable {
     }
 }
 
+/// A group of related genres; the first one is the broad genre ("House" for Deep house, Tech house...).
+struct GenreFamily: Hashable {
+    let name: String
+    let genres: [String]
+}
+
+/// Every genre, grouped (the list itself is GenreList.swift, made by tools/genres.py).
 enum Genres {
-    static let all = [
-        "Afro house", "Amapiano", "Blues", "Classical", "Country", "Disco", "Drum & bass", "EDM", "Folk",
-        "Funk", "Go-go", "Gospel", "Hip-hop", "House", "Indie", "Jazz", "Latin", "Metal", "Open format",
-        "Pop", "Punk", "R&B", "Reggae", "Rock", "Soul", "Techno", "Top 40",
-    ]
+    static let all: [String] = families.flatMap(\.genres)
+
+    /// What a genre filter should match: a group's broad genre finds every genre in the group.
+    static func matching(_ genre: String) -> [String] {
+        if let f = families.first(where: { $0.genres.first == genre }) { return f.genres }
+        return [genre]
+    }
 }
 
 /// What an artist account does: performers, plus the crew and staff venues pay for a night.
@@ -63,7 +72,7 @@ enum ArtistKind: String, Codable, CaseIterable {
         case .band: return "Band"
         case .solo: return "Solo artist"
         case .duo: return "Duo"
-        case .mc: return "MC / emcee"
+        case .mc: return "MC"
         case .producer: return "Producer"
         case .dancer: return "Dancer"
         case .comedian: return "Comedian"

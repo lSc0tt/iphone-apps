@@ -320,7 +320,7 @@ enum Market {
     /// Published artists, newest first, optionally of one genre. Further filtering is `ArtistSearch`.
     static func artists(genre: String?) async throws -> [ArtistProfile] {
         var q: Query = db.collection("artists").whereField("published", isEqualTo: true)
-        if let genre { q = q.whereField("genres", arrayContains: genre) }
+        if let genre { q = q.whereField("genres", arrayContainsAny: Genres.matching(genre)) }
         let snap = try await q.order(by: "updatedAt", descending: true).limit(to: 200).getDocuments()
         return snap.documents.compactMap { decode($0, as: ArtistProfile.self) }
     }

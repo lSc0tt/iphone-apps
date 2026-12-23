@@ -292,7 +292,7 @@ object Market {
     /** Published artists, newest first, optionally of one genre. Further filtering is ArtistSearch. */
     suspend fun artists(genre: String?): List<ArtistProfile> {
         var q: Query = db.collection("artists").whereEqualTo("published", true)
-        if (genre != null) q = q.whereArrayContains("genres", genre)
+        if (genre != null) q = q.whereArrayContainsAny("genres", Genres.matching(genre))
         return q.orderBy("updatedAt", Query.Direction.DESCENDING).limit(200).get().await().documents
             .mapNotNull { it.fields()?.let(Codec::artist) }
     }
