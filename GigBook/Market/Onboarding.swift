@@ -104,7 +104,7 @@ struct SignInView: View {
                 } onCompletion: { result in
                     handleApple(result)
                 }
-                .signInWithAppleButtonStyle(.black)
+                .signInWithAppleButtonStyle(.white) // White stands out on the app's black.
                 .frame(height: 48)
                 .listRowInsets(EdgeInsets())
                 .disabled(busy)

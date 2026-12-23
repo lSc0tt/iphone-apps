@@ -299,8 +299,9 @@ private final class MapPin: NSObject, MKAnnotation {
     var fingerprint: String { "\(key)|\(coordinate.latitude)|\(coordinate.longitude)|\(title ?? "")|\(subtitle ?? "")" }
 }
 
-/// Artist Sphere venues: a hot pink pin, always shown even where pins overlap. Google places: a
-/// smaller white pin that gives way when crowded.
+/// Artist Sphere venues: a hot pink pin. Google places: a smaller white pin. Every pin is always
+/// shown, at every zoom, even where pins overlap (MapKit would otherwise hide some as you zoom out
+/// and bring them back as you zoom in). Artist Sphere venues sit on top.
 private final class MapPinView: MKAnnotationView {
     static let reuseID = "pin"
 
@@ -316,7 +317,6 @@ private final class MapPinView: MKAnnotationView {
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         canShowCallout = true // The name (and kind), over the pin, when tapped.
-        collisionMode = .circle
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.3
         layer.shadowRadius = 2
@@ -333,7 +333,7 @@ private final class MapPinView: MKAnnotationView {
     private func configure() {
         let venue = (annotation as? MapPin)?.isArtistSphere ?? true
         image = venue ? Self.venueImage : Self.placeImage
-        displayPriority = venue ? .required : .defaultHigh
+        displayPriority = .required
         zPriority = venue ? .max : .defaultUnselected
     }
 }
@@ -437,6 +437,7 @@ private struct GoogleVenueMap: UIViewRepresentable {
             settleTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 600_000_000)
                 guard !Task.isCancelled, let self else { return }
+                GoogleTiles.prefetch(region: region, widthPoints: width)
                 self.parent.onSettle(region)
                 if let text = await GoogleTiles.credit(region: region, widthPoints: width) { self.parent.credit = text }
             }
@@ -445,6 +446,49 @@ private struct GoogleVenueMap: UIViewRepresentable {
 }
 
 // MARK: Google tiles through the mapTiles function
+
+/// The sign-in and App Check headers for tile requests, shared by every square for 5 minutes (both
+/// tokens last much longer than that).
+private actor TileAuth {
+    static let shared = TileAuth()
+    private var cached: (headers: [String: String], until: Date)?
+    private var pending: Task<[String: String], Error>?
+
+    func headers() async throws -> [String: String] {
+        if let c = cached, c.until > Date() { return c.headers }
+        if let p = pending { return try await p.value }
+        let t = Task { try await GoogleTiles.freshHeaders() }
+        pending = t
+        defer { pending = nil }
+        let h = try await t.value
+        cached = (h, Date().addingTimeInterval(5 * 60))
+        return h
+    }
+}
+
+/// Map squares already loaded this session, kept in memory (never on disk, well within Google's
+/// Cache-Control), so zooming back or panning back is instant. A square asked for twice at once
+/// (MapKit and the prefetch) is only downloaded once.
+private actor TileStore {
+    static let shared = TileStore()
+    private let cache: NSCache<NSURL, NSData> = {
+        let c = NSCache<NSURL, NSData>()
+        c.totalCostLimit = 96 * 1024 * 1024
+        return c
+    }()
+    private var loading: [URL: Task<Data?, Error>] = [:]
+
+    func data(_ url: URL) async throws -> Data? {
+        if let d = cache.object(forKey: url as NSURL) { return d as Data }
+        if let t = loading[url] { return try await t.value }
+        let t = Task { try await GoogleTiles.fetch(url) }
+        loading[url] = t
+        defer { loading[url] = nil }
+        let d = try await t.value
+        if let d { cache.setObject(d as NSData, forKey: url as NSURL, cost: d.count) }
+        return d
+    }
+}
 
 private enum GoogleTiles {
     /// A Hosting rewrite to the mapTiles function.
@@ -458,9 +502,36 @@ private enum GoogleTiles {
         URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)&v=\(version)")!
     }
 
+    /// The squares around what's on screen, one zoom level in and one out, loaded ahead into
+    /// TileStore, so pinching to zoom shows the map straight away instead of waiting on each square.
+    static func prefetch(region: MKCoordinateRegion, widthPoints: CGFloat) {
+        let c = region.center, s = region.span
+        guard widthPoints > 0, s.longitudeDelta > 0 else { return }
+        let z0 = Int(log2(360 * Double(widthPoints) / (s.longitudeDelta * 256)).rounded())
+        func column(_ lon: Double, _ n: Double) -> Int { Int(floor((lon + 180) / 360 * n)) }
+        func row(_ lat: Double, _ n: Double) -> Int {
+            let r = max(-85.05, min(85.05, lat)) * .pi / 180
+            return Int(floor((1 - log(tan(r) + 1 / cos(r)) / .pi) / 2 * n))
+        }
+        var urls: [URL] = []
+        for z in [z0 + 1, z0 - 1, z0] where (3...20).contains(z) {
+            let n = pow(2, Double(z)), count = Int(n)
+            let x0 = column(c.longitude - s.longitudeDelta / 2, n), x1 = column(c.longitude + s.longitudeDelta / 2, n)
+            let y0 = max(0, row(c.latitude + s.latitudeDelta / 2, n)), y1 = min(count - 1, row(c.latitude - s.latitudeDelta / 2, n))
+            guard x0 <= x1, y0 <= y1, x1 - x0 <= 12, y1 - y0 <= 16 else { continue }
+            for y in y0...y1 { for x in x0...x1 { urls.append(tileURL(z: z, x: ((x % count) + count) % count, y: y)) } }
+        }
+        for u in urls.prefix(80) {
+            Task.detached(priority: .utility) { _ = try? await TileStore.shared.data(u) }
+        }
+    }
+
     /// Proof the request is from a signed-in person in the real app: a Firebase ID token and an App
-    /// Check token. The Firebase SDKs keep both and refresh them when they run out.
-    static func headers() async throws -> [String: String] {
+    /// Check token, fetched once and reused for a few minutes rather than asked for on every square.
+    static func headers() async throws -> [String: String] { try await TileAuth.shared.headers() }
+
+    /// The Firebase SDKs keep both tokens and refresh them when they run out.
+    fileprivate static func freshHeaders() async throws -> [String: String] {
         guard let user = Auth.auth().currentUser else { throw MarketError(message: "Sign in to see the map.") }
         let id = try await user.getIDToken()
         let check = try await AppCheck.appCheck().token(forcingRefresh: false).token
@@ -526,7 +597,7 @@ private final class GoogleTileOverlay: MKTileOverlay {
         let url = url(forTilePath: path)
         Task {
             do {
-                result(try await GoogleTiles.fetch(url), nil)
+                result(try await TileStore.shared.data(url), nil)
             } catch {
                 result(nil, error)
                 await MainActor.run { self.onFail?() }

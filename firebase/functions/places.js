@@ -228,23 +228,45 @@ module.exports = ({ db }) => {
     /**
      * Music venues, bars, clubs and theaters around a spot on the map, most popular first:
      * { places: [{ id, name, address, type, latitude, longitude, mapsURL }] }. `radiusMiles` is 0.5 to 30.
+     * Google gives at most 20 places per search, so past 2 miles the area is searched as the whole
+     * circle plus its four quarters at once (up to 100 places), and the map fills in one go instead
+     * of a few at a time as you zoom in.
      */
     placesNearby: onCall(callable, async (req) => {
       const uid = requireUser(req);
       const center = point(req.data && req.data.center, "map");
       const miles = Number(req.data && req.data.radiusMiles);
       const radius = Math.round((Number.isFinite(miles) ? Math.min(30, Math.max(0.5, miles)) : 5) * METERS_PER_MILE);
-      await limitBoth(req, uid, "nearby", 120, 300);
+      // Up to 5 Google searches per call, so fewer calls an hour than the other map functions.
+      await limitBoth(req, uid, "nearby", 60, 150);
 
-      const d = await google(
+      const circles = [{ center, radius }];
+      if (radius > 2 * METERS_PER_MILE) {
+        // Four circles, one over each quarter of the area (each quarter fits in a circle 0.71 × as big).
+        const dLat = (radius / 2) / 111320;
+        const dLon = dLat / Math.max(0.05, Math.cos(center.latitude * Math.PI / 180));
+        for (const [sy, sx] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          circles.push({
+            center: {
+              latitude: Math.max(-90, Math.min(90, center.latitude + sy * dLat)),
+              longitude: ((center.longitude + sx * dLon + 540) % 360) - 180,
+            },
+            radius: Math.round(radius * 0.71),
+          });
+        }
+      }
+      const results = await Promise.all(circles.map((circle) => google(
         "https://places.googleapis.com/v1/places:searchNearby",
         "places.id,places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName,places.googleMapsUri",
         {
           includedTypes: VENUE_TYPES, maxResultCount: 20, rankPreference: "POPULARITY", languageCode: "en",
-          locationRestriction: { circle: { center, radius } },
+          locationRestriction: { circle },
         },
-      );
-      const places = (d.places || []).filter(hasLocation).map((p) => ({
+      )));
+      // The whole-area search first, so the most popular places stay first; then the quarters'.
+      const seen = new Set();
+      const found = results.flatMap((d) => d.places || []).filter((p) => p.id && !seen.has(p.id) && seen.add(p.id));
+      const places = found.filter(hasLocation).map((p) => ({
         id: String(p.id || "").slice(0, 300),
         name: String((p.displayName && p.displayName.text) || "").slice(0, 200),
         address: String(p.formattedAddress || "").slice(0, 300),
@@ -288,7 +310,9 @@ module.exports = ({ db }) => {
      * keep Google's Cache-Control and ETag (its terms say to honor them) but are always `private`,
      * so only that person's browser or phone keeps a copy.
      */
-    mapTiles: onRequest({ secrets: [GOOGLE_MAPS_KEY], timeoutSeconds: 15, concurrency: 80 }, async (req, res) => {
+    // One server is always running, so the map never waits for one to start (a "cold start" adds a
+    // few seconds to the first tiles), and it keeps its Google tile session ready.
+    mapTiles: onRequest({ secrets: [GOOGLE_MAPS_KEY], timeoutSeconds: 15, concurrency: 80, minInstances: 1 }, async (req, res) => {
       const origin = req.get("Origin");
       if (origin && WEB_ORIGINS.includes(origin)) {
         res.set("Access-Control-Allow-Origin", origin);

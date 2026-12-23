@@ -28,6 +28,9 @@ struct GigBookApp: App {
                 .environmentObject(connect)
                 .environmentObject(pay)
                 .tint(Color.brand)
+                // Always the black-and-pink dark look, whatever the phone's light/dark setting
+                // (UIUserInterfaceStyle in project.yml does the same for sheets, alerts and Stripe).
+                .preferredColorScheme(.dark)
                 // Card checks (3D Secure) and bank redirects come back on artistsphere://.
                 // Event links (artistsphere.app/e/<event>) open the ticket sheet in the app.
                 .onOpenURL { url in
