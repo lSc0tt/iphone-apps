@@ -95,7 +95,7 @@ struct PlaceDetails: Equatable {
 /// status badge, the kind of place in pink capitals, a big white name, outlined chips with a
 /// coloured dot, letter-spaced section headings, and a pink button with black text over an
 /// outlined one.
-struct PlaceSheet: View {
+struct VenuePinCard: View {
     /// What we already know from the map (the name shows straight away while the rest loads).
     let title: String
     let subtitle: String

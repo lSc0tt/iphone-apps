@@ -127,7 +127,7 @@ struct VenueMapView: View {
             }
         }
         .overlay(alignment: .bottom) { attribution }
-        // Tapping a pin opens its card (PlaceSheet): photos, music, hours, buttons. Half height so
+        // Tapping a pin opens its card (VenuePinCard): photos, music, hours, buttons. Half height so
         // the map stays usable above it; tapping another pin switches the card.
         .sheet(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
             placeCard
@@ -159,13 +159,13 @@ struct VenueMapView: View {
     @ViewBuilder private var placeCard: some View {
         let pin = pins.first(where: { $0.key == selection })
         if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }) {
-            PlaceSheet(title: v.name, subtitle: v.kind.label, booked: pin?.booked ?? false, googleID: nil, venue: v) { venue in
+            VenuePinCard(title: v.name, subtitle: v.kind.label, booked: pin?.booked ?? false, googleID: nil, venue: v) { venue in
                 selection = nil
                 openVenue = venue
             }
             .id(s)
         } else if let s = selection, s.hasPrefix("g:"), let p = places.first(where: { "g:\($0.id)" == s }) {
-            PlaceSheet(title: p.name, subtitle: p.type, booked: pin?.booked ?? false, googleID: p.id, venue: nil)
+            VenuePinCard(title: p.name, subtitle: p.type, booked: pin?.booked ?? false, googleID: p.id, venue: nil)
                 .id(s)
         }
     }
@@ -423,7 +423,7 @@ private final class MapPinView: MKAnnotationView {
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        canShowCallout = false // Tapping opens the place's card (PlaceSheet) instead.
+        canShowCallout = false // Tapping opens the place's card (VenuePinCard) instead.
         configure()
     }
 
