@@ -23,11 +23,8 @@ jobs:
   # One Mac per app, with the unit tests run on it first: GitHub's macOS 26 machines are often
   # scarce, and a separate test job meant waiting in the queue twice (a build once failed with
   # "not acquired by Runner ... after multiple attempts").
-  # Intel macOS 15 machines: GitHub reports arm64 Mac capacity shortages (builds failed with
-  # "not acquired by Runner"), and these have Xcode 26.x too (the
-  # Tools step picks the newest Xcode_26*), which is what Apple requires for uploads.
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 40
     strategy:
       fail-fast: false
