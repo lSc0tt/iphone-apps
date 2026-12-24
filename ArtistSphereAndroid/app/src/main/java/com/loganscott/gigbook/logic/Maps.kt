@@ -49,6 +49,21 @@ object MapMath {
         return key.isNotEmpty() && k.isNotEmpty() && (key.contains(k) || k.contains(key)) && milesBetween(la, lo, lat, lon) < 0.1
     }
 
+    /** The Google place for an unclaimed venue page: the same name (one inside the other, at least 4
+     *  letters) within about 1 km, nearest first. Its address-based spot can be a few hundred metres off
+     *  Google's, so the 160 m rule misses it. Same as the iPhone's googlePlace(for:). */
+    fun <P> googleTwin(v: VenueProfile, google: List<P>, name: (P) -> String, lat: (P) -> Double, lon: (P) -> Double): P? {
+        val la = v.latitude ?: return null
+        val lo = v.longitude ?: return null
+        val vk = nameKey(v.name)
+        if (vk.length < 4) return google.firstOrNull { sameSpot(name(it), lat(it), lon(it), v) }
+        return google.filter { abs(lat(it) - la) < 0.01 && abs(lon(it) - lo) < 0.013 }
+            .filter { val k = nameKey(name(it)); k.length >= 4 && (k.contains(vk) || vk.contains(k)) }
+            .map { it to milesBetween(la, lo, lat(it), lon(it)) }
+            .filter { it.second < 0.62 }
+            .minByOrNull { it.second }?.first
+    }
+
     /** Google places that aren't already Artist Sphere venues (within a tenth of a mile, one name inside the other). */
     fun <P> withoutListed(google: List<P>, venues: List<VenueProfile>, name: (P) -> String, lat: (P) -> Double, lon: (P) -> Double): List<P> {
         val listed = venues.mapNotNull { v -> if (v.latitude != null && v.longitude != null) Triple(nameKey(v.name), v.latitude, v.longitude) else null }

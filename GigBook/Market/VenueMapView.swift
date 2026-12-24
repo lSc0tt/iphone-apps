@@ -41,12 +41,22 @@ struct VenueMapView: View {
     /// The gig tracker, for gigs booked outside Artist Sphere.
     @Query private var gigs: [Gig]
 
-    private var pinned: [VenueProfile] { venues.filter { $0.latitude != nil && $0.longitude != nil } }
+    /// Artist Sphere venues with a pin. An unclaimed page (made from public listings) whose business is
+    /// among the Google places loaded shows as that Google pin instead, so tapping it opens Google's
+    /// card with the photo, reviews and hours. Its address-based spot can be a few hundred metres off
+    /// Google's, which also made two pins for one place.
+    private var pinned: [VenueProfile] {
+        venues.filter { v in
+            guard v.latitude != nil, v.longitude != nil else { return false }
+            return !v.isUnclaimed || googlePlace(for: v) == nil
+        }
+    }
 
     /// Google places that aren't already on the map as an Artist Sphere venue (same rule as Android's
     /// MapMath.withoutListed): a similar name within about 160 m.
     private var unlisted: [NearbyPlace] {
-        places.filter { p in !pinned.contains { Self.same(p, $0) } }
+        let shown = pinned // claimed venues, plus unclaimed ones with no Google twin
+        return places.filter { p in !shown.contains { Self.same(p, $0) } }
     }
 
     /// A Google place and an Artist Sphere venue are the same spot: a similar name within about 160 m.
@@ -59,9 +69,20 @@ struct VenueMapView: View {
 
     /// The Google place for an unclaimed venue page (made from public listings), so tapping its pin
     /// shows Google's card with photos, reviews and hours, as it did before the page existed.
+    /// The same name (one inside the other, at least 4 letters) within about 1 km, nearest first.
     private func googlePlace(for v: VenueProfile) -> NearbyPlace? {
-        guard v.isUnclaimed else { return nil }
-        return places.first { Self.same($0, v) }
+        guard v.isUnclaimed, let lat = v.latitude, let lon = v.longitude else { return nil }
+        let vk = Self.key(v.name)
+        guard vk.count >= 4 else { return places.first { Self.same($0, v) } }
+        let here = CLLocation(latitude: lat, longitude: lon)
+        var best: (place: NearbyPlace, meters: Double)?
+        for p in places where abs(p.latitude - lat) < 0.01 && abs(p.longitude - lon) < 0.013 {
+            let k = Self.key(p.name)
+            guard k.count >= 4, k.contains(vk) || vk.contains(k) else { continue }
+            let d = here.distance(from: CLLocation(latitude: p.latitude, longitude: p.longitude))
+            if d < 1000, d < (best?.meters ?? .infinity) { best = (p, d) }
+        }
+        return best?.place
     }
 
     /// A name boiled down for matching ("The Basement East" and "Basement East" match).

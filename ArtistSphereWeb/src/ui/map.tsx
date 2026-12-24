@@ -11,7 +11,7 @@ import "leaflet/dist/leaflet.css";
 import { Building2, ChevronDown, ChevronUp, ExternalLink, Globe, Phone, Star, X } from "lucide-preact";
 import { type VenueProfile, venueKindLabel } from "../logic/market";
 import { gigStatus } from "../logic/gigs";
-import { type LatLon, milesBetween, sameSpot, withoutListed, wrapLon } from "../logic/maps";
+import { type LatLon, googleTwin, milesBetween, withoutListed, wrapLon } from "../logic/maps";
 import { type NearbyPlace, type PlaceDetails, Places, hoursToday } from "../data/places";
 import { friendly, quietly } from "../data/backend";
 import { BookingsModel } from "../data/market";
@@ -168,9 +168,13 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
       return miles < 0.025 || (miles < 0.1 && !!k && !!s.key && (k.includes(s.key) || s.key.includes(k)));
     });
   };
+  // An unclaimed page whose business is among the Google places loaded shows as that Google pin, so
+  // tapping it opens Google's card with the photo, reviews and hours (and there's one pin, not two).
+  const twin = (v: VenueProfile) => (v.unclaimed ? googleTwin(v, google) : undefined);
+  const shownVenues = pinned.filter((v) => !twin(v));
   const pins: Pin[] = [
-    ...withoutListed(google, pinned).map((p) => ({ key: `g:${p.id}`, name: p.name, at: [p.latitude, p.longitude] as LatLon, booked: hasBookedGig(p.name, [p.latitude, p.longitude]), listed: false })),
-    ...pinned.map((v) => {
+    ...withoutListed(google, shownVenues).map((p) => ({ key: `g:${p.id}`, name: p.name, at: [p.latitude, p.longitude] as LatLon, booked: hasBookedGig(p.name, [p.latitude, p.longitude]), listed: false })),
+    ...shownVenues.map((v) => {
       const at: LatLon = [v.latitude!, v.longitude!];
       return { key: `as:${v.id}`, name: v.name, at, booked: bookedIDs.has(v.id) || hasBookedGig(v.name, at), listed: true };
     }),
@@ -200,7 +204,7 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
   // same place, with its photos, reviews and hours, as before the page existed.
   const pin = pins.find((p) => p.key === selection);
   const venue = selection?.startsWith("as:") ? pinned.find((v) => `as:${v.id}` === selection) : undefined;
-  const match = venue?.unclaimed ? google.find((p) => sameSpot(p, venue)) : undefined;
+  const match = venue ? twin(venue) : undefined;
   const place = match ?? (selection?.startsWith("g:") ? google.find((p) => `g:${p.id}` === selection) : undefined);
 
   return (

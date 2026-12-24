@@ -35,6 +35,26 @@ export function sameSpot(p: { name: string; latitude: number; longitude: number 
   return !!a && !!b && (a.includes(b) || b.includes(a)) && milesBetween([v.latitude, v.longitude], [p.latitude, p.longitude]) < 0.1;
 }
 
+/** The Google place for an unclaimed venue page: the same name (one inside the other, at least 4
+ * letters) within about 1 km, nearest first. Its address-based spot can be a few hundred metres off
+ * Google's, so the 160 m rule misses it. Same as the iPhone's googlePlace(for:). */
+export function googleTwin<P extends { name: string; latitude: number; longitude: number }>(
+  v: { name: string; latitude: number | null; longitude: number | null }, google: P[],
+): P | undefined {
+  if (v.latitude == null || v.longitude == null) return undefined;
+  const vk = nameKey(v.name);
+  if (vk.length < 4) return google.find((p) => sameSpot(p, v));
+  let best: P | undefined, bestMiles = Infinity;
+  for (const p of google) {
+    if (Math.abs(p.latitude - v.latitude) >= 0.01 || Math.abs(p.longitude - v.longitude) >= 0.013) continue;
+    const k = nameKey(p.name);
+    if (k.length < 4 || !(k.includes(vk) || vk.includes(k))) continue;
+    const miles = milesBetween([v.latitude, v.longitude], [p.latitude, p.longitude]);
+    if (miles < 0.62 && miles < bestMiles) { best = p; bestMiles = miles; }
+  }
+  return best;
+}
+
 /**
  * Google places that aren't already on the map as an Artist Sphere venue: a Google place is the same
  * venue when it's within a tenth of a mile and one name contains the other ("The Basement East" and

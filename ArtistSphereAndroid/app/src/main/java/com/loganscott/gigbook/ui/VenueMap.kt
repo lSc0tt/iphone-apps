@@ -172,10 +172,14 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
         }
     }
 
+    // An unclaimed page whose business is among the Google places loaded shows as that Google pin, so
+    // tapping it opens Google's card with the photo, reviews and hours (and there's one pin, not two).
+    val twin = { v: VenueProfile -> if (v.unclaimed) MapMath.googleTwin(v, google, { it.name }, { it.latitude }, { it.longitude }) else null }
+    val shownVenues = pinned.filter { twin(it) == null }
     // Booked venues on top, then Artist Sphere venues, then Google places.
-    val unlisted = MapMath.withoutListed(google, pinned, { it.name }, { it.latitude }, { it.longitude })
+    val unlisted = MapMath.withoutListed(google, shownVenues, { it.name }, { it.latitude }, { it.longitude })
     val pins = (unlisted.map { p -> MapPin("g:${p.id}", p.name, p.latitude, p.longitude, hasBookedGig(p.name, p.latitude, p.longitude)) } +
-        pinned.map { v -> MapPin("as:${v.id}", v.name, v.latitude!!, v.longitude!!, v.id in bookedVenueIDs || hasBookedGig(v.name, v.latitude, v.longitude)) })
+        shownVenues.map { v -> MapPin("as:${v.id}", v.name, v.latitude!!, v.longitude!!, v.id in bookedVenueIDs || hasBookedGig(v.name, v.latitude, v.longitude)) })
         .sortedBy { (if (it.booked) 2 else 0) + (if (it.key.startsWith("as:")) 1 else 0) }
 
     Box(
@@ -326,7 +330,7 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
     if (s != null) {
         val pin = pins.firstOrNull { it.key == s }
         val v = if (s.startsWith("as:")) pinned.firstOrNull { "as:${it.id}" == s } else null
-        val match = v?.takeIf { it.unclaimed }?.let { u -> google.firstOrNull { MapMath.sameSpot(it.name, it.latitude, it.longitude, u) } }
+        val match = v?.let(twin)
         val p = match ?: if (s.startsWith("g:")) google.firstOrNull { "g:${it.id}" == s } else null
         VenuePinSheet(onDismiss = { selection = null }) {
             if (p != null) VenuePinCard(p.name, p.type, pin?.booked ?: false, p.id, null)
