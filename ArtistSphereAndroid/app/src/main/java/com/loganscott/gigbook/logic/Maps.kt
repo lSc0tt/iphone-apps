@@ -40,6 +40,15 @@ object MapMath {
 
     private fun nameKey(s: String) = s.lowercase().removePrefix("the ").filter { it.isLetterOrDigit() }
 
+    /** A Google place and an Artist Sphere venue are the same spot (within a tenth of a mile, one name inside the other). */
+    fun sameSpot(name: String, lat: Double, lon: Double, v: VenueProfile): Boolean {
+        val la = v.latitude ?: return false
+        val lo = v.longitude ?: return false
+        val key = nameKey(name)
+        val k = nameKey(v.name)
+        return key.isNotEmpty() && k.isNotEmpty() && (key.contains(k) || k.contains(key)) && milesBetween(la, lo, lat, lon) < 0.1
+    }
+
     /** Google places that aren't already Artist Sphere venues (within a tenth of a mile, one name inside the other). */
     fun <P> withoutListed(google: List<P>, venues: List<VenueProfile>, name: (P) -> String, lat: (P) -> Double, lon: (P) -> Double): List<P> {
         val listed = venues.mapNotNull { v -> if (v.latitude != null && v.longitude != null) Triple(nameKey(v.name), v.latitude, v.longitude) else null }

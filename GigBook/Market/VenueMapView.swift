@@ -46,15 +46,22 @@ struct VenueMapView: View {
     /// Google places that aren't already on the map as an Artist Sphere venue (same rule as Android's
     /// MapMath.withoutListed): a similar name within about 160 m.
     private var unlisted: [NearbyPlace] {
-        places.filter { p in
-            let k = Self.key(p.name)
-            let at = CLLocation(latitude: p.latitude, longitude: p.longitude)
-            return !pinned.contains { v in
-                let vk = Self.key(v.name)
-                guard !k.isEmpty, !vk.isEmpty, k.contains(vk) || vk.contains(k) else { return false }
-                return at.distance(from: CLLocation(latitude: v.latitude!, longitude: v.longitude!)) < 160
-            }
-        }
+        places.filter { p in !pinned.contains { Self.same(p, $0) } }
+    }
+
+    /// A Google place and an Artist Sphere venue are the same spot: a similar name within about 160 m.
+    private static func same(_ p: NearbyPlace, _ v: VenueProfile) -> Bool {
+        guard let lat = v.latitude, let lon = v.longitude else { return false }
+        let k = key(p.name), vk = key(v.name)
+        guard !k.isEmpty, !vk.isEmpty, k.contains(vk) || vk.contains(k) else { return false }
+        return CLLocation(latitude: p.latitude, longitude: p.longitude).distance(from: CLLocation(latitude: lat, longitude: lon)) < 160
+    }
+
+    /// The Google place for an unclaimed venue page (made from public listings), so tapping its pin
+    /// shows Google's card with photos, reviews and hours, as it did before the page existed.
+    private func googlePlace(for v: VenueProfile) -> NearbyPlace? {
+        guard v.isUnclaimed else { return nil }
+        return places.first { Self.same($0, v) }
     }
 
     /// A name boiled down for matching ("The Basement East" and "Basement East" match).
@@ -158,7 +165,10 @@ struct VenueMapView: View {
 
     @ViewBuilder private var placeCard: some View {
         let pin = pins.first(where: { $0.key == selection })
-        if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }) {
+        if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }), let p = googlePlace(for: v) {
+            VenuePinCard(title: p.name, subtitle: p.type, booked: pin?.booked ?? false, googleID: p.id, venue: nil)
+                .id(s)
+        } else if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }) {
             VenuePinCard(title: v.name, subtitle: v.kind.label, booked: pin?.booked ?? false, googleID: nil, venue: v) { venue in
                 selection = nil
                 openVenue = venue

@@ -8,7 +8,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Building2, ExternalLink, MapPin, Search, X } from "lucide-preact";
 import { type VenueProfile, venueKindLabel } from "../logic/market";
-import { type LatLon, searchRadiusMiles, withoutListed, wrapLon } from "../logic/maps";
+import { type LatLon, sameSpot, searchRadiusMiles, withoutListed, wrapLon } from "../logic/maps";
 import { type NearbyPlace, Places } from "../data/places";
 import { friendly, quietly } from "../data/backend";
 import { Avatar, Button, Spinner, openURL } from "./kit";
@@ -50,6 +50,8 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
   const googleLayer = useRef<L.LayerGroup | null>(null);
   const [selected, setSelected] = useState<Selected>(null);
   const [google, setGoogle] = useState<NearbyPlace[]>([]);
+  const googleNow = useRef<NearbyPlace[]>([]);
+  googleNow.current = google;
   const [searching, setSearching] = useState(false);
   const [moved, setMoved] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -117,7 +119,13 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
       L.marker([v.latitude, v.longitude], {
         icon: L.divIcon({ className: "map-pin listed", html: "<i></i>", iconSize: [26, 26], iconAnchor: [13, 31] }),
         title: v.name, keyboard: true, riseOnHover: true, zIndexOffset: 1000,
-      }).on("click", (e) => { L.DomEvent.stopPropagation(e); setSelected({ venue: v }); }).addTo(layer);
+      }).on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        // An unclaimed page (made from public listings) opens Google's card for the same place, as
+        // before the page existed.
+        const match = v.unclaimed ? googleNow.current.find((p) => sameSpot(p, v)) : undefined;
+        setSelected(match ? { place: match } : { venue: v });
+      }).addTo(layer);
     }
   }, [venues]);
 

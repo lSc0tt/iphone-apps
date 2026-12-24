@@ -28,6 +28,13 @@ export const wrapLon = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 18
 
 const nameKey = (s: string) => s.toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]/g, "");
 
+/** A Google place and an Artist Sphere venue are the same spot: within a tenth of a mile, one name inside the other. */
+export function sameSpot(p: { name: string; latitude: number; longitude: number }, v: { name: string; latitude: number | null; longitude: number | null }): boolean {
+  if (v.latitude == null || v.longitude == null) return false;
+  const a = nameKey(p.name), b = nameKey(v.name);
+  return !!a && !!b && (a.includes(b) || b.includes(a)) && milesBetween([v.latitude, v.longitude], [p.latitude, p.longitude]) < 0.1;
+}
+
 /**
  * Google places that aren't already on the map as an Artist Sphere venue: a Google place is the same
  * venue when it's within a tenth of a mile and one name contains the other ("The Basement East" and

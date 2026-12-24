@@ -244,7 +244,12 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
                 val at = screen(v.latitude, v.longitude)
                 Icon(Icons.Filled.Place, v.name, tint = Pink,
                     modifier = Modifier.offset { IntOffset(at.x - pinPx / 2, at.y - pinPx) }.size(32.dp)
-                        .clickable { selectedVenue = v; selectedPlace = null })
+                        .clickable {
+                            // An unclaimed page (made from public listings) opens Google's card for the
+                            // same place, with its photos, reviews and hours, as before the page existed.
+                            val match = if (v.unclaimed) google.firstOrNull { MapMath.sameSpot(it.name, it.latitude, it.longitude, v) } else null
+                            if (match != null) { selectedPlace = match; selectedVenue = null } else { selectedVenue = v; selectedPlace = null }
+                        })
             }
         }
 
