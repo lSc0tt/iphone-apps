@@ -37,7 +37,9 @@ fun DiscoverScreen() {
     val nav = LocalNav.current
     var venuesTab by rememberSaveable { mutableStateOf(true) }
     var text by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf<VenueKind?>(null) }
+    var filter by remember { mutableStateOf(DiscoverFilter()) }
+    // Average stars per profile, loaded the first time the filter needs them.
+    var ratings by remember { mutableStateOf<Map<String, RatingSummary>?>(null) }
     var venues by remember { mutableStateOf(emptyList<VenueProfile>()) }
     var artists by remember { mutableStateOf(emptyList<ArtistProfile>()) }
     var loading by remember { mutableStateOf(false) }
@@ -53,21 +55,41 @@ fun DiscoverScreen() {
     // Fans have no profile, so their city is the private one on their account.
     val fan = Session.role == Role.FAN
     val city = if (fan) Session.city else SocialModel.me?.city ?: ""
-    var onMap by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(filter.needsRatings) {
+        if (filter.needsRatings && ratings == null) ratings = runCatching { Social.ratingsBySubject() }.getOrNull()
+    }
+    val shownVenues = filter.applyVenues(VenueSearch.filter(venues, text, city, filter.venueKind, Session.blocked), ratings ?: emptyMap())
+    val shownArtists = filter.apply(ArtistSearch.filter(artists, text, city, blocked = Session.blocked + Session.me), ratings ?: emptyMap())
+    val active = filter.activeCount(artists = !venuesTab)
+    val openFilter = { nav.push { DiscoverFilterScreen(filter, artists = !venuesTab) { filter = it } } }
+    // Discover opens on the venue map, like the iPhone app.
+    var onMap by rememberSaveable { mutableStateOf(true) }
     val controls = @Composable {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SearchField(text, { text = it }, if (venuesTab) "Venue, city or genre" else "Name, genre or style")
             Segmented(listOf(true, false), venuesTab, { if (it) "Venues" else "Artists" }) { venuesTab = it }
-            if (venuesTab) Picker("Type", listOf<VenueKind?>(null) + VenueKind.entries, kind, { it?.label ?: "Any type" }) { kind = it }
+            if (active > 0 || filter.sort != DiscoverFilter.Sort.RECOMMENDED) Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(openFilter) {
+                    Icon(Icons.Filled.FilterList, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (active > 0) "$active filter${if (active == 1) "" else "s"} on" else filter.sort.label(!venuesTab))
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton({ filter = DiscoverFilter() }) { Text("Clear", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
             if (venuesTab) Segmented(listOf(false, true), onMap, { if (it) "Map" else "List" }) { onMap = it }
         }
     }
-    Screen("Discover") { pad ->
+    Screen("Discover", navigation = {
+        IconButton(openFilter) {
+            BadgedBox({ if (active > 0) Badge { Text("$active") } }) { Icon(Icons.Filled.FilterList, "Filter") }
+        }
+    }) { pad ->
         // The map takes the rest of the screen and doesn't scroll, so dragging moves the map.
         if (venuesTab && onMap) {
             Column(Modifier.padding(pad).fillMaxSize()) {
                 controls()
-                VenueMap(VenueSearch.filter(venues, text, city, kind, Session.blocked), city, { v -> nav.push { VenueProfileView(v) } },
+                VenueMap(shownVenues, city, { v -> nav.push { VenueProfileView(v) } },
                     Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
             }
             return@Screen
@@ -82,13 +104,55 @@ fun DiscoverScreen() {
             }
             item { controls() }
             if (venuesTab) {
-                val shown = VenueSearch.filter(venues, text, city, kind, Session.blocked)
-                if (shown.isEmpty()) item { if (loading) Loading() else Empty("No venues found", Icons.Outlined.Business, error ?: "Try another type or search. New venues join every week.") }
+                val shown = shownVenues
+                if (shown.isEmpty()) item { if (loading) Loading() else Empty("No venues found", Icons.Outlined.Business, error ?: "Try changing the filter or search. New venues join every week.") }
                 items(shown, key = { it.id }) { v -> VenueRow(v) { nav.push { VenueProfileView(v) } } }
             } else {
-                val shown = ArtistSearch.filter(artists, text, city, blocked = Session.blocked + Session.me)
-                if (shown.isEmpty()) item { if (loading) Loading() else Empty("No artists found", Icons.Outlined.MusicNote, error ?: "Try another search.") }
+                val shown = shownArtists
+                if (shown.isEmpty()) item { if (loading) Loading() else Empty("No artists found", Icons.Outlined.MusicNote, error ?: "Try changing the filter or search.") }
                 items(shown, key = { it.id }) { a -> ArtistRow(a) { nav.push { ArtistProfileView(a) } } }
+            }
+        }
+    }
+}
+
+/** Discover's filter: sort, rating, genre, price and type for artists; pay, type and size for venues. */
+@Composable
+private fun DiscoverFilterScreen(start: DiscoverFilter, artists: Boolean, onDone: (DiscoverFilter) -> Unit) {
+    val nav = LocalNav.current
+    var f by remember { mutableStateOf(start) }
+    Screen("Filter", navigation = { TextButton({ f = DiscoverFilter() }) { Text("Clear") } },
+        actions = { TextButton({ onDone(f); nav.pop() }) { Text("Done", fontWeight = FontWeight.Bold) } }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle("Sort by")
+                    Picker("Sort", DiscoverFilter.Sort.entries, f.sort, { it.label(artists) }) { f = f.copy(sort = it) }
+                    SectionTitle("Reviews")
+                    Picker("Rating", DiscoverFilter.ratingChoices, f.minRating,
+                        { if (it == 0.0) "Any rating" else "${it.toString().removeSuffix(".0")} stars and up" }) { f = f.copy(minRating = it) }
+                    SectionTitle("Genre")
+                    Picker("Genre", listOf<String?>(null) + Genres.all, f.genre, { g ->
+                        when {
+                            g == null -> "Any genre"
+                            Genres.families.any { it.genres.first() == g && it.genres.size > 1 } -> "$g (all)"
+                            else -> g
+                        }
+                    }) { f = f.copy(genre = it) }
+                    if (artists) {
+                        SectionTitle("Service needed")
+                        Picker("Type", listOf<ArtistKind?>(null) + ArtistKind.entries, f.artistKind, { it?.label ?: "Any type" }) { f = f.copy(artistKind = it) }
+                        Field(f.service, { f = f.copy(service = it) }, "Service (e.g. wedding, 3 hours, open bar)")
+                        SectionTitle("Price")
+                        Picker("Starting price", DiscoverFilter.priceChoices, f.maxPrice,
+                            { if (it == 0.0) "Any price" else "Up to ${money(it)}" }) { f = f.copy(maxPrice = it) }
+                    } else {
+                        SectionTitle("Venue")
+                        Picker("Type", listOf<VenueKind?>(null) + VenueKind.entries, f.venueKind, { it?.label ?: "Any type" }) { f = f.copy(venueKind = it) }
+                        Picker("Size", DiscoverFilter.capacityChoices, f.minCapacity, { if (it == 0) "Any size" else "Holds $it+" }) { f = f.copy(minCapacity = it) }
+                        Picker("Pays", DiscoverFilter.payChoices, f.minPay, { if (it == 0.0) "Any pay" else "${money(it)}+ a gig" }) { f = f.copy(minPay = it) }
+                    }
+                }
             }
         }
     }

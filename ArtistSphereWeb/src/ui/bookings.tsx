@@ -3,14 +3,19 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  Bell, Building2, CircleArrowUp, CircleDollarSign, FileText, Heart, Inbox as InboxIcon, MessageCircle, Music, Plus, Search, Send, SquareUser, Star, UserPlus,
+  Bell, Building2, CircleArrowUp, SlidersHorizontal, CircleDollarSign, FileText, Heart, Inbox as InboxIcon, MessageCircle, Music, Plus, Search, Send, SquareUser, Star, UserPlus,
 } from "lucide-preact";
 import {
-  type ArtistKind, type ArtistProfile, type Booking, type BookingAction, type Message, type Service, type VenueKind, type VenueProfile,
-  ARTIST_KINDS, BookingRules, GENRES, MESSAGE_MAX, VENUE_KINDS, artistKindLabel, hasProfile, roleLabel,
+  type ArtistKind, type ArtistProfile, type Booking, type BookingAction, type Message, type Service, type VenueProfile,
+  ARTIST_KINDS, BookingRules, GENRES, MESSAGE_MAX, VENUE_KINDS, artistKindLabel, hasProfile, isPerformer, roleLabel,
   bookingStatusLabel, filterArtists, filterVenues, isOpen, otherName, otherParty, searchKey, venueKindLabel, venueProblems, waitingOn,
 } from "../logic/market";
 import { PayMath, PayRules, money, priceText } from "../logic/payments";
+import {
+  type DiscoverFilter, type Rating, CAPACITY_CHOICES, PAY_CHOICES, PRICE_CHOICES, RATING_CHOICES, SORTS,
+  activeCount, applyToArtists, applyToVenues, needsRatings, newFilter, sortLabel,
+} from "../logic/discoverFilter";
+import { GENRE_FAMILIES } from "../logic/genres";
 import { GigPlan, agreementText, nextShowTime, roomLines, roomOf } from "../logic/gigs";
 import { type Identity, type Review, artistIdentity, canReview, venueIdentity } from "../logic/social";
 import {
@@ -40,7 +45,9 @@ export function DiscoverScreen() {
   const me = useStore(SocialModel.me);
   const [venuesTab, setVenuesTab] = useState(true);
   const [text, setText] = useState("");
-  const [kind, setKind] = useState<VenueKind | null>(null);
+  const [filter, setFilter] = useState<DiscoverFilter>(newFilter);
+  // Average stars per profile, loaded the first time the filter needs them.
+  const [ratings, setRatings] = useState<Record<string, Rating> | null>(null);
   const [venues, setVenues] = useState<VenueProfile[]>([]);
   const [artists, setArtists] = useState<ArtistProfile[]>([]);
   const [loading, setLoading] = useState(false);
@@ -60,16 +67,22 @@ export function DiscoverScreen() {
   const fan = Session.role === "fan";
   const fanCity = useStore(cityStore);
   const city = fan ? fanCity : me?.city ?? "";
-  const shownVenues = filterVenues(venues, { text, city, kind, blocked });
-  const shownArtists = filterArtists(artists, { text, city, blocked: new Set([...blocked, Session.me]) });
-  // The venue map (ui/map.tsx, with Leaflet) loads the first time someone switches to it.
-  const [onMap, setOnMap] = useState(false);
+  useEffect(() => {
+    if (needsRatings(filter) && !ratings) void quietly(() => Social.ratingsBySubject()).then((r) => r && setRatings(r));
+  }, [needsRatings(filter)]);
+  const shownVenues = applyToVenues(filter, filterVenues(venues, { text, city, kind: filter.venueKind, blocked }), ratings ?? {});
+  const shownArtists = applyToArtists(filter, filterArtists(artists, { text, city, blocked: new Set([...blocked, Session.me]) }), ratings ?? {});
+  const n = activeCount(filter, !venuesTab);
+  const openFilter = () => nav.push(() => <DiscoverFilterScreen start={filter} artists={!venuesTab} onDone={setFilter} />);
+  // Discover opens on the venue map (ui/map.tsx, with Leaflet), like the iPhone app; it loads on first use.
+  const [onMap, setOnMap] = useState(true);
   const [MapView, setMapView] = useState<typeof import("./map").default | null>(null);
   useEffect(() => {
     if (onMap && !MapView) void import("./map").then((m) => setMapView(() => m.default)).catch((e) => { setError(friendly(e)); setOnMap(false); });
   }, [onMap]);
   return (
-    <Screen title="Discover" back={false}>
+    <Screen title="Discover" back={false}
+      left={<button class="text-btn" onClick={openFilter}><SlidersHorizontal size={18} /> {n > 0 ? `Filter (${n})` : "Filter"}</button>}>
       <div class="pad column">
         {fan && (
           <>
@@ -80,22 +93,83 @@ export function DiscoverScreen() {
         )}
         <SearchField text={text} onInput={setText} placeholder={venuesTab ? "Venue, city or genre" : "Name, genre or style"} />
         <Segmented options={[true, false]} selected={venuesTab} text={(v) => (v ? "Venues" : "Artists")} onSelect={setVenuesTab} />
-        {venuesTab && <Picker label="Type" options={[null, ...VENUE_KINDS.map((k) => k[0])]} selected={kind} text={(k) => (k ? venueKindLabel(k) : "Any type")} onSelect={setKind} />}
+        {(n > 0 || filter.sort !== "recommended") && (
+          <div class="row">
+            <button class="text-btn" onClick={openFilter}><SlidersHorizontal size={16} /> {n > 0 ? `${n} filter${n === 1 ? "" : "s"} on` : sortLabel(filter.sort, !venuesTab)}</button>
+            <span class="grow" />
+            <button class="text-btn muted" onClick={() => setFilter(newFilter())}>Clear</button>
+          </div>
+        )}
         {venuesTab && <Segmented options={[false, true]} selected={onMap} text={(m) => (m ? "Map" : "List")} onSelect={setOnMap} />}
       </div>
       {venuesTab && onMap ? (
         MapView ? <MapView venues={shownVenues} city={city} onOpenVenue={(v) => nav.push(() => <VenueProfileView venue={v} />)} /> : <Loading />
       ) : venuesTab ? (
         <>
-          {shownVenues.length === 0 && (loading ? <Loading /> : <Empty title="No venues found" icon={<Building2 size={40} />} detail={error ?? "Try another type or search. New venues join every week."} />)}
+          {shownVenues.length === 0 && (loading ? <Loading /> : <Empty title="No venues found" icon={<Building2 size={40} />} detail={error ?? "Try changing the filter or search. New venues join every week."} />)}
           <div class="list">{shownVenues.map((v) => <VenueRow v={v} onClick={() => nav.push(() => <VenueProfileView venue={v} />)} />)}</div>
         </>
       ) : (
         <>
-          {shownArtists.length === 0 && (loading ? <Loading /> : <Empty title="No artists found" icon={<Music size={40} />} detail={error ?? "Try another search."} />)}
+          {shownArtists.length === 0 && (loading ? <Loading /> : <Empty title="No artists found" icon={<Music size={40} />} detail={error ?? "Try changing the filter or search."} />)}
           <div class="list">{shownArtists.map((a) => <ArtistRow a={a} onClick={() => nav.push(() => <ArtistProfileView artist={a} />)} />)}</div>
         </>
       )}
+    </Screen>
+  );
+}
+
+/** Discover's filter: sort, rating, genre, price and type for artists; pay, type and size for venues. */
+function DiscoverFilterScreen({ start, artists, onDone }: { start: DiscoverFilter; artists: boolean; onDone: (f: DiscoverFilter) => void }) {
+  const nav = useNav();
+  const [f, setF] = useState(start);
+  const set = (p: Partial<DiscoverFilter>) => setF({ ...f, ...p });
+  return (
+    <Screen title="Filter"
+      left={<button class="text-btn" onClick={() => setF(newFilter())}>Clear</button>}
+      actions={<button class="text-btn strong" onClick={() => { onDone(f); nav.pop(); }}>Done</button>}>
+      <div class="pad column">
+        <SectionTitle>Sort by</SectionTitle>
+        <Picker label="Sort" options={SORTS} selected={f.sort} text={(s) => sortLabel(s, artists)} onSelect={(s) => set({ sort: s })} />
+        <SectionTitle>Reviews</SectionTitle>
+        <Picker label="Rating" options={RATING_CHOICES} selected={f.minRating} text={(r) => (r === 0 ? "Any rating" : `${r} stars and up`)} onSelect={(r) => set({ minRating: r })} />
+        <SectionTitle>Genre</SectionTitle>
+        <label class="field select">
+          <select value={f.genre ?? ""} onChange={(e) => set({ genre: e.currentTarget.value || null })}>
+            <option value="">Any genre</option>
+            {GENRE_FAMILIES.map((fam) => (
+              <optgroup label={fam.name}>
+                {fam.genres.map((g, i) => <option value={g}>{i === 0 && fam.genres.length > 1 ? `${g} (all)` : g}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          <span>Genre</span>
+        </label>
+        {artists ? (
+          <>
+            <SectionTitle>Service needed</SectionTitle>
+            <label class="field select">
+              <select value={f.artistKind ?? ""} onChange={(e) => set({ artistKind: (e.currentTarget.value || null) as ArtistKind | null })}>
+                <option value="">Any type</option>
+                <optgroup label="Performers">{ARTIST_KINDS.filter((k) => isPerformer(k[0])).map((k) => <option value={k[0]}>{k[1]}</option>)}</optgroup>
+                <optgroup label="Crew and staff">{ARTIST_KINDS.filter((k) => !isPerformer(k[0]) && k[0] !== "other").map((k) => <option value={k[0]}>{k[1]}</option>)}</optgroup>
+                <option value="other">{artistKindLabel("other")}</option>
+              </select>
+              <span>Type</span>
+            </label>
+            <Field label="Service" value={f.service} placeholder="e.g. wedding, 3 hours, open bar" onInput={(v) => set({ service: v })} />
+            <SectionTitle>Price</SectionTitle>
+            <Picker label="Starting price" options={PRICE_CHOICES} selected={f.maxPrice} text={(p) => (p === 0 ? "Any price" : `Up to ${money(p)}`)} onSelect={(p) => set({ maxPrice: p })} />
+          </>
+        ) : (
+          <>
+            <SectionTitle>Venue</SectionTitle>
+            <Picker label="Type" options={[null, ...VENUE_KINDS.map((k) => k[0])]} selected={f.venueKind} text={(k) => (k ? venueKindLabel(k) : "Any type")} onSelect={(k) => set({ venueKind: k })} />
+            <Picker label="Size" options={CAPACITY_CHOICES} selected={f.minCapacity} text={(c) => (c === 0 ? "Any size" : `Holds ${c}+`)} onSelect={(c) => set({ minCapacity: c })} />
+            <Picker label="Pays" options={PAY_CHOICES} selected={f.minPay} text={(p) => (p === 0 ? "Any pay" : `${money(p)}+ a gig`)} onSelect={(p) => set({ minPay: p })} />
+          </>
+        )}
+      </div>
     </Screen>
   );
 }

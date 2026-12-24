@@ -203,6 +203,15 @@ export const Social = {
 
   // MARK: Reviews
 
+  /** Average stars per profile, from the most recent reviews, for Discover's rating filter and sort.
+   * Loaded only when someone filters or sorts by rating. */
+  async ratingsBySubject(): Promise<Record<string, { count: number; average: number }>> {
+    const recent = (await run(query(collection(db, "reviews"), orderBy("at", "desc"), limit(1000)))).map(C.review);
+    const by: Record<string, Review[]> = {};
+    for (const r of recent) (by[r.subject] ??= []).push(r);
+    return Object.fromEntries(Object.entries(by).map(([k, v]) => [k, ratingSummary(v)]));
+  },
+
   reviews: async (of: string) =>
     (await run(query(collection(db, "reviews"), where("subject", "==", of), orderBy("at", "desc"), limit(50)))).map(C.review),
 

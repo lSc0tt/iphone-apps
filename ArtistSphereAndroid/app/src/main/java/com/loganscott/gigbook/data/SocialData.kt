@@ -199,6 +199,11 @@ object Social {
 
     // MARK: Reviews
 
+    /** Average stars per profile, from the most recent reviews, for Discover's rating filter and sort.
+     *  Loaded only when someone filters or sorts by rating. */
+    suspend fun ratingsBySubject() = DiscoverFilter.ratingsBySubject(
+        run(db.collection("reviews").orderBy("at", Query.Direction.DESCENDING).limit(1000)).map(Codec::review))
+
     suspend fun reviews(of: String) =
         run(db.collection("reviews").whereEqualTo("subject", of).orderBy("at", Query.Direction.DESCENDING).limit(50)).map(Codec::review)
 
