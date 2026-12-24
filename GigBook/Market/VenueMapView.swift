@@ -41,7 +41,11 @@ struct VenueMapView: View {
     /// The gig tracker, for gigs booked outside Artist Sphere.
     @Query private var gigs: [Gig]
 
-    private var pinned: [VenueProfile] { venues.filter { $0.latitude != nil && $0.longitude != nil } }
+    /// Artist Sphere venues with a map pin. Unclaimed pages (made from public listings) are left off,
+    /// so those places keep their Google pin and card, with Google's photos, reviews and hours.
+    private var pinned: [VenueProfile] {
+        venues.filter { $0.latitude != nil && $0.longitude != nil && !$0.isUnclaimed }
+    }
 
     /// Google places that aren't already on the map as an Artist Sphere venue (same rule as Android's
     /// MapMath.withoutListed): a similar name within about 160 m.

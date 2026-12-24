@@ -3,7 +3,7 @@
 // through the mapTiles function (data/places.ts), so no Google key is ever in the page. Loaded only
 // when someone opens the map, so Leaflet isn't in the main bundle.
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Building2, ExternalLink, MapPin, Search, X } from "lucide-preact";
@@ -38,12 +38,15 @@ const GoogleTiles = L.GridLayer.extend({
 
 type Selected = { venue: VenueProfile } | { place: NearbyPlace } | null;
 
-export default function VenueMap({ venues, city, onOpenVenue }: {
+export default function VenueMap({ venues: allVenues, city, onOpenVenue }: {
   venues: VenueProfile[];
   /** The person's city, to start the map there. */
   city: string;
   onOpenVenue: (v: VenueProfile) => void;
 }) {
+  // Unclaimed pages (made from public listings) stay off the map, so those places keep their Google
+  // pin and card, with Google's photos, reviews and hours.
+  const venues = useMemo(() => allVenues.filter((v) => !v.unclaimed), [allVenues]);
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const venueLayer = useRef<L.LayerGroup | null>(null);

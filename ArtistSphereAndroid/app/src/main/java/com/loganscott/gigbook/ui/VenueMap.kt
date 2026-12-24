@@ -53,7 +53,10 @@ import kotlinx.coroutines.launch
  * src/ui/map.tsx.
  */
 @Composable
-fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfile) -> Unit, modifier: Modifier = Modifier) {
+fun VenueMap(allVenues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfile) -> Unit, modifier: Modifier = Modifier) {
+    // Unclaimed pages (made from public listings) stay off the map, so those places keep their Google
+    // pin and card, with Google's photos, reviews and hours.
+    val venues = remember(allVenues) { allVenues.filterNot { it.unclaimed } }
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
