@@ -38,7 +38,7 @@ const statePath = listPath.replace(/\.json$/, '') + '.seeded.json'
 const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : {}
 
 // Not venues (DJ companies, agencies, school theaters), even though Google files them as one.
-const NOT_VENUES = /disc jockey|sound & entertainment|^tag entertainment|^entertainment zone|university|college|school|conservatory/i
+const NOT_VENUES = /disc jockey|dorothy menker|stage center theatre|sound & entertainment|^tag entertainment|^entertainment zone|university|college|school|conservatory/i
 
 const KIND = {
   'Bar': 'bar', 'Pub': 'bar', 'Cocktail bar': 'bar', 'Lounge bar': 'bar', 'Sports bar': 'bar', 'Wine bar': 'bar', 'Beer garden': 'bar',
