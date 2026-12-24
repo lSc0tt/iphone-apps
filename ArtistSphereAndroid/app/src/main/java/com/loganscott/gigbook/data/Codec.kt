@@ -73,6 +73,7 @@ object Codec {
         m.s("soundSystem"), m.s("backline"), m.s("hours"), m.s("typicalPay"), m.s("photoURL"),
         m["portfolio"]?.let { m.list("portfolio").map(::item) }, m.s("contactName"), m.s("phone"), m.s("email"),
         m.s("website"), m.s("instagram"), m.b("published", true), m.now("updatedAt"), m["unclaimed"] == true,
+        (m["googlePlaceId"] as? String)?.takeIf { it.isNotEmpty() },
     )
 
     fun venueMap(v: VenueProfile): Map<String, Any?> = buildMap {

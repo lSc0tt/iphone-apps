@@ -41,49 +41,20 @@ struct VenueMapView: View {
     /// The gig tracker, for gigs booked outside Artist Sphere.
     @Query private var gigs: [Gig]
 
-    /// Artist Sphere venues with a pin. An unclaimed page (made from public listings) whose business is
-    /// among the Google places loaded shows as that Google pin instead, so tapping it opens Google's
-    /// card with the photo, reviews and hours. Its address-based spot can be a few hundred metres off
-    /// Google's, which also made two pins for one place.
-    private var pinned: [VenueProfile] {
-        venues.filter { v in
-            guard v.latitude != nil, v.longitude != nil else { return false }
-            return !v.isUnclaimed || googlePlace(for: v) == nil
-        }
-    }
+    /// Which venue is which Google place, worked out once each time the venues or Google places change
+    /// (not on every redraw: with hundreds of each that made the map lag).
+    @State private var index = MapIndex()
 
-    /// Google places that aren't already on the map as an Artist Sphere venue (same rule as Android's
-    /// MapMath.withoutListed): a similar name within about 160 m.
-    private var unlisted: [NearbyPlace] {
-        let shown = pinned // claimed venues, plus unclaimed ones with no Google twin
-        return places.filter { p in !shown.contains { Self.same(p, $0) } }
-    }
+    /// Artist Sphere venues with a pin: claimed ones, plus unclaimed pages (made from public listings)
+    /// whose Google place isn't among the places loaded. The others show as their Google pin.
+    private var pinned: [VenueProfile] { index.pinned }
+    /// Google places that aren't already on the map as an Artist Sphere venue.
+    private var unlisted: [NearbyPlace] { index.unlisted }
 
-    /// A Google place and an Artist Sphere venue are the same spot: a similar name within about 160 m.
-    private static func same(_ p: NearbyPlace, _ v: VenueProfile) -> Bool {
-        guard let lat = v.latitude, let lon = v.longitude else { return false }
-        let k = key(p.name), vk = key(v.name)
-        guard !k.isEmpty, !vk.isEmpty, k.contains(vk) || vk.contains(k) else { return false }
-        return CLLocation(latitude: p.latitude, longitude: p.longitude).distance(from: CLLocation(latitude: lat, longitude: lon)) < 160
-    }
+    /// The Google place for an unclaimed venue page, among those loaded.
+    private func googlePlace(for v: VenueProfile) -> NearbyPlace? { index.twin[v.id] }
 
-    /// The Google place for an unclaimed venue page (made from public listings), so tapping its pin
-    /// shows Google's card with photos, reviews and hours, as it did before the page existed.
-    /// The same name (one inside the other, at least 4 letters) within about 1 km, nearest first.
-    private func googlePlace(for v: VenueProfile) -> NearbyPlace? {
-        guard v.isUnclaimed, let lat = v.latitude, let lon = v.longitude else { return nil }
-        let vk = Self.key(v.name)
-        guard vk.count >= 4 else { return places.first { Self.same($0, v) } }
-        let here = CLLocation(latitude: lat, longitude: lon)
-        var best: (place: NearbyPlace, meters: Double)?
-        for p in places where abs(p.latitude - lat) < 0.01 && abs(p.longitude - lon) < 0.013 {
-            let k = Self.key(p.name)
-            guard k.count >= 4, k.contains(vk) || vk.contains(k) else { continue }
-            let d = here.distance(from: CLLocation(latitude: p.latitude, longitude: p.longitude))
-            if d < 1000, d < (best?.meters ?? .infinity) { best = (p, d) }
-        }
-        return best?.place
-    }
+    private func rebuildIndex() { index = MapIndex(venues: venues, places: places) }
 
     /// A name boiled down for matching ("The Basement East" and "Basement East" match).
     private static func key(_ s: String) -> String {
@@ -175,6 +146,9 @@ struct VenueMapView: View {
         .environment(\.colorScheme, .dark)
         .tint(Color.brand)
         .task(id: venues.isEmpty) { await placeOnce() }
+        .onAppear { rebuildIndex() }
+        .onChange(of: venues) { rebuildIndex() }
+        .onChange(of: places) { rebuildIndex() }
         .task(id: message) {
             guard message != nil else { return }
             try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -188,6 +162,12 @@ struct VenueMapView: View {
         let pin = pins.first(where: { $0.key == selection })
         if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }), let p = googlePlace(for: v) {
             VenuePinCard(title: p.name, subtitle: p.type, booked: pin?.booked ?? false, googleID: p.id, venue: nil)
+                .id(s)
+        } else if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }), v.isUnclaimed {
+            // An unclaimed page whose Google place isn't loaded (zoomed out): Google's card all the same,
+            // found by the server from the page (and kept on it, so next time it's one step).
+            VenuePinCard(title: v.name, subtitle: v.kind.label, booked: pin?.booked ?? false,
+                         googleID: v.googlePlaceId, venue: nil, lookupVenueID: v.googlePlaceId == nil ? v.id : nil)
                 .id(s)
         } else if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }) {
             VenuePinCard(title: v.name, subtitle: v.kind.label, booked: pin?.booked ?? false, googleID: nil, venue: v) { venue in
@@ -345,6 +325,68 @@ struct NearbyPlace: Identifiable, Equatable {
                                type: d["type"] as? String ?? "", latitude: lat, longitude: lon,
                                mapsURL: d["mapsURL"] as? String ?? "")
         }
+    }
+}
+
+/// Which Artist Sphere venue is which Google place, worked out in one pass. Places are bucketed by
+/// about a kilometre, so each venue only looks at the places near it.
+struct MapIndex {
+    /// Claimed venues, plus unclaimed pages whose Google place isn't loaded.
+    var pinned: [VenueProfile] = []
+    /// Google places that aren't already on the map as an Artist Sphere venue.
+    var unlisted: [NearbyPlace] = []
+    /// Unclaimed venue id -> its Google place, among those loaded.
+    var twin: [String: NearbyPlace] = [:]
+
+    init() {}
+
+    init(venues: [VenueProfile], places: [NearbyPlace]) {
+        struct Cell: Hashable { let x: Int, y: Int }
+        func cell(_ lat: Double, _ lon: Double) -> Cell { Cell(x: Int(floor(lon * 100)), y: Int(floor(lat * 100))) }
+        let keys = places.map { Self.key($0.name) }
+        var grid: [Cell: [Int]] = [:]
+        for (i, p) in places.enumerated() { grid[cell(p.latitude, p.longitude), default: []].append(i) }
+        func near(_ lat: Double, _ lon: Double) -> [Int] {
+            let c = cell(lat, lon)
+            return (-1...1).flatMap { dy in (-1...1).flatMap { dx in grid[Cell(x: c.x + dx, y: c.y + dy)] ?? [] } }
+        }
+        func meters(_ a: (Double, Double), _ b: (Double, Double)) -> Double {
+            let dLat = (b.0 - a.0) * 111_000, dLon = (b.1 - a.1) * 111_000 * cos(a.0 * .pi / 180)
+            return (dLat * dLat + dLon * dLon).squareRoot()
+        }
+        var byID: [String: Int] = [:]
+        for (i, p) in places.enumerated() { byID[p.id] = i }
+        var listed = Set<Int>() // places already shown as an Artist Sphere venue's pin
+        for v in venues {
+            guard let lat = v.latitude, let lon = v.longitude else { continue }
+            let vk = Self.key(v.name)
+            if v.isUnclaimed {
+                // Its own Google place (kept on the page by placeDetails), else the same name (one inside
+                // the other, at least 4 letters) within about 1 km, nearest first.
+                if let g = v.googlePlaceId, let i = byID[g] { twin[v.id] = places[i]; continue }
+                var best: (i: Int, m: Double)?
+                if vk.count >= 4 {
+                    for i in near(lat, lon) where keys[i].count >= 4 && (keys[i].contains(vk) || vk.contains(keys[i])) {
+                        let m = meters((lat, lon), (places[i].latitude, places[i].longitude))
+                        if m < 1000, m < (best?.m ?? .infinity) { best = (i, m) }
+                    }
+                }
+                if let b = best { twin[v.id] = places[b.i]; continue }
+            }
+            pinned.append(v)
+            // A similar name within about 160 m is the same place (Android's MapMath.withoutListed).
+            for i in near(lat, lon) where !keys[i].isEmpty && !vk.isEmpty && (keys[i].contains(vk) || vk.contains(keys[i])) {
+                if meters((lat, lon), (places[i].latitude, places[i].longitude)) < 160 { listed.insert(i) }
+            }
+        }
+        unlisted = places.indices.filter { !listed.contains($0) }.map { places[$0] }
+    }
+
+    /// A name boiled down for matching ("The Basement East" and "Basement East" match).
+    static func key(_ s: String) -> String {
+        var t = s.lowercased()
+        if t.hasPrefix("the ") { t.removeFirst(4) }
+        return t.filter { $0.isLetter || $0.isNumber }
     }
 }
 

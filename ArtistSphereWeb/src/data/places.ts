@@ -135,8 +135,13 @@ export const Places = {
   },
 
   /** What the venue map's tapped-pin card shows about a Google place, from the placeDetails function. */
-  async details(id: string): Promise<PlaceDetails> {
-    const d = await call<Record<string, any>>("placeDetails", { id }, "Couldn't load this place. Check your connection.");
+  details(id: string): Promise<PlaceDetails> { return Places.detailsBy({ id }); },
+
+  /** For an unclaimed venue page: the server finds its Google place (once) and returns its details. */
+  detailsForVenue(venueId: string): Promise<PlaceDetails> { return Places.detailsBy({ venueId }); },
+
+  async detailsBy(args: Record<string, string>): Promise<PlaceDetails> {
+    const d = await call<Record<string, any>>("placeDetails", args, "Couldn't load this place. Check your connection.");
     const s = (k: string) => (typeof d[k] === "string" ? d[k] : "");
     const list = (k: string): string[] => (Array.isArray(d[k]) ? d[k].filter((x: unknown) => typeof x === "string") : []);
     return {

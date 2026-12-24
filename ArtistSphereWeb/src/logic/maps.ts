@@ -55,6 +55,55 @@ export function googleTwin<P extends { name: string; latitude: number; longitude
   return best;
 }
 
+type Spot = { id: string; name: string; latitude: number; longitude: number };
+type MapVenue = { id: string; name: string; latitude: number | null; longitude: number | null; unclaimed?: boolean; googlePlaceId?: string | null };
+
+/**
+ * Which Artist Sphere venue is which Google place, worked out in one pass. Claimed venues, plus
+ * unclaimed pages whose Google place isn't loaded, get their own pins; the other unclaimed pages show
+ * as their Google place (its own googlePlaceId, else the same name within about 1 km). Places are
+ * bucketed by about a kilometre, so each venue only looks at those near it. Same as the iPhone MapIndex.
+ */
+export function mapIndex<V extends MapVenue, P extends Spot>(venues: V[], places: P[]) {
+  const cell = (lat: number, lon: number) => `${Math.floor(lon * 100)},${Math.floor(lat * 100)}`;
+  const keys = places.map((p) => nameKey(p.name));
+  const grid = new Map<string, number[]>();
+  places.forEach((p, i) => { const c = cell(p.latitude, p.longitude); (grid.get(c) ?? grid.set(c, []).get(c)!).push(i); });
+  const near = (lat: number, lon: number) => {
+    const out: number[] = [];
+    const x = Math.floor(lon * 100), y = Math.floor(lat * 100);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) out.push(...(grid.get(`${x + dx},${y + dy}`) ?? []));
+    return out;
+  };
+  const byID = new Map(places.map((p, i) => [p.id, i]));
+  const pinned: V[] = [];
+  const twin = new Map<string, P>();
+  const listed = new Set<number>();
+  for (const v of venues) {
+    if (v.latitude == null || v.longitude == null) continue;
+    const at: LatLon = [v.latitude, v.longitude];
+    const vk = nameKey(v.name);
+    if (v.unclaimed) {
+      const own = v.googlePlaceId ? byID.get(v.googlePlaceId) : undefined;
+      if (own != null) { twin.set(v.id, places[own]); continue; }
+      let best = -1, bestMiles = 0.62;
+      if (vk.length >= 4) {
+        for (const i of near(v.latitude, v.longitude)) {
+          if (keys[i].length < 4 || !(keys[i].includes(vk) || vk.includes(keys[i]))) continue;
+          const miles = milesBetween(at, [places[i].latitude, places[i].longitude]);
+          if (miles < bestMiles) { best = i; bestMiles = miles; }
+        }
+      }
+      if (best >= 0) { twin.set(v.id, places[best]); continue; }
+    }
+    pinned.push(v);
+    for (const i of near(v.latitude, v.longitude)) {
+      if (keys[i] && vk && (keys[i].includes(vk) || vk.includes(keys[i])) && milesBetween(at, [places[i].latitude, places[i].longitude]) < 0.1) listed.add(i);
+    }
+  }
+  return { pinned, unlisted: places.filter((_, i) => !listed.has(i)), twin };
+}
+
 /**
  * Google places that aren't already on the map as an Artist Sphere venue: a Google place is the same
  * venue when it's within a tenth of a mile and one name contains the other ("The Basement East" and

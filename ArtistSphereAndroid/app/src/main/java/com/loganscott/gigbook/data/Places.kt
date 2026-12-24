@@ -131,8 +131,13 @@ object Places {
     }
 
     /** What the venue map's tapped-pin card shows about a Google place, from the placeDetails function. */
-    suspend fun details(id: String): PlaceDetails {
-        val d = Backend.call("placeDetails", mapOf("id" to id), "Couldn't load this place. Check your connection.")
+    suspend fun details(id: String) = details(mapOf("id" to id))
+
+    /** For an unclaimed venue page: the server finds its Google place (once) and returns its details. */
+    suspend fun detailsForVenue(venueId: String) = details(mapOf("venueId" to venueId))
+
+    private suspend fun details(args: Map<String, String>): PlaceDetails {
+        val d = Backend.call("placeDetails", args, "Couldn't load this place. Check your connection.")
         fun s(k: String) = d[k] as? String ?: ""
         fun list(k: String) = (d[k] as? List<*>).orEmpty().filterIsInstance<String>()
         return PlaceDetails(

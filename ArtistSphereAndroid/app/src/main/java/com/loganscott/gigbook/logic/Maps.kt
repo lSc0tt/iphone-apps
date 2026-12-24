@@ -1,5 +1,6 @@
 package com.loganscott.gigbook.logic
 
+import com.loganscott.gigbook.data.NearbyPlace
 import kotlin.math.*
 
 /**
@@ -62,6 +63,50 @@ object MapMath {
             .map { it to milesBetween(la, lo, lat(it), lon(it)) }
             .filter { it.second < 0.62 }
             .minByOrNull { it.second }?.first
+    }
+
+    /** Which Artist Sphere venue is which Google place, worked out in one pass. */
+    class Index(val pinned: List<VenueProfile>, val unlisted: List<NearbyPlace>, val twin: Map<String, NearbyPlace>)
+
+    /**
+     * Claimed venues, plus unclaimed pages whose Google place isn't loaded, get their own pins; the
+     * other unclaimed pages show as their Google place (its own googlePlaceId, else the same name within
+     * about 1 km). Places are bucketed by about a kilometre, so each venue only looks at those near it.
+     * Same as the iPhone MapIndex.
+     */
+    fun index(venues: List<VenueProfile>, places: List<NearbyPlace>): Index {
+        fun cell(lat: Double, lon: Double) = floor(lon * 100).toInt() to floor(lat * 100).toInt()
+        val keys = places.map { nameKey(it.name) }
+        val grid = HashMap<Pair<Int, Int>, MutableList<Int>>()
+        places.forEachIndexed { i, p -> grid.getOrPut(cell(p.latitude, p.longitude)) { mutableListOf() }.add(i) }
+        fun near(lat: Double, lon: Double): List<Int> {
+            val (cx, cy) = cell(lat, lon)
+            return (-1..1).flatMap { dy -> (-1..1).flatMap { dx -> grid[(cx + dx) to (cy + dy)].orEmpty() } }
+        }
+        val byID = places.withIndex().associate { it.value.id to it.index }
+        val pinned = mutableListOf<VenueProfile>()
+        val twin = HashMap<String, NearbyPlace>()
+        val listed = HashSet<Int>()
+        for (v in venues) {
+            val lat = v.latitude ?: continue
+            val lon = v.longitude ?: continue
+            val vk = nameKey(v.name)
+            if (v.unclaimed) {
+                val own = v.googlePlaceId?.let { byID[it] }
+                if (own != null) { twin[v.id] = places[own]; continue }
+                val best = if (vk.length < 4) null else near(lat, lon)
+                    .filter { keys[it].length >= 4 && (keys[it].contains(vk) || vk.contains(keys[it])) }
+                    .map { it to milesBetween(lat, lon, places[it].latitude, places[it].longitude) }
+                    .filter { it.second < 0.62 }.minByOrNull { it.second }?.first
+                if (best != null) { twin[v.id] = places[best]; continue }
+            }
+            pinned.add(v)
+            for (i in near(lat, lon)) {
+                if (keys[i].isNotEmpty() && vk.isNotEmpty() && (keys[i].contains(vk) || vk.contains(keys[i])) &&
+                    milesBetween(lat, lon, places[i].latitude, places[i].longitude) < 0.1) listed.add(i)
+            }
+        }
+        return Index(pinned, places.filterIndexed { i, _ -> i !in listed }, twin)
     }
 
     /** Google places that aren't already Artist Sphere venues (within a tenth of a mile, one name inside the other). */

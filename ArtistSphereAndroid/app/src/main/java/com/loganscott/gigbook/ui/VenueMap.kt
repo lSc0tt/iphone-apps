@@ -174,13 +174,15 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
 
     // An unclaimed page whose business is among the Google places loaded shows as that Google pin, so
     // tapping it opens Google's card with the photo, reviews and hours (and there's one pin, not two).
-    val twin = { v: VenueProfile -> if (v.unclaimed) MapMath.googleTwin(v, google, { it.name }, { it.latitude }, { it.longitude }) else null }
-    val shownVenues = pinned.filter { twin(it) == null }
+    // Worked out once each time the venues or Google places change, not on every frame while panning.
+    val index = remember(pinned, google) { MapMath.index(pinned, google) }
+    val twin = { v: VenueProfile -> index.twin[v.id] }
+    val shownVenues = index.pinned
     // Booked venues on top, then Artist Sphere venues, then Google places.
-    val unlisted = MapMath.withoutListed(google, shownVenues, { it.name }, { it.latitude }, { it.longitude })
-    val pins = (unlisted.map { p -> MapPin("g:${p.id}", p.name, p.latitude, p.longitude, hasBookedGig(p.name, p.latitude, p.longitude)) } +
+    val unlisted = index.unlisted
+    val pins = remember(index, bookedVenueIDs, gigSpots) { (unlisted.map { p -> MapPin("g:${p.id}", p.name, p.latitude, p.longitude, hasBookedGig(p.name, p.latitude, p.longitude)) } +
         shownVenues.map { v -> MapPin("as:${v.id}", v.name, v.latitude!!, v.longitude!!, v.id in bookedVenueIDs || hasBookedGig(v.name, v.latitude, v.longitude)) })
-        .sortedBy { (if (it.booked) 2 else 0) + (if (it.key.startsWith("as:")) 1 else 0) }
+        .sortedBy { (if (it.booked) 2 else 0) + (if (it.key.startsWith("as:")) 1 else 0) } }
 
     Box(
         modifier
@@ -334,6 +336,10 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
         val p = match ?: if (s.startsWith("g:")) google.firstOrNull { "g:${it.id}" == s } else null
         VenuePinSheet(onDismiss = { selection = null }) {
             if (p != null) VenuePinCard(p.name, p.type, pin?.booked ?: false, p.id, null)
+            // An unclaimed page whose Google place isn't loaded (zoomed out): Google's card all the same,
+            // found by the server from the page (and kept on it, so next time it's one step).
+            else if (v != null && v.unclaimed) VenuePinCard(v.name, v.kind.label, pin?.booked ?: false, v.googlePlaceId, null,
+                lookupVenueID = if (v.googlePlaceId == null) v.id else null)
             else if (v != null) VenuePinCard(v.name, v.kind.label, pin?.booked ?: false, null, v) { selection = null; onOpenVenue(it) }
         }
     }
@@ -361,15 +367,23 @@ private fun VenuePinSheet(onDismiss: () -> Unit, content: @Composable () -> Unit
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun VenuePinCard(title: String, subtitle: String, booked: Boolean, googleID: String?, venue: VenueProfile?, onOpenVenue: (VenueProfile) -> Unit = {}) {
+fun VenuePinCard(
+    title: String, subtitle: String, booked: Boolean, googleID: String?, venue: VenueProfile?,
+    /** An unclaimed venue page whose Google place the server should find (when googleID is null). */
+    lookupVenueID: String? = null,
+    onOpenVenue: (VenueProfile) -> Unit = {},
+) {
     val context = LocalContext.current
     var details by remember(googleID) { mutableStateOf<PlaceDetails?>(null) }
     var problem by remember(googleID) { mutableStateOf<String?>(null) }
     var showWeek by remember { mutableStateOf(false) }
-    LaunchedEffect(googleID) {
-        if (googleID == null) return@LaunchedEffect
-        try { details = Places.details(googleID) } catch (e: Exception) { problem = e.friendly }
+    LaunchedEffect(googleID, lookupVenueID) {
+        try {
+            if (googleID != null) details = Places.details(googleID)
+            else if (lookupVenueID != null) details = Places.detailsForVenue(lookupVenueID)
+        } catch (e: Exception) { problem = e.friendly }
     }
+    val fromGoogle = googleID != null || lookupVenueID != null
     val d = details
 
     @Composable fun section(text: String) =
@@ -401,7 +415,7 @@ fun VenuePinCard(title: String, subtitle: String, booked: Boolean, googleID: Str
                         .clip(CircleShape).background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp))
                 }
             }
-        } else if (googleID != null && d == null && problem == null) {
+        } else if (fromGoogle && d == null && problem == null) {
             Box(Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp)).background(RowSurface), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Pink)
             }
@@ -516,7 +530,7 @@ fun VenuePinCard(title: String, subtitle: String, booked: Boolean, googleID: Str
                 }
             }
         }
-        if (googleID != null) {
+        if (fromGoogle) {
             Text("Place details and photos from Google", color = TextSecondary.copy(alpha = 0.7f), fontSize = 11.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }

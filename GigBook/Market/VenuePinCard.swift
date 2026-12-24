@@ -47,11 +47,16 @@ struct PlaceDetails: Equatable {
         return line.split(separator: ":", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    static func load(id: String) async throws -> PlaceDetails {
+    static func load(id: String) async throws -> PlaceDetails { try await load(["id": id]) }
+
+    /// For an unclaimed venue page: the server finds its Google place (once) and returns its details.
+    static func load(venueId: String) async throws -> PlaceDetails { try await load(["venueId": venueId]) }
+
+    private static func load(_ args: [String: String]) async throws -> PlaceDetails {
         guard Backend.isConfigured else { throw MarketError.notConfigured }
         let data: Any?
         do {
-            data = try await Functions.functions(region: "us-central1").httpsCallable("placeDetails").call(["id": id]).data
+            data = try await Functions.functions(region: "us-central1").httpsCallable("placeDetails").call(args).data
         } catch let e as NSError where e.domain == FunctionsErrorDomain {
             if e.code == FunctionsErrorCode.unavailable.rawValue || e.code == FunctionsErrorCode.internal.rawValue {
                 throw MarketError(message: "Couldn't load this place. Check your connection.")
@@ -103,6 +108,8 @@ struct VenuePinCard: View {
     /// A Google place to look up, or nil for an Artist Sphere venue.
     let googleID: String?
     let venue: VenueProfile?
+    /// An unclaimed venue page whose Google place the server should find (when googleID is nil).
+    var lookupVenueID: String? = nil
     /// Opens the Artist Sphere venue's profile.
     var onOpenVenue: (VenueProfile) -> Void = { _ in }
 
@@ -118,7 +125,7 @@ struct VenuePinCard: View {
                 header
                 if let venue { venueBody(venue) } else { googleBody }
                 buttons
-                if googleID != nil {
+                if googleID != nil || lookupVenueID != nil {
                     Text("Place details and photos from Google")
                         .font(.caption2)
                         .foregroundStyle(Color.textSecondary.opacity(0.7))
@@ -131,11 +138,14 @@ struct VenuePinCard: View {
         .overlay(alignment: .top) {
             RoundedRectangle(cornerRadius: 24).stroke(Color.glowRing, lineWidth: 1.5).ignoresSafeArea()
         }
-        .task(id: googleID) {
-            guard let googleID else { return }
+        .task(id: googleID ?? lookupVenueID) {
+            guard googleID != nil || lookupVenueID != nil else { return }
             details = nil
             problem = nil
-            do { details = try await PlaceDetails.load(id: googleID) } catch { problem = error.localizedDescription }
+            do {
+                if let googleID { details = try await PlaceDetails.load(id: googleID) }
+                else if let lookupVenueID { details = try await PlaceDetails.load(venueId: lookupVenueID) }
+            } catch { problem = error.localizedDescription }
         }
     }
 
@@ -172,7 +182,7 @@ struct VenuePinCard: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 16))
-        } else if googleID != nil && details == nil && problem == nil {
+        } else if (googleID != nil || lookupVenueID != nil) && details == nil && problem == nil {
             RoundedRectangle(cornerRadius: 16).fill(Color.surface)
                 .frame(height: 210)
                 .overlay(ProgressView().tint(Color.brand))

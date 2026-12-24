@@ -5,13 +5,13 @@
 // have an upcoming booked gig. Tapping a pin opens its card (VenuePinCard). Drawn with Leaflet, which
 // loads only when someone opens the map, so it isn't in the main bundle.
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Building2, ChevronDown, ChevronUp, ExternalLink, Globe, Phone, Star, X } from "lucide-preact";
 import { type VenueProfile, venueKindLabel } from "../logic/market";
 import { gigStatus } from "../logic/gigs";
-import { type LatLon, googleTwin, milesBetween, withoutListed, wrapLon } from "../logic/maps";
+import { type LatLon, mapIndex, milesBetween, wrapLon } from "../logic/maps";
 import { type NearbyPlace, type PlaceDetails, Places, hoursToday } from "../data/places";
 import { friendly, quietly } from "../data/backend";
 import { BookingsModel } from "../data/market";
@@ -170,10 +170,12 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
   };
   // An unclaimed page whose business is among the Google places loaded shows as that Google pin, so
   // tapping it opens Google's card with the photo, reviews and hours (and there's one pin, not two).
-  const twin = (v: VenueProfile) => (v.unclaimed ? googleTwin(v, google) : undefined);
-  const shownVenues = pinned.filter((v) => !twin(v));
+  // Worked out once each time the venues or Google places change, not on every redraw.
+  const index = useMemo(() => mapIndex(pinned, google), [venues, google]);
+  const twin = (v: VenueProfile) => index.twin.get(v.id);
+  const shownVenues = index.pinned;
   const pins: Pin[] = [
-    ...withoutListed(google, shownVenues).map((p) => ({ key: `g:${p.id}`, name: p.name, at: [p.latitude, p.longitude] as LatLon, booked: hasBookedGig(p.name, [p.latitude, p.longitude]), listed: false })),
+    ...index.unlisted.map((p) => ({ key: `g:${p.id}`, name: p.name, at: [p.latitude, p.longitude] as LatLon, booked: hasBookedGig(p.name, [p.latitude, p.longitude]), listed: false })),
     ...shownVenues.map((v) => {
       const at: LatLon = [v.latitude!, v.longitude!];
       return { key: `as:${v.id}`, name: v.name, at, booked: bookedIDs.has(v.id) || hasBookedGig(v.name, at), listed: true };
@@ -222,7 +224,12 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
           <button class="icon-btn pin-card-close" aria-label="Close" onClick={() => setSelection(null)}><X size={18} /></button>
           {place
             ? <VenuePinCard key={place.id} title={place.name} subtitle={place.type} booked={pin?.booked ?? false} googleID={place.id} />
-            : <VenuePinCard key={venue!.id} title={venue!.name} subtitle={venueKindLabel(venue!.kind)} booked={pin?.booked ?? false} venue={venue}
+            : venue!.unclaimed
+              // An unclaimed page whose Google place isn't loaded (zoomed out): Google's card all the same,
+              // found by the server from the page (and kept on it, so next time it's one step).
+              ? <VenuePinCard key={venue!.id} title={venue!.name} subtitle={venueKindLabel(venue!.kind)} booked={pin?.booked ?? false}
+                googleID={venue!.googlePlaceId ?? undefined} lookupVenueID={venue!.googlePlaceId ? undefined : venue!.id} />
+              : <VenuePinCard key={venue!.id} title={venue!.name} subtitle={venueKindLabel(venue!.kind)} booked={pin?.booked ?? false} venue={venue}
               onOpenVenue={(v) => { setSelection(null); onOpenVenue(v); }} />}
         </div>
       )}
@@ -237,16 +244,20 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
  * hours (tap for the week), and Open in Google Maps / Call / Website. Artist Sphere venues show their
  * profile's photo, genres and details with View venue.
  */
-function VenuePinCard({ title, subtitle, booked, googleID, venue, onOpenVenue }: {
-  title: string; subtitle: string; booked: boolean; googleID?: string; venue?: VenueProfile; onOpenVenue?: (v: VenueProfile) => void;
+function VenuePinCard({ title, subtitle, booked, googleID, lookupVenueID, venue, onOpenVenue }: {
+  title: string; subtitle: string; booked: boolean; googleID?: string;
+  /** An unclaimed venue page whose Google place the server should find (when googleID is missing). */
+  lookupVenueID?: string;
+  venue?: VenueProfile; onOpenVenue?: (v: VenueProfile) => void;
 }) {
   const [details, setDetails] = useState<PlaceDetails | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [showWeek, setShowWeek] = useState(false);
   useEffect(() => {
-    if (!googleID) return;
-    Places.details(googleID).then(setDetails, (e) => setProblem(friendly(e)));
-  }, [googleID]);
+    if (googleID) Places.details(googleID).then(setDetails, (e) => setProblem(friendly(e)));
+    else if (lookupVenueID) Places.detailsForVenue(lookupVenueID).then(setDetails, (e) => setProblem(friendly(e)));
+  }, [googleID, lookupVenueID]);
+  const fromGoogle = !!(googleID || lookupVenueID);
   const d = details;
 
   const photo = venue
@@ -268,7 +279,7 @@ function VenuePinCard({ title, subtitle, booked, googleID, venue, onOpenVenue }:
           <img src={photo} alt="" loading="lazy" />
           {photoBy && <span>Photo: {photoBy}</span>}
         </div>
-      ) : googleID && !d && !problem && <div class="pin-photo loading"><Spinner /></div>}
+      ) : fromGoogle && !d && !problem && <div class="pin-photo loading"><Spinner /></div>}
 
       <div class="pin-head">
         <div class="pin-line">
@@ -343,7 +354,7 @@ function VenuePinCard({ title, subtitle, booked, googleID, venue, onOpenVenue }:
           {website && <button class="btn outline" onClick={() => openURL(website.startsWith("http") ? website : `https://${website}`)}><Globe size={18} /> Website</button>}
         </div>
       </div>
-      {googleID && <small class="muted faint center">Place details and photos from Google</small>}
+      {fromGoogle && <small class="muted faint center">Place details and photos from Google</small>}
     </div>
   );
 }

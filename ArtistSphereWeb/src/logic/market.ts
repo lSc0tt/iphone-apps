@@ -217,6 +217,9 @@ export interface VenueProfile {
    * venue claims it at artistsphere.app/claim (functions/claim.js clears this); requests and messages
    * to it are off until then. Read only: venueMap never writes it. */
   unclaimed?: boolean;
+  /** An unclaimed page's Google place, found once by the placeDetails function and kept on the page
+   * (with Google's spot for its pin). Read only. */
+  googlePlaceId?: string | null;
 }
 
 export const newVenue = (): VenueProfile => ({

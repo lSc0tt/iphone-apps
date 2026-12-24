@@ -239,6 +239,9 @@ data class VenueProfile(
      *  venue claims it at artistsphere.app/claim (functions/claim.js clears this); requests and messages
      *  to it are off until then. Read only: Codec.venueMap never writes it. */
     val unclaimed: Boolean = false,
+    /** An unclaimed page's Google place, found once by the placeDetails function and kept on the page
+     *  (with Google's spot for its pin). Read only. */
+    val googlePlaceId: String? = null,
 ) {
     val work get() = portfolio ?: emptyList()
 

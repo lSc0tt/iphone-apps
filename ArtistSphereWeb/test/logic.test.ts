@@ -240,3 +240,27 @@ describe("Gigs", () => {
     expect(GigPlan.phoneURL("+1 (202) 555-0100")).toBe("tel:+12025550100");
   });
 });
+
+describe("Map index (same as the iPhone MapIndex)", () => {
+  it("shows an unclaimed page as its Google place, by name within about 1 km, or by its own place id", async () => {
+    const { mapIndex } = await import("../src/logic/maps");
+    const places = [
+      { id: "g1", name: "Schubas Tavern", latitude: 41.9420, longitude: -87.6640 },
+      { id: "g2", name: "Some Other Bar", latitude: 41.9000, longitude: -87.6500 },
+      { id: "g3", name: "Claimed Club", latitude: 41.8800, longitude: -87.6300 },
+    ];
+    const venues = [
+      // ~300 m off Google's spot, the way address lookups often are.
+      { id: "v1", name: "Schubas Tavern", latitude: 41.9393, longitude: -87.6637, unclaimed: true },
+      { id: "v2", name: "Renamed Place", latitude: 41.7, longitude: -87.7, unclaimed: true, googlePlaceId: "g2" },
+      { id: "v3", name: "Claimed Club", latitude: 41.8801, longitude: -87.6301 },
+      { id: "v4", name: "Nowhere Lounge", latitude: 41.6, longitude: -87.6, unclaimed: true },
+    ];
+    const ix = mapIndex(venues, places);
+    expect(ix.twin.get("v1")?.id).toBe("g1");
+    expect(ix.twin.get("v2")?.id).toBe("g2");
+    expect(ix.pinned.map((v) => v.id)).toEqual(["v3", "v4"]);
+    // The claimed club's Google twin isn't drawn twice; the unclaimed ones show as their Google pins.
+    expect(ix.unlisted.map((p) => p.id)).toEqual(["g1", "g2"]);
+  });
+});

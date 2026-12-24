@@ -298,6 +298,27 @@ const PRICE = { PRICE_LEVEL_INEXPENSIVE: "$", PRICE_LEVEL_MODERATE: "$$", PRICE_
 module.exports = ({ db }) => {
   const { limitBoth } = limiter(db);
 
+  /** The Google place ID for an unclaimed venue page, found once and kept on the page. */
+  async function placeIdForVenue(venueId) {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(venueId)) throw new HttpsError("invalid-argument", "Bad venue.");
+    const ref = db.doc(`venues/${venueId}`);
+    const v = (await ref.get()).data();
+    if (!v || v.unclaimed !== true) throw new HttpsError("not-found", "No Google details for this venue.");
+    if (typeof v.googlePlaceId === "string" && v.googlePlaceId) return v.googlePlaceId;
+    const near = typeof v.latitude === "number" && typeof v.longitude === "number" ? { latitude: v.latitude, longitude: v.longitude } : null;
+    const d = await google("https://places.googleapis.com/v1/places:searchText", "places.id,places.location", {
+      textQuery: `${v.name}, ${v.address}`.slice(0, 300), pageSize: 1, languageCode: "en",
+      ...(near ? { locationBias: { circle: { center: near, radius: 2000 } } } : {}),
+    });
+    const p = (d.places || [])[0];
+    if (!p || !p.id) throw new HttpsError("not-found", "Google doesn't have this venue.");
+    await ref.update({
+      googlePlaceId: p.id,
+      ...(hasLocation(p) ? { latitude: p.location.latitude, longitude: p.location.longitude } : {}),
+    });
+    return p.id;
+  }
+
   return {
     /**
      * Places matching a venue name or address: [{ name, address, city, latitude, longitude }].
@@ -403,9 +424,12 @@ module.exports = ({ db }) => {
      */
     placeDetails: onCall({ ...callable, timeoutSeconds: 20 }, async (req) => {
       const uid = requireUser(req);
-      const id = String((req.data && req.data.id) || "");
-      if (!/^[A-Za-z0-9_-]{10,300}$/.test(id)) throw new HttpsError("invalid-argument", "Bad place.");
       await limitBoth(req, uid, "details", 200, 400);
+      // Or { venueId } for a venue page made from public listings (unclaimed): its Google place is
+      // looked up once by name and address, then kept on the page as googlePlaceId, with Google's
+      // spot for its pin (the address-based one can be a few hundred metres off).
+      const id = req.data && req.data.venueId ? await placeIdForVenue(String(req.data.venueId)) : String((req.data && req.data.id) || "");
+      if (!/^[A-Za-z0-9_-]{10,300}$/.test(id)) throw new HttpsError("invalid-argument", "Bad place.");
 
       const res = await fetch(`https://places.googleapis.com/v1/places/${id}?languageCode=en`, {
         headers: { "X-Goog-Api-Key": GOOGLE_MAPS_KEY.value(), "X-Goog-FieldMask": DETAIL_FIELDS },

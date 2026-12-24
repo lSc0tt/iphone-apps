@@ -316,6 +316,9 @@ struct VenueProfile: Codable, Equatable, Identifiable {
     /// them until the venue claims it at artistsphere.app/claim (the claimVenue function clears this).
     /// Requests and messages to it are off until then. The app never writes it.
     var unclaimed: Bool?
+    /// An unclaimed page's Google place, found once by the placeDetails function and kept on the page
+    /// (with Google's spot for its pin). The app never writes it.
+    var googlePlaceId: String?
 
     var isUnclaimed: Bool { unclaimed == true }
 
@@ -338,6 +341,7 @@ struct VenueProfile: Codable, Equatable, Identifiable {
         var v = self
         v.id = uid
         v.unclaimed = nil
+        v.googlePlaceId = nil
         let short: [WritableKeyPath<VenueProfile, String>] = [\.name, \.city, \.contactName, \.phone, \.hours, \.typicalPay]
         for k in short {
             v[keyPath: k] = v[keyPath: k].clipped(80)
