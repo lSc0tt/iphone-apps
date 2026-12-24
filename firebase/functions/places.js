@@ -424,6 +424,9 @@ module.exports = ({ db }) => {
      */
     placeDetails: onCall({ ...callable, timeoutSeconds: 20 }, async (req) => {
       const uid = requireUser(req);
+      // { warm: true } when the map opens: just starts a server so the first tapped pin's card
+      // doesn't wait for one to boot. Nothing is asked of Google (no cost, no rate-limit write).
+      if (req.data && req.data.warm === true) return { warm: true };
       await limitBoth(req, uid, "details", 200, 400);
       // Or { venueId } for a venue page made from public listings (unclaimed): its Google place is
       // looked up once by name and address, then kept on the page as googlePlaceId, with Google's

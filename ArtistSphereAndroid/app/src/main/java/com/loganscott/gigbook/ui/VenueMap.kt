@@ -1,6 +1,7 @@
 package com.loganscott.gigbook.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -93,6 +97,9 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
         val dy = max(ys.max() - ys.min(), 1e-9) * 1.6
         zoom = log2(min(size.width / (dx * tilePx), size.height / (dy * tilePx))).coerceIn(3.0, 13.0)
     }
+
+    // Start a server for the tapped-pin cards now, so the first one doesn't wait for it to boot.
+    LaunchedEffect(Unit) { Places.warmUp() }
 
     // The tokens tiles are fetched with, refreshed before they run out (about an hour).
     LaunchedEffect(Unit) {
@@ -183,6 +190,42 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
     val pins = remember(index, bookedVenueIDs, gigSpots) { (unlisted.map { p -> MapPin("g:${p.id}", p.name, p.latitude, p.longitude, hasBookedGig(p.name, p.latitude, p.longitude)) } +
         shownVenues.map { v -> MapPin("as:${v.id}", v.name, v.latitude!!, v.longitude!!, v.id in bookedVenueIDs || hasBookedGig(v.name, v.latitude, v.longitude)) })
         .sortedBy { (if (it.booked) 2 else 0) + (if (it.key.startsWith("as:")) 1 else 0) } }
+    val currentPins by rememberUpdatedState(pins)
+
+    // Where a lat/lon lands on screen (the nearest copy of the world, after panning around it). Only
+    // called while drawing, laying out or handling a tap, so moving the map redraws it without
+    // rebuilding the screen on every frame.
+    fun screen(lat: Double, lon: Double): Offset {
+        val w = worldPx()
+        var dx = MapMath.worldX(lon) - cx
+        dx -= round(dx)
+        return Offset((size.width / 2.0 + dx * w).toFloat(), (size.height / 2.0 + (MapMath.worldY(lat) - cy) * w).toFloat())
+    }
+    fun halfW() = size.width / 2.0
+    fun halfH() = size.height / 2.0
+    val dotTapPx = with(density) { 11.dp.toPx() }
+    val nearTapPx = with(density) { 24.dp.toPx() }
+
+    // The map squares on screen: the nearest whole zoom and which columns and rows. Changes only when
+    // a square comes into or out of view, not on every frame of a drag or pinch.
+    val tiles by remember {
+        derivedStateOf {
+            if (size == IntSize.Zero) null else {
+                val tz = zoom.roundToInt().coerceIn(3, 19)
+                val n = 1 shl tz
+                val scale = 2.0.pow(zoom - tz)
+                val centerX = cx * n * tilePx
+                val centerY = cy * n * tilePx
+                TileRange(
+                    tz,
+                    floor((centerX - size.width / 2.0 / scale) / tilePx).toInt(),
+                    floor((centerX + size.width / 2.0 / scale) / tilePx).toInt(),
+                    max(0, floor((centerY - size.height / 2.0 / scale) / tilePx).toInt()),
+                    min(n - 1, floor((centerY + size.height / 2.0 / scale) / tilePx).toInt()),
+                )
+            }
+        }
+    }
 
     Box(
         modifier
@@ -205,7 +248,19 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
             }
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { selection = null },
+                    // A tap on a dot (or within a finger's width of one) opens its card; a tap on
+                    // empty map closes it. Where dots overlap, the one drawn on top wins.
+                    onTap = { p ->
+                        var onDot: MapPin? = null
+                        var nearest: MapPin? = null
+                        var best = nearTapPx
+                        for (pin in currentPins) {
+                            val d = (screen(pin.lat, pin.lon) - p).getDistance()
+                            if (d <= dotTapPx) onDot = pin // later pins are drawn on top
+                            if (d <= best) { best = d; nearest = pin }
+                        }
+                        selection = (onDot ?: nearest)?.key
+                    },
                     onDoubleTap = { p ->
                         val before = worldPx()
                         val wx = cx + (p.x - size.width / 2.0) / before
@@ -218,27 +273,18 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
                 )
             },
     ) {
-        // Tiles at the nearest whole zoom, scaled for the fraction in between.
+        // Tiles at the nearest whole zoom, scaled for the fraction in between. Each square is placed
+        // and scaled while drawing (graphicsLayer), so a drag or pinch only redraws them.
         val h = headers
-        if (h != null && size != IntSize.Zero) {
-            val tz = zoom.roundToInt().coerceIn(3, 19)
-            val n = 1 shl tz
-            val scale = 2.0.pow(zoom - tz)
-            val shown = tilePx * scale
-            val centerX = cx * n * tilePx
-            val centerY = cy * n * tilePx
-            val i0 = floor((centerX - size.width / 2.0 / scale) / tilePx).toInt()
-            val i1 = floor((centerX + size.width / 2.0 / scale) / tilePx).toInt()
-            val j0 = max(0, floor((centerY - size.height / 2.0 / scale) / tilePx).toInt())
-            val j1 = min(n - 1, floor((centerY + size.height / 2.0 / scale) / tilePx).toInt())
-            val tileDp = with(density) { shown.toFloat().toDp() }
+        val r = tiles
+        if (h != null && r != null) {
+            val n = 1 shl r.tz
             val netHeaders = remember(h) { NetworkHeaders.Builder().apply { h.forEach { (k, v) -> set(k, v) } }.build() }
-            for (j in j0..j1) for (i in i0..i1) {
+            val tileDp = with(density) { tilePx.toDp() }
+            for (j in r.j0..r.j1) for (i in r.i0..r.i1) {
                 val x = ((i % n) + n) % n
-                val url = Places.tileURL(tz, x, j)
-                val left = size.width / 2.0 + (i * tilePx - centerX) * scale
-                val top = size.height / 2.0 + (j * tilePx - centerY) * scale
-                key(tz, i, j) {
+                val url = Places.tileURL(r.tz, x, j)
+                key(r.tz, i, j) {
                     AsyncImage(
                         model = remember(url, netHeaders) {
                             ImageRequest.Builder(context).data(url).httpHeaders(netHeaders)
@@ -248,54 +294,57 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
                         },
                         contentDescription = null,
                         contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }.requiredSize(tileDp + 0.5.dp),
+                        modifier = Modifier.requiredSize(tileDp + 0.5.dp).graphicsLayer {
+                            val scale = 2.0.pow(zoom - r.tz)
+                            translationX = (halfW() + (i * tilePx - cx * n * tilePx) * scale).toFloat()
+                            translationY = (halfH() + (j * tilePx - cy * n * tilePx) * scale).toFloat()
+                            scaleX = scale.toFloat()
+                            scaleY = scale.toFloat()
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        },
                     )
                 }
             }
         }
 
-        // Pins: where a lat/lon lands on screen (the nearest copy of the world, after panning around it).
-        fun screen(lat: Double, lon: Double): IntOffset {
-            val w = worldPx()
-            var dx = MapMath.worldX(lon) - cx
-            dx -= round(dx)
-            return IntOffset((size.width / 2.0 + dx * w).roundToInt(), (size.height / 2.0 + (MapMath.worldY(lat) - cy) * w).roundToInt())
-        }
-        if (size != IntSize.Zero) {
-            val tapPx = with(density) { 30.dp.roundToPx() }
-            val bigPx = with(density) { 46.dp.roundToPx() }
-            for (pin in pins.filter { it.key != selection } + pins.filter { it.key == selection }) {
+        // Every pin, drawn in one go (not a view per pin, which made dragging and pinching stutter
+        // with hundreds on screen): a dot is a black ring, the colour, a white centre; the tapped
+        // pin is bigger, with a soft glow, a black outline, a white ring, the colour, a black centre.
+        val sel = selection
+        Canvas(Modifier.fillMaxSize()) {
+            if (size.width <= 0f) return@Canvas
+            val dp1 = 1.dp.toPx()
+            var tapped: MapPin? = null
+            for (pin in pins) {
                 val at = screen(pin.lat, pin.lon)
-                if (at.x < -60 || at.y < -60 || at.x > size.width + 60 || at.y > size.height + 60) continue
-                val color = if (pin.booked) AcidLime else LaserCyan
-                val selected = pin.key == selection
-                val px = if (selected) bigPx else tapPx
-                Box(Modifier.offset { IntOffset(at.x - px / 2, at.y - px / 2) }.size(if (selected) 46.dp else 30.dp)
-                    .clickable { selection = pin.key }
-                    .semantics { contentDescription = pin.name }, contentAlignment = Alignment.Center) {
-                    if (selected) {
-                        // The tapped pin: a soft glow, a black outline, a white ring, the colour, a black centre.
-                        Box(Modifier.size(46.dp).clip(CircleShape).background(color.copy(alpha = 0.22f)))
-                        Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black))
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White))
-                        Box(Modifier.size(20.dp).clip(CircleShape).background(color))
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(Color.Black))
-                    } else {
-                        // A dot: a black ring, the colour, a white centre.
-                        Box(Modifier.size(20.dp).clip(CircleShape).background(Color.Black))
-                        Box(Modifier.size(15.dp).clip(CircleShape).background(color))
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))
-                    }
-                }
-                // The tapped pin's name over it.
-                if (selected) {
-                    Text((if (pin.booked) "Booked · " else "") + pin.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.offset { IntOffset(at.x - with(density) { 90.dp.roundToPx() }, at.y - with(density) { 58.dp.roundToPx() }) }
-                            .widthIn(max = 180.dp).clip(RoundedCornerShape(8.dp)).background(Raised)
-                            .border(1.dp, GlowRing, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
-                }
+                if (at.x < -40f || at.y < -40f || at.x > size.width + 40f || at.y > size.height + 40f) continue
+                if (pin.key == sel) { tapped = pin; continue }
+                drawCircle(Color.Black, 10f * dp1, at)
+                drawCircle(if (pin.booked) AcidLime else LaserCyan, 7.5f * dp1, at)
+                drawCircle(Color.White, 3f * dp1, at)
             }
+            tapped?.let { pin ->
+                val at = screen(pin.lat, pin.lon)
+                val color = if (pin.booked) AcidLime else LaserCyan
+                drawCircle(color.copy(alpha = 0.22f), 23f * dp1, at)
+                drawCircle(Color.Black, 16f * dp1, at)
+                drawCircle(Color.White, 14f * dp1, at)
+                drawCircle(color, 10f * dp1, at)
+                drawCircle(Color.Black, 4f * dp1, at)
+            }
+        }
+
+        // The tapped pin's name over it.
+        pins.firstOrNull { it.key == sel }?.let { pin ->
+            Text((if (pin.booked) "Booked · " else "") + pin.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .offset {
+                        val at = screen(pin.lat, pin.lon)
+                        IntOffset(at.x.roundToInt() - 90.dp.roundToPx(), at.y.roundToInt() - 58.dp.roundToPx())
+                    }
+                    .widthIn(max = 180.dp).clip(RoundedCornerShape(8.dp)).background(Raised)
+                    .border(1.dp, GlowRing, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
         }
 
         // Loading spinner and the error line.
@@ -347,6 +396,9 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
 
 private data class MapPin(val key: String, val name: String, val lat: Double, val lon: Double, val booked: Boolean)
 
+/** The map squares on screen: a whole zoom and the columns and rows (columns can run past the world's edge). */
+private data class TileRange(val tz: Int, val i0: Int, val i1: Int, val j0: Int, val j1: Int)
+
 /** A name boiled down for matching ("The Basement East" and "Basement East" match). */
 private fun nameKey(s: String) = s.lowercase().removePrefix("the ").filter { it.isLetterOrDigit() }
 
@@ -374,10 +426,12 @@ fun VenuePinCard(
     onOpenVenue: (VenueProfile) -> Unit = {},
 ) {
     val context = LocalContext.current
-    var details by remember(googleID) { mutableStateOf<PlaceDetails?>(null) }
-    var problem by remember(googleID) { mutableStateOf<String?>(null) }
+    // A card opened in the last half hour shows at once.
+    var details by remember(googleID, lookupVenueID) { mutableStateOf(Places.detailsSaved(googleID, lookupVenueID)) }
+    var problem by remember(googleID, lookupVenueID) { mutableStateOf<String?>(null) }
     var showWeek by remember { mutableStateOf(false) }
     LaunchedEffect(googleID, lookupVenueID) {
+        if (details != null) return@LaunchedEffect
         try {
             if (googleID != null) details = Places.details(googleID)
             else if (lookupVenueID != null) details = Places.detailsForVenue(lookupVenueID)

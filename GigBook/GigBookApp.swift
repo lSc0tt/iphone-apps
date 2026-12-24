@@ -15,6 +15,9 @@ struct GigBookApp: App {
 
     init() {
         Backend.configure()
+        // Room to keep pictures (venue photos on the map's cards, profile photos, posts) between
+        // screens and visits; the default 10 MB fits only a handful, so they kept downloading again.
+        URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 200 * 1024 * 1024)
         // Tab badges (unread messages, waiting requests) in the magenta accent with black numbers.
         let tabs = UITabBarAppearance()
         tabs.configureWithDefaultBackground()

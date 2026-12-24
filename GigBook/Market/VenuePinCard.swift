@@ -47,12 +47,54 @@ struct PlaceDetails: Equatable {
         return line.split(separator: ":", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    static func load(id: String) async throws -> PlaceDetails { try await load(["id": id]) }
+    static func load(id: String) async throws -> PlaceDetails { try await Cache.load("id", id) }
 
     /// For an unclaimed venue page: the server finds its Google place (once) and returns its details.
-    static func load(venueId: String) async throws -> PlaceDetails { try await load(["venueId": venueId]) }
+    static func load(venueId: String) async throws -> PlaceDetails { try await Cache.load("venueId", venueId) }
 
-    private static func load(_ args: [String: String]) async throws -> PlaceDetails {
+    /// Already loaded in the last half hour (so a card opened again shows at once).
+    @MainActor static func cached(id: String?, venueId: String?) -> PlaceDetails? {
+        if let id { return Cache.peek("id", id) }
+        if let venueId { return Cache.peek("venueId", venueId) }
+        return nil
+    }
+
+    /// Starts a placeDetails server when the map opens, so the first card doesn't wait a few seconds
+    /// for one to boot. Asks Google nothing (free); once per app launch.
+    @MainActor static func warmUp() {
+        guard !warmed, Backend.isConfigured else { return }
+        warmed = true
+        Task.detached(priority: .utility) {
+            _ = try? await Functions.functions(region: "us-central1").httpsCallable("placeDetails").call(["warm": true])
+        }
+    }
+    @MainActor private static var warmed = false
+
+    /// Cards loaded this session, in memory only, for half an hour; and one load per place at a time.
+    @MainActor private enum Cache {
+        static var saved: [String: (details: PlaceDetails, at: Date)] = [:]
+        static var loading: [String: Task<PlaceDetails, Error>] = [:]
+
+        static func peek(_ kind: String, _ value: String) -> PlaceDetails? {
+            guard let s = saved["\(kind):\(value)"], Date().timeIntervalSince(s.at) < 30 * 60 else { return nil }
+            return s.details
+        }
+
+        static func load(_ kind: String, _ value: String) async throws -> PlaceDetails {
+            let key = "\(kind):\(value)"
+            if let hit = peek(kind, value) { return hit }
+            if let t = loading[key] { return try await t.value }
+            let t = Task { try await PlaceDetails.fetch([kind: value]) }
+            loading[key] = t
+            defer { loading[key] = nil }
+            let d = try await t.value
+            saved[key] = (d, Date())
+            if saved.count > 200, let oldest = saved.min(by: { $0.value.at < $1.value.at })?.key { saved[oldest] = nil }
+            return d
+        }
+    }
+
+    private static func fetch(_ args: [String: String]) async throws -> PlaceDetails {
         guard Backend.isConfigured else { throw MarketError.notConfigured }
         let data: Any?
         do {
@@ -140,8 +182,9 @@ struct VenuePinCard: View {
         }
         .task(id: googleID ?? lookupVenueID) {
             guard googleID != nil || lookupVenueID != nil else { return }
-            details = nil
             problem = nil
+            if let hit = await PlaceDetails.cached(id: googleID, venueId: lookupVenueID) { details = hit; return }
+            details = nil
             do {
                 if let googleID { details = try await PlaceDetails.load(id: googleID) }
                 else if let lookupVenueID { details = try await PlaceDetails.load(venueId: lookupVenueID) }

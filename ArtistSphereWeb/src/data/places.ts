@@ -90,6 +90,19 @@ export async function searchCities(q: string): Promise<City[]> {
     typeof c?.name === "string" && c.name.trim() ? [{ name: c.name.slice(0, 80), region: String(c.region ?? "") }] : []);
 }
 
+/** Cards loaded this session, in memory only, for half an hour. */
+const detailsCache = new Map<string, { details: PlaceDetails; at: number }>();
+let warmed = false;
+
+async function cachedDetails(kind: "id" | "venueId", value: string): Promise<PlaceDetails> {
+  const saved = Places.detailsSaved(kind === "id" ? value : undefined, kind === "venueId" ? value : undefined);
+  if (saved) return saved;
+  const details = await Places.detailsBy({ [kind]: value });
+  detailsCache.set(`${kind}:${value}`, { details, at: Date.now() });
+  if (detailsCache.size > 200) detailsCache.delete(detailsCache.keys().next().value!);
+  return details;
+}
+
 export const Places = {
   /** Places matching a name or address. With `near`, ones around there come first. */
   async search(q: string, near?: [number, number] | null): Promise<Place[]> {
@@ -135,10 +148,25 @@ export const Places = {
   },
 
   /** What the venue map's tapped-pin card shows about a Google place, from the placeDetails function. */
-  details(id: string): Promise<PlaceDetails> { return Places.detailsBy({ id }); },
+  details(id: string): Promise<PlaceDetails> { return cachedDetails("id", id); },
 
   /** For an unclaimed venue page: the server finds its Google place (once) and returns its details. */
-  detailsForVenue(venueId: string): Promise<PlaceDetails> { return Places.detailsBy({ venueId }); },
+  detailsForVenue(venueId: string): Promise<PlaceDetails> { return cachedDetails("venueId", venueId); },
+
+  /** A card loaded in the last half hour, so opening it again shows at once (null if not). */
+  detailsSaved(id?: string, venueId?: string): PlaceDetails | null {
+    const key = id ? `id:${id}` : venueId ? `venueId:${venueId}` : "";
+    const hit = key ? detailsCache.get(key) : undefined;
+    return hit && Date.now() - hit.at < 30 * 60 * 1000 ? hit.details : null;
+  },
+
+  /** Starts a placeDetails server when the map opens, so the first card doesn't wait a few seconds
+   *  for one to boot. Asks Google nothing (free); once per page load. */
+  warmUp() {
+    if (warmed) return;
+    warmed = true;
+    call("placeDetails", { warm: true }).catch(() => {});
+  },
 
   async detailsBy(args: Record<string, string>): Promise<PlaceDetails> {
     const d = await call<Record<string, any>>("placeDetails", args, "Couldn't load this place. Check your connection.");

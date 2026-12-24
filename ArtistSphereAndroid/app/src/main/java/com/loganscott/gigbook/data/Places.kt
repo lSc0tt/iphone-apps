@@ -131,10 +131,42 @@ object Places {
     }
 
     /** What the venue map's tapped-pin card shows about a Google place, from the placeDetails function. */
-    suspend fun details(id: String) = details(mapOf("id" to id))
+    suspend fun details(id: String) = cachedDetails("id", id)
 
     /** For an unclaimed venue page: the server finds its Google place (once) and returns its details. */
-    suspend fun detailsForVenue(venueId: String) = details(mapOf("venueId" to venueId))
+    suspend fun detailsForVenue(venueId: String) = cachedDetails("venueId", venueId)
+
+    /** A card loaded in the last half hour, so opening it again shows at once (null if not). */
+    fun detailsSaved(id: String?, venueId: String?): PlaceDetails? = when {
+        id != null -> saved("id:$id")
+        venueId != null -> saved("venueId:$venueId")
+        else -> null
+    }
+
+    /** Cards loaded this session, in memory only, for half an hour. */
+    private val detailsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<PlaceDetails, Long>>()
+
+    private fun saved(key: String): PlaceDetails? =
+        detailsCache[key]?.takeIf { System.currentTimeMillis() - it.second < 30 * 60 * 1000L }?.first
+
+    private suspend fun cachedDetails(kind: String, value: String): PlaceDetails {
+        val key = "$kind:$value"
+        saved(key)?.let { return it }
+        val d = details(mapOf(kind to value))
+        detailsCache[key] = d to System.currentTimeMillis()
+        if (detailsCache.size > 200) detailsCache.entries.minByOrNull { it.value.second }?.let { detailsCache.remove(it.key) }
+        return d
+    }
+
+    @Volatile private var warmed = false
+
+    /** Starts a placeDetails server when the map opens, so the first card doesn't wait a few seconds
+     *  for one to boot. Asks Google nothing (free); once per app launch. */
+    suspend fun warmUp() {
+        if (warmed) return
+        warmed = true
+        runCatching { Backend.call("placeDetails", mapOf("warm" to true)) }
+    }
 
     private suspend fun details(args: Map<String, String>): PlaceDetails {
         val d = Backend.call("placeDetails", args, "Couldn't load this place. Check your connection.")

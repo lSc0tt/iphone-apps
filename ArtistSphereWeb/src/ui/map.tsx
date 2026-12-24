@@ -58,6 +58,8 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const pinLayer = useRef<L.LayerGroup | null>(null);
+  /** The tapped pin: the one real marker, over the dots. */
+  const picked = useRef<L.Marker | null>(null);
   const [selection, setSelection] = useState<string | null>(null);
   const [google, setGoogle] = useState<NearbyPlace[]>([]);
   const searched = useRef<L.LatLngBounds[]>([]);
@@ -107,6 +109,7 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
     }).on("tileerror", (e: L.TileErrorEvent) => setError(friendly((e as any).error))).addTo(m);
     pinLayer.current = L.layerGroup().addTo(m);
     map.current = m;
+    Places.warmUp();
 
     // Google's data credit, and the places on screen, after the map settles.
     let timer = 0;
@@ -183,28 +186,44 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
   ];
   const pinsKey = pins.map((p) => `${p.key}${p.booked ? "*" : ""}`).join("|");
 
-  // The pins: dots with a black ring (cyan, or lime where booked); the tapped one bigger, with its name.
+  // The pins: dots with a black ring (cyan, or lime where booked), all drawn on one canvas rather than
+  // an element per pin (hundreds of those made dragging and zooming stutter), and only redrawn when
+  // the pins change, not when one is tapped. Later dots are drawn on top: Google places, then Artist
+  // Sphere venues, then booked ones.
+  const byKey = useMemo(() => new Map(pins.map((p) => [p.key, p])), [pinsKey]);
   useEffect(() => {
     const layer = pinLayer.current;
     if (!layer) return;
     layer.clearLayers();
-    for (const p of pins) {
-      const selected = p.key === selection;
-      const size = selected ? 46 : 30;
-      const marker = L.marker(p.at, {
-        icon: L.divIcon({ className: `map-dot${p.booked ? " booked" : ""}${selected ? " selected" : ""}`, html: "<i></i>", iconSize: [size, size], iconAnchor: [size / 2, size / 2] }),
-        title: p.name, keyboard: true, riseOnHover: true,
-        // Booked venues on top, then Artist Sphere venues, then Google places.
-        zIndexOffset: selected ? 3000 : p.booked ? 2000 : p.listed ? 1000 : 0,
+    const canvas = L.canvas({ padding: 0.5, tolerance: 8 });
+    const order = (p: Pin) => (p.booked ? 2 : 0) + (p.listed ? 1 : 0);
+    for (const p of [...pins].sort((a, b) => order(a) - order(b))) {
+      L.circleMarker(p.at, {
+        renderer: canvas, radius: 8.75, weight: 2.5, color: "#000", opacity: 1,
+        fillColor: p.booked ? "#C6FF1A" : "#00E5FF", fillOpacity: 1,
       }).on("click", (e) => { L.DomEvent.stopPropagation(e); setSelection(p.key); }).addTo(layer);
-      if (selected) marker.bindTooltip((p.booked ? "Booked · " : "") + p.name, { permanent: true, direction: "top", offset: [0, -22], className: "map-name" }).openTooltip();
+      L.circleMarker(p.at, { renderer: canvas, radius: 3, stroke: false, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(layer);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinsKey, selection]);
+  }, [pinsKey]);
+
+  // The tapped pin: bigger, with its name over it.
+  useEffect(() => {
+    picked.current?.remove();
+    picked.current = null;
+    const m = map.current;
+    const p = selection ? byKey.get(selection) : undefined;
+    if (!m || !p) return;
+    picked.current = L.marker(p.at, {
+      icon: L.divIcon({ className: `map-dot${p.booked ? " booked" : ""} selected`, html: "<i></i>", iconSize: [46, 46], iconAnchor: [23, 23] }),
+      title: p.name, keyboard: false, interactive: false, zIndexOffset: 3000,
+    }).addTo(m);
+    picked.current.bindTooltip((p.booked ? "Booked · " : "") + p.name, { permanent: true, direction: "top", offset: [0, -22], className: "map-name" }).openTooltip();
+  }, [selection, byKey]);
 
   // The tapped pin's card. An unclaimed page (made from public listings) shows Google's card for the
   // same place, with its photos, reviews and hours, as before the page existed.
-  const pin = pins.find((p) => p.key === selection);
+  const pin = selection ? byKey.get(selection) : undefined;
   const venue = selection?.startsWith("as:") ? pinned.find((v) => `as:${v.id}` === selection) : undefined;
   const match = venue ? twin(venue) : undefined;
   const place = match ?? (selection?.startsWith("g:") ? google.find((p) => `g:${p.id}` === selection) : undefined);
@@ -250,10 +269,12 @@ function VenuePinCard({ title, subtitle, booked, googleID, lookupVenueID, venue,
   lookupVenueID?: string;
   venue?: VenueProfile; onOpenVenue?: (v: VenueProfile) => void;
 }) {
-  const [details, setDetails] = useState<PlaceDetails | null>(null);
+  // A card opened in the last half hour shows at once.
+  const [details, setDetails] = useState<PlaceDetails | null>(() => Places.detailsSaved(googleID, lookupVenueID));
   const [problem, setProblem] = useState<string | null>(null);
   const [showWeek, setShowWeek] = useState(false);
   useEffect(() => {
+    if (details) return;
     if (googleID) Places.details(googleID).then(setDetails, (e) => setProblem(friendly(e)));
     else if (lookupVenueID) Places.detailsForVenue(lookupVenueID).then(setDetails, (e) => setProblem(friendly(e)));
   }, [googleID, lookupVenueID]);
