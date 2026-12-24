@@ -10,7 +10,7 @@
 }
 
 :root {
-  --pink: #fe0557;
+  --pink: #ff2e93; /* Neon Afterhours primary pink, the same as the apps */
   --bg: #000;
   --fg: #f4f4f4;
   --gray: #8e8e93;
@@ -36,7 +36,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible {
 
 .skip {
   position: absolute; left: 12px; top: -60px; z-index: 50;
-  padding: 10px 16px; border-radius: 10px; background: var(--pink); color: #fff; text-decoration: none;
+  padding: 10px 16px; border-radius: 10px; background: var(--pink); color: #000; text-decoration: none;
 }
 .skip:focus { top: 12px; }
 
@@ -111,7 +111,7 @@ footer a:hover { color: #fff; }
 .lede { font-size: 20px; line-height: 1.5; color: var(--gray); max-width: 30em; margin: 0 0 36px; }
 .hero .soon {
   display: inline-block; padding: 14px 26px; border-radius: 999px;
-  background: var(--pink); color: #fff; font-weight: 700; font-size: 18px;
+  background: var(--pink); color: #000; font-weight: 700; font-size: 18px;
 }
 .hero .note { color: var(--gray); }
 .globe { width: 100%; max-width: 480px; height: auto; justify-self: end; }
@@ -164,16 +164,16 @@ footer a:hover { color: #fff; }
 .desktop p { color: var(--gray); font-size: 19px; max-width: 30em; margin: 0 0 28px; }
 .cta {
   display: inline-block; padding: 14px 26px; border-radius: 999px;
-  background: var(--pink); color: #fff; font-weight: 700; font-size: 18px; text-decoration: none;
+  background: var(--pink); color: #000; font-weight: 700; font-size: 18px; text-decoration: none;
 }
-.cta:hover { background: #ff2a72; }
+.cta:hover { background: #ff4fa5; }
 .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .steps li { position: relative; padding: 14px 0 14px 44px; border-bottom: 1px solid var(--line); color: var(--gray); counter-increment: step; }
 .steps li:last-child { border-bottom: 0; }
 .steps li b { color: #fff; font-weight: 600; }
 .steps li::before {
   content: counter(step); position: absolute; left: 0; top: 14px;
-  width: 28px; height: 28px; border-radius: 50%; background: var(--pink); color: #fff;
+  width: 28px; height: 28px; border-radius: 50%; background: var(--pink); color: #000;
   font: 600 15px/28px var(--round); text-align: center;
 }
 
@@ -255,7 +255,7 @@ footer a:hover { color: #fff; }
 .event .receipt { max-width: 420px; margin-bottom: 8px; }
 .cta {
   margin-top: 16px; padding: 15px 30px; border: 0; border-radius: 999px;
-  background: var(--pink); color: #fff; font: 700 18px/1 var(--round); cursor: pointer;
+  background: var(--pink); color: #000; font: 700 18px/1 var(--round); cursor: pointer;
 }
 .cta:disabled { background: var(--hover); color: var(--gray); cursor: default; }
 

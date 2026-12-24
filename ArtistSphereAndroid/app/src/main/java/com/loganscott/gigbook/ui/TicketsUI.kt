@@ -120,7 +120,7 @@ private fun EventRow(e: EventListing, onClick: () -> Unit) {
 fun EventDateBadge(date: Instant) {
     Column(Modifier.size(48.dp, 52.dp).clip(RoundedCornerShape(8.dp)).background(PinkSoft), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(java.time.format.DateTimeFormatter.ofPattern("MMM").withZone(java.time.ZoneId.systemDefault()).format(date).uppercase(),
-            Modifier.fillMaxWidth().background(Pink).padding(vertical = 2.dp), color = Color.White,
+            Modifier.fillMaxWidth().background(Pink).padding(vertical = 2.dp), color = OnPink,
             style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(date.atZone(java.time.ZoneId.systemDefault()).dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

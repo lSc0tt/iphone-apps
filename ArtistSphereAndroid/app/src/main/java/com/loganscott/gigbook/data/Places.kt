@@ -24,6 +24,39 @@ data class NearbyPlace(
     val mapsURL: String,
 )
 
+/** What the venue map's tapped-pin card shows about a place on Google Maps (placeDetails in
+ *  firebase/functions/places.js). Photo links carry no API key. Same as the iPhone PlaceDetails. */
+data class PlaceDetails(
+    val name: String = "", val type: String = "", val address: String = "", val phone: String = "", val website: String = "",
+    val mapsURL: String = "", val rating: Double? = null, val ratingCount: Int = 0, val price: String = "",
+    val openNow: Boolean? = null, val hours: List<String> = emptyList(), val about: String = "", val whatPeopleSay: String = "",
+    /** Kinds of music, worked out from Google's summaries and reviews. */
+    val music: List<String> = emptyList(),
+    /** Who plays there ("Live bands", "DJs", ...), and what the DJs play, worked out the same way. */
+    val performers: List<String> = emptyList(), val djStyles: List<String> = emptyList(),
+    val reviews: List<Review> = emptyList(),
+    /** The place's main photo (the first one on its Google listing). */
+    val photos: List<Photo> = emptyList(),
+) {
+    data class Photo(val url: String, val by: String)
+    data class Review(val author: String, val rating: Int?, val whenText: String, val text: String)
+
+    /** Today's line of the weekly hours ("Friday: 5 PM – 2 AM"), without the day. */
+    val hoursToday: String?
+        get() {
+            val day = java.time.LocalDate.now().dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)
+            return hours.firstOrNull { it.startsWith(day) }?.substringAfter(":")?.trim()
+        }
+}
+
+private object MapMathWrap {
+    fun lon(l: Double): Double {
+        var x = l % 360
+        if (x > 180) x -= 360 else if (x < -180) x += 360
+        return x
+    }
+}
+
 /**
  * Venue and address search, music venues near a spot, driving distance and the map pictures, with
  * Google Maps. The Google key never comes to the phone: these go through the placesSearch,
@@ -33,6 +66,12 @@ data class NearbyPlace(
 object Places {
     /** Where the map tiles come from (a Hosting rewrite to the mapTiles function). */
     const val TILES = "https://artistsphere.app/api/maptiles"
+    /** Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js), like the iPhone. */
+    const val STYLE = "venues"
+    /** Bumped with the iPhone's GoogleTiles.version when TILE_STYLES changes, so old map squares aren't reused. */
+    const val STYLE_VERSION = 4
+
+    fun tileURL(z: Int, x: Int, y: Int) = "$TILES/$z/$x/$y?style=$STYLE&v=$STYLE_VERSION"
 
     /** Places matching a name or address. With `near` (latitude, longitude), ones around there come first. */
     suspend fun search(query: String, near: Pair<Double, Double>? = null): List<Place> {
@@ -69,6 +108,49 @@ object Places {
         }
     }
 
+    /** Every bar, club, music venue, theater and event space in a map area (up to about a big city
+     *  across), through the placesInArea function, which searches the area as a grid of squares at once. */
+    suspend fun inArea(north: Double, south: Double, east: Double, west: Double): List<NearbyPlace> {
+        val d = Backend.call("placesInArea", mapOf(
+            "north" to north.coerceIn(-85.0, 85.0), "south" to south.coerceIn(-85.0, 85.0),
+            "east" to MapMathWrap.lon(east), "west" to MapMathWrap.lon(west),
+        ), "Couldn't load bars and clubs here. Check your connection.")
+        return (d["places"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().mapNotNull {
+            val id = it["id"] as? String
+            if (id.isNullOrEmpty()) return@mapNotNull null
+            NearbyPlace(
+                id = id,
+                name = it["name"] as? String ?: "",
+                address = it["address"] as? String ?: "",
+                type = it["type"] as? String ?: "",
+                latitude = (it["latitude"] as? Number)?.toDouble() ?: return@mapNotNull null,
+                longitude = (it["longitude"] as? Number)?.toDouble() ?: return@mapNotNull null,
+                mapsURL = it["mapsURL"] as? String ?: "",
+            )
+        }
+    }
+
+    /** What the venue map's tapped-pin card shows about a Google place, from the placeDetails function. */
+    suspend fun details(id: String): PlaceDetails {
+        val d = Backend.call("placeDetails", mapOf("id" to id), "Couldn't load this place. Check your connection.")
+        fun s(k: String) = d[k] as? String ?: ""
+        fun list(k: String) = (d[k] as? List<*>).orEmpty().filterIsInstance<String>()
+        return PlaceDetails(
+            name = s("name"), type = s("type"), address = s("address"), phone = s("phone"), website = s("website"),
+            mapsURL = s("mapsURL"), rating = (d["rating"] as? Number)?.toDouble(), ratingCount = (d["ratingCount"] as? Number)?.toInt() ?: 0,
+            price = s("price"), openNow = d["openNow"] as? Boolean, hours = list("hours"), about = s("about"),
+            whatPeopleSay = s("whatPeopleSay"), music = list("music"), performers = list("performers"), djStyles = list("djStyles"),
+            reviews = (d["reviews"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { r ->
+                val text = r["text"] as? String
+                if (text.isNullOrEmpty()) null
+                else PlaceDetails.Review(r["author"] as? String ?: "A Google user", (r["rating"] as? Number)?.toInt(), r["when"] as? String ?: "", text)
+            },
+            photos = (d["photos"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { p ->
+                (p["url"] as? String)?.takeIf { it.startsWith("https://") }?.let { PlaceDetails.Photo(it, p["by"] as? String ?: "") }
+            },
+        )
+    }
+
     /** Driving distance in miles between two points. */
     suspend fun drivingMiles(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double): Double {
         val d = Backend.call("drivingMiles", mapOf(
@@ -93,7 +175,7 @@ object Places {
     suspend fun attribution(zoom: Int, north: Double, south: Double, east: Double, west: Double): String {
         val headers = tileHeaders()
         return withContext(Dispatchers.IO) {
-            val q = "zoom=${zoom.coerceIn(0, 22)}&north=${north.coerceIn(-89.9, 89.9)}&south=${south.coerceIn(-89.9, 89.9)}" +
+            val q = "style=$STYLE&zoom=${zoom.coerceIn(0, 22)}&north=${north.coerceIn(-89.9, 89.9)}&south=${south.coerceIn(-89.9, 89.9)}" +
                 "&east=${east.coerceIn(-180.0, 180.0)}&west=${west.coerceIn(-180.0, 180.0)}"
             val c = URL("$TILES/viewport?$q").openConnection() as HttpURLConnection
             try {

@@ -1,4 +1,6 @@
-/* Artist Sphere for the web and desktop: the website's look (black, pink, Fredoka headings). */
+/* Artist Sphere for the web and desktop: the "Neon Afterhours" theme, the same as the iPhone app's
+   Brand.swift (branding/Neon Afterhours Theme Design Board.png). Hot pink on black, black text on
+   pink, a magenta flash for likes and badges, laser cyan for unread dots and map pins. */
 
 @font-face {
   font-family: "Fredoka";
@@ -9,15 +11,27 @@
 }
 
 :root {
-  --pink: #fe0557;
-  --pink-soft: rgba(254, 5, 87, 0.16);
+  /* Primary pink: buttons, links, the logo, toggles. */
+  --pink: #ff2e93;
+  --pink-soft: rgba(255, 46, 147, 0.16);
+  /* Secondary pink, magenta (likes, badges), laser cyan (unread, map pins), acid lime (booked pins). */
+  --pink-2: #ff6fb5;
+  --magenta: #ff1fd2;
+  --cyan: #00e5ff;
+  --lime: #c6ff1a;
+  /* Text on pink: black reads at 6.1:1, white only 3.5:1. */
+  --on-pink: #000;
+  /* The edge of a selected or featured card: primary pink at 45%. */
+  --glow: rgba(255, 46, 147, 0.45);
   --bg: #000;
-  --panel: #111113;
-  --card: #1c1c1e;
-  --card-2: #26262a;
+  /* Rows, raised cards, a step up from those, and dividers. */
+  --panel: #0f0b0d;
+  --card: #1a1317;
+  --card-2: #261c22;
   --fg: #f4f4f4;
-  --gray: #8e8e93;
-  --line: #2c2c2e;
+  /* Secondary text: a pale pink. */
+  --gray: #f0bfd8;
+  --line: #2e272b;
   --good: #34c759;
   --warn: #ff9f0a;
   --bad: #ff453a;
@@ -157,7 +171,7 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 }
 .btn.full { width: 100%; }
 .btn.small { min-height: 32px; padding: 0 14px; font-size: 14px; border-radius: 16px; }
-.btn.primary { background: var(--pink); color: #fff; }
+.btn.primary { background: var(--pink); color: var(--on-pink); }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.1); }
 .btn.secondary { background: var(--card); border-color: var(--line); color: var(--fg); }
 .btn.secondary:hover:not(:disabled) { background: var(--card-2); }
@@ -167,9 +181,9 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 
 .badge {
   display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
-  border-radius: 9px; background: var(--pink); color: #fff; font-size: 11px; font-weight: 700; line-height: 1;
+  border-radius: 9px; background: var(--magenta); color: var(--on-pink); font-size: 11px; font-weight: 700; line-height: 1;
 }
-.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--pink); flex-shrink: 0; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cyan); flex-shrink: 0; }
 
 .spinner { display: inline-block; width: 26px; height: 26px; border: 3px solid var(--line); border-top-color: var(--pink); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle; }
 .spinner.small { width: 16px; height: 16px; border-width: 2px; }
@@ -211,23 +225,59 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 .search:focus-within { border-color: var(--pink); }
 
 /* Discover's venue map (ui/map.tsx). Google's logo and data credit stay uncovered, bottom left. */
-.venue-map { position: relative; height: min(68vh, 640px); min-height: 360px; margin: 0 16px 16px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
-.map-box { position: absolute; inset: 0; background: #e8e6e1; }
-.map-box .leaflet-control-zoom a { background: var(--card); color: var(--fg); border-color: var(--line); }
+.venue-map { position: relative; height: min(72vh, 680px); min-height: 380px; margin: 0 16px 16px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #000; }
+.map-box { position: absolute; inset: 0; background: #000; }
+.map-box .leaflet-control-zoom a { background: var(--card); color: var(--pink); border-color: var(--line); }
 .map-top { position: absolute; top: 10px; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; z-index: 500; }
-.map-chip { pointer-events: auto; display: flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 18px; background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
-.map-chip:hover:not(:disabled) { background: var(--card-2); }
+.map-spinner { display: inline-flex; padding: 8px; border-radius: 50%; background: rgba(0, 0, 0, 0.85); border: 1px solid rgba(255, 46, 147, 0.6); color: var(--pink); }
 .map-credit { position: absolute; left: 10px; bottom: 5px; display: flex; align-items: flex-end; gap: 8px; z-index: 500; pointer-events: none; }
 .map-credit img { height: 18px; width: auto; }
-.map-credit span { font-size: 10px; color: #3c4043; background: rgba(255, 255, 255, 0.75); padding: 0 4px; border-radius: 3px; }
-.map-error { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); max-width: 90%; padding: 6px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.8); color: #fff; font-size: 13px; z-index: 500; text-align: center; }
-.map-card { position: absolute; left: 10px; right: 10px; bottom: 34px; max-width: 420px; margin: 0 auto; z-index: 600; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); }
-.map-card-head { padding-right: 34px; }
-.map-card-close { position: absolute; top: 6px; right: 6px; }
-/* Leaflet moves the marker element with `transform`, so the teardrop shape is on the inner <i>. */
-.map-pin i { display: block; width: 100%; height: 100%; box-sizing: border-box; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
-.map-pin.listed i { background: var(--pink); }
-.map-pin.google i { background: #5f6368; }
+.map-credit span { font-size: 10px; color: #fff; background: rgba(0, 0, 0, 0.75); padding: 0 4px; border-radius: 3px; }
+.map-error { max-width: 90%; padding: 6px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.8); color: #fff; font-size: 13px; text-align: center; }
+/* Pins (branding/Neon Afterhours map pins.png): a dot with a black ring, laser cyan (acid lime where
+   you have a booked gig) with a white centre; the tapped one bigger, with a glow, a white ring and a black centre. */
+.map-dot { background: none; border: 0; }
+.map-dot i { position: absolute; left: 5px; top: 5px; width: 20px; height: 20px; border-radius: 50%; box-sizing: border-box; border: 2.5px solid #000;
+  background: radial-gradient(circle, #fff 0 3px, var(--cyan) 3.5px); }
+.map-dot.booked i { background: radial-gradient(circle, #fff 0 3px, var(--lime) 3.5px); }
+.map-dot.selected i { left: 7px; top: 7px; width: 32px; height: 32px; border: 2px solid #000;
+  background: radial-gradient(circle, #000 0 4px, var(--cyan) 4.5px 10px, #fff 10.5px); box-shadow: 0 0 0 7px rgba(0, 229, 255, 0.22); }
+.map-dot.selected.booked i { background: radial-gradient(circle, #000 0 4px, var(--lime) 4.5px 10px, #fff 10.5px); box-shadow: 0 0 0 7px rgba(198, 255, 26, 0.22); }
+.leaflet-tooltip.map-name { background: var(--card); color: #fff; border: 1px solid var(--glow); border-radius: 8px; font-weight: 600; box-shadow: none; }
+.leaflet-tooltip.map-name::before { display: none; }
+/* The tapped pin's card (VenuePinCard): a raised card with the pink glow ring, over the bottom of the map. */
+.pin-card { position: absolute; left: 10px; right: 10px; bottom: 30px; max-width: 460px; max-height: 70%; margin: 0 auto; overflow-y: auto; z-index: 600;
+  background: var(--card); border: 1.5px solid var(--glow); border-radius: 24px; box-shadow: 0 0 18px var(--glow); }
+.pin-card-close { position: absolute; top: 10px; right: 10px; z-index: 2; background: rgba(0, 0, 0, 0.6); }
+.pin-body { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+.pin-body section { display: flex; flex-direction: column; gap: 8px; }
+.pin-body h3 { margin: 0; font: 600 12px/1 -apple-system, system-ui, sans-serif; letter-spacing: 2px; color: rgba(240, 191, 216, 0.8); }
+.pin-body h2 { margin: 0; font-size: 22px; color: #fff; }
+.pin-photo { position: relative; height: 210px; border-radius: 16px; overflow: hidden; background: var(--panel); display: flex; align-items: center; justify-content: center; }
+.pin-photo img { width: 100%; height: 100%; object-fit: cover; }
+.pin-photo span { position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 9px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 11px; }
+.pin-head { display: flex; flex-direction: column; gap: 8px; }
+.pin-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pin-badge { padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 800; letter-spacing: 1px; color: #000; flex-shrink: 0; }
+.pin-badge.lime { background: var(--lime); }
+.pin-badge.cyan { background: var(--cyan); }
+.pin-badge.outline { color: var(--gray); border: 1.5px solid var(--line); }
+.pin-kind { flex: 1; min-width: 0; color: var(--pink); font-size: 13px; font-weight: 700; letter-spacing: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-rating { display: inline-flex; align-items: center; gap: 3px; color: var(--pink); font-weight: 700; font-size: 13px; flex-shrink: 0; }
+.pin-rating small { color: var(--gray); font-weight: 400; }
+.pin-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pin-chips span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-weight: 600; font-size: 14px; border: 1.5px solid; }
+.pin-chips span i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pin-chips.cyan span { color: var(--cyan); border-color: rgba(0, 229, 255, 0.8); }
+.pin-chips.pink span { color: var(--pink); border-color: rgba(255, 46, 147, 0.8); }
+.pin-review { padding: 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.pin-hours { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: none; color: #fff; text-align: left; }
+.pin-hours svg { color: var(--pink); }
+.pin-buttons { display: flex; flex-direction: column; gap: 12px; }
+.pin-buttons .btn { min-height: 50px; border-radius: 14px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+.btn.outline { background: none; border: 1.5px solid var(--pink); color: var(--pink); }
+.faint { opacity: 0.7; font-size: 11px; }
+.clamp6 { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 
 .card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--card); }
 .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 2px 0; background: none; border: 0; text-align: left; }
@@ -299,7 +349,7 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 .post-actions { display: flex; align-items: center; gap: 4px; }
 .action { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 0; border-radius: 16px; background: none; color: var(--gray); }
 .action:hover { background: var(--card); color: var(--fg); }
-.action.liked { color: var(--pink); }
+.action.liked { color: var(--magenta); }
 .place-line { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--fg); }
 .place-line:hover { text-decoration: underline; }
 .gig-box { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; background: var(--pink-soft); }
@@ -359,7 +409,7 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 .tile { position: relative; aspect-ratio: 1 / 1; border: 0; padding: 0; overflow: hidden; background: var(--card); }
 .tile img { width: 100%; height: 100%; object-fit: cover; transition: opacity 0.15s; }
 .tile:hover img { opacity: 0.85; }
-.tile-gig { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #fff; background: linear-gradient(135deg, var(--pink), #a0005c); font-size: 11px; }
+.tile-gig { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #fff; background: linear-gradient(135deg, var(--pink), var(--magenta)); font-size: 11px; }
 .tile-text { display: block; width: 100%; height: 100%; padding: 8px; background: var(--pink-soft); font-size: 12px; text-align: left; overflow: hidden; }
 .tile-badge { position: absolute; top: 6px; right: 6px; color: #fff; filter: drop-shadow(0 1px 2px #000); }
 .tile-place { position: absolute; left: 4px; bottom: 4px; max-width: calc(100% - 8px); padding: 1px 6px; border-radius: 9px; background: rgba(0, 0, 0, 0.55); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -375,7 +425,7 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 .bubble-row { display: flex; flex-direction: column; align-items: flex-start; max-width: 80%; gap: 2px; }
 .bubble-row.mine { align-self: flex-end; align-items: flex-end; }
 .bubble { padding: 8px 12px; border-radius: 16px; background: var(--card); }
-.bubble-row.mine .bubble { background: var(--pink); color: #fff; }
+.bubble-row.mine .bubble { background: var(--pink); color: var(--on-pink); }
 .chat-head { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 20px; text-align: center; }
 
 /* Pay */
@@ -390,7 +440,7 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 
 /* Tickets */
 .date-badge { display: flex; flex-direction: column; width: 48px; height: 54px; flex-shrink: 0; border-radius: 8px; overflow: hidden; background: var(--pink-soft); text-align: center; }
-.date-badge span { background: var(--pink); color: #fff; font-size: 11px; font-weight: 700; padding: 2px 0; }
+.date-badge span { background: var(--pink); color: var(--on-pink); font-size: 11px; font-weight: 700; padding: 2px 0; }
 .date-badge b { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 18px; }
 .event-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 0; background: none; border: 0; text-align: left; }
 .event-card { display: flex; gap: 12px; padding: 12px; border-radius: 12px; background: var(--card); }
@@ -400,7 +450,7 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 .tier { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .guest { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-.ticket { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px; border-radius: 16px; background: #fff; color: #000; border: 1px solid rgba(254, 5, 87, 0.3); }
+.ticket { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px; border-radius: 16px; background: #fff; color: #000; border: 1px solid rgba(255, 46, 147, 0.3); }
 .ticket .spread { width: 100%; }
 .ticket.void .qr { opacity: 0.25; }
 .ticket code { color: #444; font-size: 13px; }

@@ -83,21 +83,46 @@ fun NavHost(nav: Navigator, active: Boolean = true) {
 
 // MARK: Look
 
-/**
- * The logo's magenta pink (#FE0557), so the app icon and highlights match. The iPhone app's
- * Color.brand and the web app's --pink are the same, so highlights match everywhere.
- */
-val Pink = Color(0xFFFE0557)
-val PinkSoft = Color(0x29FE0557)
-/** A darker shade of the pink, for the far end of gradients. */
-val PinkDark = Color(0xFFA8003A)
+// The "Neon Afterhours" theme, the same as the iPhone app's Brand.swift and the web app's app.css
+// (branding/Neon Afterhours Theme Design Board.png): hot pink on black, always dark.
+
+/** Primary pink (#FF2E93): buttons, links, the logo, toggles. */
+val Pink = Color(0xFFFF2E93)
+val PinkSoft = Color(0x29FF2E93)
+/** Secondary pink (#FF6FB5). */
+val PinkSecondary = Color(0xFFFF6FB5)
+/** Magenta accent (#FF1FD2): the like heart, badges, the far end of the pink fade. */
+val NeonMagenta = Color(0xFFFF1FD2)
+val PinkDark = NeonMagenta
+/** Laser cyan (#00E5FF): unread dots and the venue map's pins. */
+val LaserCyan = Color(0xFF00E5FF)
+/** Acid lime (#C6FF1A): venue map pins where you have an upcoming booked gig. */
+val AcidLime = Color(0xFFC6FF1A)
+/** Text on pink: black reads at 6.1:1 on the pink, white only 3.5:1. */
+val OnPink = Color.Black
+/** Rows (#0F0B0D), raised cards (#1A1317), dividers (#2E272B), secondary text (#F0BFD8). */
+val RowSurface = Color(0xFF0F0B0D)
+val Raised = Color(0xFF1A1317)
+val BorderLine = Color(0xFF2E272B)
+val TextSecondary = Color(0xFFF0BFD8)
+/** The edge of a selected or featured card: primary pink at 45%. */
+val GlowRing = Color(0x73FF2E93)
 
 @Composable
 fun ArtistSphereTheme(content: @Composable () -> Unit) {
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    // The same pink in light and dark mode: the logo itself is this pink on black.
-    val scheme = if (dark) darkColorScheme(primary = Pink, secondary = Pink, onPrimary = Color.White, onSecondary = Color.White)
-    else lightColorScheme(primary = Pink, secondary = Pink, onPrimary = Color.White, onSecondary = Color.White)
+    // Always the black-and-pink dark look, whatever the phone's setting, like the iPhone app.
+    val scheme = darkColorScheme(
+        primary = Pink, onPrimary = OnPink, secondary = Pink, onSecondary = OnPink,
+        tertiary = LaserCyan, onTertiary = Color.Black, error = Color(0xFFFF453A),
+        background = Color.Black, onBackground = Color(0xFFF4F4F4),
+        surface = Color.Black, onSurface = Color(0xFFF4F4F4),
+        surfaceVariant = Raised, onSurfaceVariant = TextSecondary,
+        surfaceContainerLowest = Color.Black, surfaceContainerLow = RowSurface, surfaceContainer = RowSurface,
+        surfaceContainerHigh = Raised, surfaceContainerHighest = Raised,
+        outline = BorderLine, outlineVariant = BorderLine,
+        primaryContainer = PinkSoft, onPrimaryContainer = Pink,
+        secondaryContainer = Raised, onSecondaryContainer = Color(0xFFF4F4F4),
+    )
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
@@ -419,7 +444,7 @@ fun ReportBlockMenu(target: String, kind: String, name: String, onBlocked: () ->
 /** An icon with a small red count, for the top bar. */
 @Composable
 fun BadgedIcon(icon: ImageVector, count: Int, label: String) {
-    BadgedBox(badge = { if (count > 0) Badge { Text(if (count > 99) "99+" else "$count") } }) { Icon(icon, label) }
+    BadgedBox(badge = { if (count > 0) Badge(containerColor = NeonMagenta, contentColor = OnPink) { Text(if (count > 99) "99+" else "$count") } }) { Icon(icon, label) }
 }
 
 @Composable

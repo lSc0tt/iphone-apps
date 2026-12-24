@@ -33,6 +33,35 @@ const TILES = location.hostname === "localhost" || location.hostname === "127.0.
   ? "https://artistsphere.app/api/maptiles"
   : "/api/maptiles";
 
+/** Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js), like
+ * the iPhone. The version is bumped with the iPhone's when TILE_STYLES changes. */
+const STYLE = "venues";
+const STYLE_VERSION = 4;
+
+/** What the venue map's tapped-pin card shows about a place on Google Maps (placeDetails in
+ * firebase/functions/places.js). Photo links carry no API key. Same as the iPhone PlaceDetails. */
+export interface PlaceDetails {
+  name: string; type: string; address: string; phone: string; website: string; mapsURL: string;
+  rating: number | null; ratingCount: number; price: string; openNow: boolean | null; hours: string[];
+  about: string; whatPeopleSay: string;
+  /** Kinds of music, worked out from Google's summaries and reviews. */
+  music: string[];
+  /** Who plays there ("Live bands", "DJs", ...), and what the DJs play, worked out the same way. */
+  performers: string[]; djStyles: string[];
+  reviews: { author: string; rating: number | null; when: string; text: string }[];
+  /** The place's main photo (the first one on its Google listing). */
+  photos: { url: string; by: string }[];
+}
+
+/** Today's line of the weekly hours ("Friday: 5 PM – 2 AM"), without the day. */
+export function hoursToday(d: PlaceDetails): string | null {
+  const day = new Date().toLocaleDateString("en-US", { weekday: "long" });
+  const line = d.hours.find((h) => h.startsWith(day));
+  return line ? line.slice(line.indexOf(":") + 1).trim() : null;
+}
+
+const wrap = (lon: number) => { let l = lon % 360; if (l > 180) l -= 360; else if (l < -180) l += 360; return l; };
+
 /** The headers that prove a tile request is from a signed-in person on the real site. */
 async function tileHeaders(): Promise<Record<string, string>> {
   const user = auth.currentUser;
@@ -90,6 +119,39 @@ export const Places = {
         : []);
   },
 
+  /** Every bar, club, music venue, theater and event space in a map area (up to about a big city
+   * across), through the placesInArea function, which searches the area as a grid of squares at once. */
+  async inArea(north: number, south: number, east: number, west: number): Promise<NearbyPlace[]> {
+    const clamp = (v: number) => Math.max(-85, Math.min(85, v));
+    const d = await call<{ places?: unknown[] }>("placesInArea", { north: clamp(north), south: clamp(south), east: wrap(east), west: wrap(west) },
+      "Couldn't load bars and clubs here. Check your connection.");
+    return (d.places ?? []).flatMap((p: any) =>
+      typeof p?.id === "string" && p.id && typeof p?.latitude === "number" && typeof p?.longitude === "number"
+        ? [{
+          id: p.id, name: String(p.name ?? ""), address: String(p.address ?? ""), type: String(p.type ?? ""),
+          latitude: p.latitude, longitude: p.longitude, mapsURL: String(p.mapsURL ?? ""),
+        }]
+        : []);
+  },
+
+  /** What the venue map's tapped-pin card shows about a Google place, from the placeDetails function. */
+  async details(id: string): Promise<PlaceDetails> {
+    const d = await call<Record<string, any>>("placeDetails", { id }, "Couldn't load this place. Check your connection.");
+    const s = (k: string) => (typeof d[k] === "string" ? d[k] : "");
+    const list = (k: string): string[] => (Array.isArray(d[k]) ? d[k].filter((x: unknown) => typeof x === "string") : []);
+    return {
+      name: s("name"), type: s("type"), address: s("address"), phone: s("phone"), website: s("website"), mapsURL: s("mapsURL"),
+      rating: typeof d.rating === "number" ? d.rating : null, ratingCount: typeof d.ratingCount === "number" ? d.ratingCount : 0,
+      price: s("price"), openNow: typeof d.openNow === "boolean" ? d.openNow : null, hours: list("hours"), about: s("about"),
+      whatPeopleSay: s("whatPeopleSay"), music: list("music"), performers: list("performers"), djStyles: list("djStyles"),
+      reviews: (Array.isArray(d.reviews) ? d.reviews : []).flatMap((r: any) => typeof r?.text === "string" && r.text
+        ? [{ author: String(r.author ?? "A Google user"), rating: typeof r.rating === "number" ? r.rating : null, when: String(r.when ?? ""), text: r.text }]
+        : []),
+      photos: (Array.isArray(d.photos) ? d.photos : []).flatMap((p: any) =>
+        typeof p?.url === "string" && p.url.startsWith("https://") ? [{ url: p.url, by: String(p.by ?? "") }] : []),
+    };
+  },
+
   /** Driving distance in miles between two points. */
   async drivingMiles(from: [number, number], to: [number, number]): Promise<number> {
     const d = await call<{ miles?: number }>("drivingMiles", {
@@ -105,7 +167,7 @@ export const Places = {
    * Google's Cache-Control allows.
    */
   async tile(z: number, x: number, y: number, signal?: AbortSignal): Promise<string | null> {
-    const r = await fetch(`${TILES}/${z}/${x}/${y}`, { headers: await tileHeaders(), signal });
+    const r = await fetch(`${TILES}/${z}/${x}/${y}?style=${STYLE}&v=${STYLE_VERSION}`, { headers: await tileHeaders(), signal });
     if (r.status === 404) return null;
     if (!r.ok) throw new MarketError(r.status === 429 ? "Too many map requests. Wait a few minutes." : "The map isn't loading right now.");
     return URL.createObjectURL(await r.blob());
@@ -115,6 +177,7 @@ export const Places = {
   async attribution(zoom: number, north: number, south: number, east: number, west: number): Promise<string> {
     const clamp = (v: number, lim: number) => Math.max(-lim, Math.min(lim, v));
     const q = new URLSearchParams({
+      style: STYLE,
       zoom: String(Math.max(0, Math.min(22, Math.round(zoom)))),
       north: String(clamp(north, 89.9)), south: String(clamp(south, 89.9)),
       east: String(clamp(east, 180)), west: String(clamp(west, 180)),

@@ -192,7 +192,7 @@ fun PostCard(post: Post, style: PostStyle = PostStyle.FEED, onGone: () -> Unit =
                     } catch (e: Exception) { notice = "Couldn't save the like: ${e.friendly}" }
                 }
             }) {
-                Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like", tint = if (liked) Pink else MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like", tint = if (liked) NeonMagenta else MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(" ${maxOf(0, post.likeCount + delta)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton({ if (style == PostStyle.FEED) nav.push { PostDetail(post, onGone) } }) {

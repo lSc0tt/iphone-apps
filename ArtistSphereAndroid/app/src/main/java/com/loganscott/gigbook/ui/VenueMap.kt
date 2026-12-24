@@ -1,13 +1,17 @@
 package com.loganscott.gigbook.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
@@ -17,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -41,22 +44,24 @@ import coil3.request.ImageRequest
 import com.loganscott.gigbook.R
 import com.loganscott.gigbook.data.*
 import com.loganscott.gigbook.logic.*
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 
 /**
- * Discover's venue map: Artist Sphere venues as pink pins, and "Search this area" for music venues,
- * bars and clubs on Google Maps (gray pins). Drawn from Google roadmap tiles that come through the
- * mapTiles function (data/Places.kt), so no Google key is ever in the app. The web version is
- * src/ui/map.tsx.
+ * Discover's venue map, the same as the iPhone VenueMapView: Google map tiles in the black-and-pink
+ * "venues" style (through the mapTiles function, so no Google key is in the app), every Artist Sphere
+ * venue plus the bars, clubs, music venues, theaters and event spaces on screen (placesInArea, loaded
+ * on their own once the map settles), as laser cyan dots, acid lime where you have an upcoming booked
+ * gig. Tapping a pin opens its card (VenuePinCard). The web version is src/ui/map.tsx.
  */
 @Composable
 fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfile) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
     // One 256-point tile, in pixels on this screen. The tiles themselves are 512 pixels, so they stay sharp.
     val tilePx = with(density) { 256.dp.toPx() }
 
@@ -69,23 +74,14 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
 
     var headers by remember { mutableStateOf<Map<String, String>?>(null) }
     var google by remember { mutableStateOf(emptyList<NearbyPlace>()) }
-    var selectedVenue by remember { mutableStateOf<VenueProfile?>(null) }
-    var selectedPlace by remember { mutableStateOf<NearbyPlace?>(null) }
+    // Areas already searched (north, south, east, west in world units), so they aren't searched again.
+    val searched = remember { mutableListOf<DoubleArray>() }
+    var selection by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
-    var moved by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var credit by remember { mutableStateOf("") }
 
     fun worldPx() = tilePx * 2.0.pow(zoom)
-    fun bounds(): DoubleArray { // north, south, east, west
-        val w = worldPx()
-        return doubleArrayOf(
-            MapMath.latOf((cy - size.height / 2.0 / w).coerceIn(0.0, 1.0)),
-            MapMath.latOf((cy + size.height / 2.0 / w).coerceIn(0.0, 1.0)),
-            MapMath.wrapLon(MapMath.lonOf(cx + size.width / 2.0 / w)),
-            MapMath.wrapLon(MapMath.lonOf(cx - size.width / 2.0 / w)),
-        )
-    }
     fun moveTo(lat: Double, lon: Double, z: Double) {
         cx = MapMath.worldX(lon); cy = MapMath.worldY(lat); zoom = z.coerceIn(3.0, 19.0)
     }
@@ -106,10 +102,11 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
         }
     }
 
+    val pinned = remember(venues) { venues.filter { it.latitude != null && it.longitude != null } }
+
     // Start where the person is: their city's venues, else the city itself, else every venue.
     LaunchedEffect(size != IntSize.Zero, venues.isNotEmpty()) {
         if (size == IntSize.Zero || placed) return@LaunchedEffect
-        val pinned = venues.filter { it.latitude != null && it.longitude != null }
         val here = city.trim().lowercase()
         val local = if (here.isEmpty()) emptyList() else pinned.filter { it.city.trim().lowercase() == here }
         when {
@@ -124,37 +121,67 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
         placed = true
     }
 
-    // Google's data credit for what's on screen, once the map settles.
+    // Whenever the map settles: Google's data credit, and every bar, club, music venue and event space
+    // on screen plus a margin (one search per new area: each costs money past Google's free monthly
+    // allowance), unless zoomed in a lot further, where a closer look can show more.
     LaunchedEffect(Unit) {
-        snapshotFlow { Triple(zoom.roundToInt(), (cx * 2000).roundToInt(), (cy * 2000).roundToInt()) }.collectLatest {
+        snapshotFlow { Triple(zoom.roundToInt(), (cx * 4000).roundToInt(), (cy * 4000).roundToInt()) }.collectLatest {
             if (size == IntSize.Zero) return@collectLatest
-            delay(600)
-            val b = bounds()
-            runCatching { Places.attribution(zoom.roundToInt(), b[0], b[1], b[2], b[3]) }.getOrNull()?.let { credit = it }
-        }
-    }
+            delay(250)
+            val w = worldPx()
+            val halfW = size.width / 2.0 / w
+            val halfH = size.height / 2.0 / w
+            val north = MapMath.latOf((cy - halfH).coerceIn(0.0, 1.0))
+            val south = MapMath.latOf((cy + halfH).coerceIn(0.0, 1.0))
+            runCatching {
+                Places.attribution(zoom.roundToInt(), north, south, MapMath.wrapLon(MapMath.lonOf(cx + halfW)), MapMath.wrapLon(MapMath.lonOf(cx - halfW)))
+            }.getOrNull()?.let { credit = it }
 
-    fun searchArea() {
-        if (searching) return
-        if (zoom < 9) { error = "Zoom in to a town or city first."; return }
-        searching = true; error = null
-        scope.launch {
+            // Wider than a big metro area: too many places for one look.
+            if (north - south >= 1.0 || searching) return@collectLatest
+            val visible = doubleArrayOf(cy - halfH, cy + halfH, cx + halfW, cx - halfW)
+            if (searched.any { r -> r[0] <= visible[0] && r[1] >= visible[1] && r[3] <= visible[3] && r[2] >= visible[2] && (r[2] - r[3]) < (visible[2] - visible[3]) * 3 }) return@collectLatest
+            // The screen plus a quarter of it on each side, within what one search covers.
+            val area = doubleArrayOf((cy - halfH * 1.5).coerceIn(0.0, 1.0), (cy + halfH * 1.5).coerceIn(0.0, 1.0), cx + halfW * 1.5, cx - halfW * 1.5)
+            searching = true
             try {
-                val lat = MapMath.latOf(cy); val lon = MapMath.wrapLon(MapMath.lonOf(cx))
-                val b = bounds()
-                val found = Places.nearby(lat, lon, MapMath.searchRadiusMiles(lat, lon, b[0], b[2]))
-                google = found
-                moved = false
-                if (found.isEmpty()) error = "No music venues, bars or clubs found here on Google Maps."
+                val found = Places.inArea(MapMath.latOf(area[0]), MapMath.latOf(area[1]), MapMath.lonOf(area[2]), MapMath.lonOf(area[3]))
+                searched.add(area)
+                google = (google.associateBy { it.id } + found.associateBy { it.id }).values.take(2000)
+                error = null
             } catch (e: Exception) { error = e.friendly }
             searching = false
         }
     }
+    LaunchedEffect(error) { if (error != null) { delay(5000); error = null } }
+
+    // Booked pins: accepted Artist Sphere bookings still to come, plus confirmed gigs in the gig
+    // tracker matched to a pin by name and place (a similar name within about 160 m, or any gig within 40 m).
+    val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant()
+    val bookedVenueIDs = BookingsModel.all
+        .filter { it.status == BookingStatus.ACCEPTED && it.date >= today && (it.artistId == Session.me || it.venueId == Session.me) }
+        .map { it.venueId }.toSet()
+    val gigSpots = GigStore.gigs
+        .filter { it.status == GigStatus.CONFIRMED && Instant.ofEpochMilli(it.date) >= today && it.latitude != null && it.longitude != null }
+        .map { Triple(nameKey(it.venueName), it.latitude!!, it.longitude!!) }
+    fun hasBookedGig(name: String, lat: Double, lon: Double): Boolean {
+        val k = nameKey(name)
+        return gigSpots.any { (gk, la, lo) ->
+            val miles = MapMath.milesBetween(lat, lon, la, lo)
+            miles < 0.025 || (miles < 0.1 && k.isNotEmpty() && gk.isNotEmpty() && (k.contains(gk) || gk.contains(k)))
+        }
+    }
+
+    // Booked venues on top, then Artist Sphere venues, then Google places.
+    val unlisted = MapMath.withoutListed(google, pinned, { it.name }, { it.latitude }, { it.longitude })
+    val pins = (unlisted.map { p -> MapPin("g:${p.id}", p.name, p.latitude, p.longitude, hasBookedGig(p.name, p.latitude, p.longitude)) } +
+        pinned.map { v -> MapPin("as:${v.id}", v.name, v.latitude!!, v.longitude!!, v.id in bookedVenueIDs || hasBookedGig(v.name, v.latitude, v.longitude)) })
+        .sortedBy { (if (it.booked) 2 else 0) + (if (it.key.startsWith("as:")) 1 else 0) }
 
     Box(
         modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFFE8E6E1))
+            .background(Color.Black)
             .clipToBounds()
             .onSizeChanged { size = it }
             .semantics { contentDescription = "Map of venues" }
@@ -168,12 +195,11 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
                     val after = worldPx()
                     cx = (wx - (centroid.x - size.width / 2.0) / after - pan.x / after).let { it - floor(it) }
                     cy = (wy - (centroid.y - size.height / 2.0) / after - pan.y / after).coerceIn(0.0, 1.0)
-                    moved = true
                 }
             }
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { selectedVenue = null; selectedPlace = null },
+                    onTap = { selection = null },
                     onDoubleTap = { p ->
                         val before = worldPx()
                         val wx = cx + (p.x - size.width / 2.0) / before
@@ -182,7 +208,6 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
                         val after = worldPx()
                         cx = (wx - (p.x - size.width / 2.0) / after).let { it - floor(it) }
                         cy = (wy - (p.y - size.height / 2.0) / after).coerceIn(0.0, 1.0)
-                        moved = true
                     },
                 )
             },
@@ -204,7 +229,7 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
             val netHeaders = remember(h) { NetworkHeaders.Builder().apply { h.forEach { (k, v) -> set(k, v) } }.build() }
             for (j in j0..j1) for (i in i0..i1) {
                 val x = ((i % n) + n) % n
-                val url = "${Places.TILES}/$tz/$x/$j"
+                val url = Places.tileURL(tz, x, j)
                 val left = size.width / 2.0 + (i * tilePx - centerX) * scale
                 val top = size.height / 2.0 + (j * tilePx - centerY) * scale
                 key(tz, i, j) {
@@ -231,48 +256,57 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
             return IntOffset((size.width / 2.0 + dx * w).roundToInt(), (size.height / 2.0 + (MapMath.worldY(lat) - cy) * w).roundToInt())
         }
         if (size != IntSize.Zero) {
-            val pinPx = with(density) { 32.dp.roundToPx() }
-            MapMath.withoutListed(google, venues, { it.name }, { it.latitude }, { it.longitude }).forEach { p ->
-                val at = screen(p.latitude, p.longitude)
-                val small = with(density) { 24.dp.roundToPx() }
-                Icon(Icons.Filled.Place, p.name, tint = Color(0xFF5F6368),
-                    modifier = Modifier.offset { IntOffset(at.x - small / 2, at.y - small) }.size(24.dp)
-                        .clickable { selectedPlace = p; selectedVenue = null })
-            }
-            venues.forEach { v ->
-                if (v.latitude == null || v.longitude == null) return@forEach
-                val at = screen(v.latitude, v.longitude)
-                Icon(Icons.Filled.Place, v.name, tint = Pink,
-                    modifier = Modifier.offset { IntOffset(at.x - pinPx / 2, at.y - pinPx) }.size(32.dp)
-                        .clickable {
-                            // An unclaimed page (made from public listings) opens Google's card for the
-                            // same place, with its photos, reviews and hours, as before the page existed.
-                            val match = if (v.unclaimed) google.firstOrNull { MapMath.sameSpot(it.name, it.latitude, it.longitude, v) } else null
-                            if (match != null) { selectedPlace = match; selectedVenue = null } else { selectedVenue = v; selectedPlace = null }
-                        })
+            val tapPx = with(density) { 30.dp.roundToPx() }
+            val bigPx = with(density) { 46.dp.roundToPx() }
+            for (pin in pins.filter { it.key != selection } + pins.filter { it.key == selection }) {
+                val at = screen(pin.lat, pin.lon)
+                if (at.x < -60 || at.y < -60 || at.x > size.width + 60 || at.y > size.height + 60) continue
+                val color = if (pin.booked) AcidLime else LaserCyan
+                val selected = pin.key == selection
+                val px = if (selected) bigPx else tapPx
+                Box(Modifier.offset { IntOffset(at.x - px / 2, at.y - px / 2) }.size(if (selected) 46.dp else 30.dp)
+                    .clickable { selection = pin.key }
+                    .semantics { contentDescription = pin.name }, contentAlignment = Alignment.Center) {
+                    if (selected) {
+                        // The tapped pin: a soft glow, a black outline, a white ring, the colour, a black centre.
+                        Box(Modifier.size(46.dp).clip(CircleShape).background(color.copy(alpha = 0.22f)))
+                        Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black))
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White))
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(color))
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(Color.Black))
+                    } else {
+                        // A dot: a black ring, the colour, a white centre.
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(Color.Black))
+                        Box(Modifier.size(15.dp).clip(CircleShape).background(color))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))
+                    }
+                }
+                // The tapped pin's name over it.
+                if (selected) {
+                    Text((if (pin.booked) "Booked · " else "") + pin.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.offset { IntOffset(at.x - with(density) { 90.dp.roundToPx() }, at.y - with(density) { 58.dp.roundToPx() }) }
+                            .widthIn(max = 180.dp).clip(RoundedCornerShape(8.dp)).background(Raised)
+                            .border(1.dp, GlowRing, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+                }
             }
         }
 
-        // "Search this area", zoom buttons, the error line.
+        // Loading spinner and the error line.
         Column(Modifier.align(Alignment.TopCenter).padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (moved) {
-                Surface(onClick = { searchArea() }, shape = RoundedCornerShape(18.dp), shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (searching) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Filled.Search, null, Modifier.size(16.dp))
-                        Text("  Search this area", fontWeight = FontWeight.SemiBold)
-                    }
+            if (error != null) {
+                Text(error!!, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(10.dp)).background(Color(0xBF000000)).padding(horizontal = 12.dp, vertical = 6.dp))
+            } else if (searching) {
+                Box(Modifier.clip(CircleShape).background(Color(0xD9000000)).border(1.dp, Pink.copy(alpha = 0.6f), CircleShape).padding(8.dp)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Pink, strokeWidth = 2.dp)
                 }
-            }
-            error?.let {
-                Text(it, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp)
-                    .clip(RoundedCornerShape(10.dp)).background(Color(0xCC000000)).padding(horizontal = 12.dp, vertical = 6.dp))
             }
         }
         Column(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Icons.Filled.Add to "Zoom in", Icons.Filled.Remove to "Zoom out").forEachIndexed { k, (icon, label) ->
-                SmallFloatingActionButton(onClick = { zoom = (zoom + if (k == 0) 1 else -1).coerceIn(3.0, 19.0); moved = true },
-                    containerColor = MaterialTheme.colorScheme.surface, shape = CircleShape) { Icon(icon, label) }
+                SmallFloatingActionButton(onClick = { zoom = (zoom + if (k == 0) 1 else -1).coerceIn(3.0, 19.0) },
+                    containerColor = Raised, contentColor = Pink, shape = CircleShape) { Icon(icon, label) }
             }
         }
 
@@ -280,44 +314,207 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
         Row(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 5.dp), verticalAlignment = Alignment.Bottom) {
             Image(painterResource(R.drawable.google_maps_logo), "Google Maps", Modifier.height(18.dp))
             if (credit.isNotEmpty()) {
-                Text(credit, fontSize = 10.sp, color = Color(0xFF3C4043), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp).background(Color(0xBFFFFFFF), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
+                Text(credit, fontSize = 10.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp).background(Color(0xBF000000), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
+            }
+        }
+    }
+
+    // The tapped pin's card. An unclaimed page (made from public listings) shows Google's card for the
+    // same place, with its photos, reviews and hours, as before the page existed.
+    val s = selection
+    if (s != null) {
+        val pin = pins.firstOrNull { it.key == s }
+        val v = if (s.startsWith("as:")) pinned.firstOrNull { "as:${it.id}" == s } else null
+        val match = v?.takeIf { it.unclaimed }?.let { u -> google.firstOrNull { MapMath.sameSpot(it.name, it.latitude, it.longitude, u) } }
+        val p = match ?: if (s.startsWith("g:")) google.firstOrNull { "g:${it.id}" == s } else null
+        VenuePinSheet(onDismiss = { selection = null }) {
+            if (p != null) VenuePinCard(p.name, p.type, pin?.booked ?: false, p.id, null)
+            else if (v != null) VenuePinCard(v.name, v.kind.label, pin?.booked ?: false, null, v) { selection = null; onOpenVenue(it) }
+        }
+    }
+}
+
+private data class MapPin(val key: String, val name: String, val lat: Double, val lon: Double, val booked: Boolean)
+
+/** A name boiled down for matching ("The Basement East" and "Basement East" match). */
+private fun nameKey(s: String) = s.lowercase().removePrefix("the ").filter { it.isLetterOrDigit() }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VenuePinSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(onDismiss, containerColor = Raised, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+        content()
+    }
+}
+
+/**
+ * The card for a tapped pin, the same as the iPhone VenuePinCard: the photo, open now / closed and
+ * booked badges, the kind and price in pink capitals, the rating, name and address, the kinds of music
+ * as outlined cyan chips, who plays here, about, what people say, Google's latest reviews, today's
+ * hours (tap for the week), and Open in Google Maps / Call / Website. Artist Sphere venues show their
+ * profile's photo, genres and details with View venue.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun VenuePinCard(title: String, subtitle: String, booked: Boolean, googleID: String?, venue: VenueProfile?, onOpenVenue: (VenueProfile) -> Unit = {}) {
+    val context = LocalContext.current
+    var details by remember(googleID) { mutableStateOf<PlaceDetails?>(null) }
+    var problem by remember(googleID) { mutableStateOf<String?>(null) }
+    var showWeek by remember { mutableStateOf(false) }
+    LaunchedEffect(googleID) {
+        if (googleID == null) return@LaunchedEffect
+        try { details = Places.details(googleID) } catch (e: Exception) { problem = e.friendly }
+    }
+    val d = details
+
+    @Composable fun section(text: String) =
+        Text(text, color = TextSecondary.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
+    @Composable fun chips(items: List<String>, color: Color) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { item ->
+            Row(Modifier.border(1.5.dp, color.copy(alpha = 0.8f), CircleShape).padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+                Spacer(Modifier.width(6.dp))
+                Text(item, color = color, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            }
+        }
+    }
+    @Composable fun badge(text: String, fill: Color) =
+        Text(text, color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(fill).padding(horizontal = 8.dp, vertical = 4.dp))
+
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // One photo: the venue's own picture, or the place's main Google photo.
+        val photo = if (venue != null) {
+            (listOf(venue.photoURL) + venue.work.filter { it.kind != PortfolioItem.Kind.VIDEO }.map { it.url }).firstOrNull { it.startsWith("https://") }?.let { it to "" }
+        } else d?.photos?.firstOrNull()?.let { it.url to it.by }
+        if (photo != null) {
+            Box(Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp)).background(RowSurface)) {
+                AsyncImage(photo.first, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (photo.second.isNotEmpty()) {
+                    Text("Photo: ${photo.second}", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                        .clip(CircleShape).background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+            }
+        } else if (googleID != null && d == null && problem == null) {
+            Box(Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp)).background(RowSurface), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Pink)
             }
         }
 
-        // The tapped pin.
-        val v = selectedVenue
-        val p = selectedPlace
-        if (v != null || p != null) {
-            Card(Modifier.align(Alignment.BottomCenter).padding(start = 10.dp, end = 10.dp, bottom = 34.dp).widthIn(max = 420.dp).fillMaxWidth()
-                .shadow(8.dp, RoundedCornerShape(12.dp))) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (v != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(v.photoURL, v.name, 44.dp)
-                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(v.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOf(v.kind.label, v.city).filter { it.isNotBlank() }.joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton({ selectedVenue = null }) { Icon(Icons.Filled.Close, "Close") }
-                        }
-                        PrimaryButton("View venue", icon = Icons.Filled.Business) { onOpenVenue(v) }
-                    } else if (p != null) {
-                        Row(verticalAlignment = Alignment.Top) {
-                            Column(Modifier.weight(1f)) {
-                                Text(p.name, fontWeight = FontWeight.Bold)
-                                Text(listOf(p.type, p.address).filter { it.isNotBlank() }.joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("On Google Maps, not on Artist Sphere yet", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                            }
-                            IconButton({ selectedPlace = null }) { Icon(Icons.Filled.Close, "Close") }
-                        }
-                        if (p.mapsURL.isNotEmpty()) SecondaryButton("Open in Google Maps", icon = Icons.AutoMirrored.Filled.OpenInNew) { open(context, p.mapsURL) }
+        // Badges, the kind of place, the rating, the name and address.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (booked) badge("BOOKED", AcidLime)
+                d?.openNow?.let { open ->
+                    if (open) badge("OPEN NOW", LaserCyan)
+                    else Text("CLOSED", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+                        modifier = Modifier.border(1.5.dp, BorderLine, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+                val kind = venue?.kind?.label ?: d?.type?.takeIf { it.isNotEmpty() } ?: subtitle
+                Text(listOf(kind, d?.price ?: "").filter { it.isNotEmpty() }.joinToString(" · ").uppercase(), color = Pink, fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                d?.rating?.let { r ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Star, null, Modifier.size(14.dp), tint = Pink)
+                        Text(" %.1f".format(r), color = Pink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        if (d.ratingCount > 0) Text(" (${"%,d".format(d.ratingCount)})", color = TextSecondary, fontSize = 13.sp)
                     }
                 }
             }
+            Text(d?.name?.takeIf { it.isNotEmpty() } ?: title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            val line = d?.address?.takeIf { it.isNotEmpty() } ?: venue?.let { listOf(it.address, it.city).filter { s -> s.isNotEmpty() }.joinToString(", ") } ?: ""
+            if (line.isNotEmpty()) Text(line, color = TextSecondary, fontSize = 15.sp)
+        }
+
+        if (venue != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                section("MUSIC")
+                if (venue.genres.isEmpty()) Text("This venue hasn't listed its music yet.", color = TextSecondary, fontSize = 15.sp)
+                else chips(venue.genres, LaserCyan)
+            }
+            if (venue.about.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                section("ABOUT")
+                Text(venue.about, color = Color.White, fontSize = 15.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            }
+            val facts = listOf(if (venue.capacity > 0) "Holds ${venue.capacity}" else "", venue.hours, if (venue.typicalPay.isEmpty()) "" else "Pays ${venue.typicalPay}").filter { it.isNotEmpty() }
+            if (facts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                section("DETAILS")
+                facts.forEach { Text(it, color = TextSecondary, fontSize = 15.sp) }
+            }
+        } else if (problem != null) {
+            Text(problem!!, color = TextSecondary, fontSize = 13.sp)
+        } else if (d != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                section("MUSIC")
+                if (d.music.isEmpty()) Text("Google doesn't say what kind of music plays here yet.", color = TextSecondary, fontSize = 15.sp)
+                else {
+                    chips(d.music, LaserCyan)
+                    Text("From what Google and its reviewers say about this place.", color = TextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
+                }
+            }
+            val who = d.performers.map { if (it == "DJs" && d.djStyles.isNotEmpty()) "DJs: " + d.djStyles.joinToString(", ") else it }
+            if (who.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { section("WHO PLAYS HERE"); chips(who, Pink) }
+            if (d.about.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                section("ABOUT"); Text(d.about, color = Color.White, fontSize = 15.sp)
+            }
+            if (d.whatPeopleSay.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                section("WHAT PEOPLE SAY"); Text(d.whatPeopleSay, color = TextSecondary, fontSize = 15.sp)
+            }
+            if (d.reviews.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                section("REVIEWS")
+                d.reviews.forEach { rv ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(RowSurface).border(1.dp, BorderLine, RoundedCornerShape(12.dp)).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(rv.author, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
+                            rv.rating?.let { Text("  " + "★".repeat(it.coerceIn(0, 5)), color = Pink, fontSize = 12.sp) }
+                            Spacer(Modifier.weight(1f))
+                            Text(rv.whenText, color = TextSecondary, fontSize = 12.sp)
+                        }
+                        Text(rv.text, color = TextSecondary, fontSize = 15.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            if (d.hours.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                section("HOURS")
+                Row(Modifier.fillMaxWidth().clickable { showWeek = !showWeek }, verticalAlignment = Alignment.CenterVertically) {
+                    Text(d.hoursToday?.let { "Today: $it" } ?: "This week", color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    Icon(if (showWeek) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, if (showWeek) "Hide the week" else "Show the week", tint = Pink)
+                }
+                if (showWeek) d.hours.forEach { Text(it, color = TextSecondary, fontSize = 13.sp) }
+            }
+        }
+
+        // Buttons.
+        val phone = venue?.phone ?: d?.phone ?: ""
+        val website = venue?.website ?: d?.website ?: ""
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (venue != null) {
+                Button({ onOpenVenue(venue) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Filled.Business, null); Spacer(Modifier.width(8.dp)); Text("View venue", fontWeight = FontWeight.Bold)
+                }
+            } else if (!d?.mapsURL.isNullOrEmpty()) {
+                Button({ open(context, d!!.mapsURL) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("Open in Google Maps", fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (phone.isNotEmpty()) OutlinedButton({ open(context, "tel:" + phone.filter { it.isDigit() || it == '+' }) }, Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, Pink)) {
+                    Icon(Icons.Filled.Phone, null, tint = Pink); Spacer(Modifier.width(6.dp)); Text("Call", color = Pink, fontWeight = FontWeight.Bold)
+                }
+                if (website.isNotEmpty()) OutlinedButton({ open(context, if (website.startsWith("http")) website else "https://$website") }, Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, Pink)) {
+                    Icon(Icons.Filled.Language, null, tint = Pink); Spacer(Modifier.width(6.dp)); Text("Website", color = Pink, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        if (googleID != null) {
+            Text("Place details and photos from Google", color = TextSecondary.copy(alpha = 0.7f), fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }

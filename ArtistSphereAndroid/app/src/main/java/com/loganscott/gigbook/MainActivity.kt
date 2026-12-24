@@ -43,7 +43,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Always dark, like the iPhone app: light icons on the black status and navigation bars.
+        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         if (savedInstanceState == null) TicketLink.eventId(intent?.dataString)?.let { ticketLink.value = it }
         setContent {
             ArtistSphereTheme {

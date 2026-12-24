@@ -485,7 +485,7 @@ fun MessageBubble(m: Message, mine: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(Modifier.fillMaxWidth(0.8f), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
             Text(m.text, Modifier.clip(RoundedCornerShape(16.dp)).background(if (mine) Pink else MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 12.dp, vertical = 8.dp), color = if (mine) Color.White else MaterialTheme.colorScheme.onSurface)
+                .padding(horizontal = 12.dp, vertical = 8.dp), color = if (mine) OnPink else MaterialTheme.colorScheme.onSurface)
             Text(m.at.dateTime(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -559,7 +559,7 @@ fun InboxScreen() {
                             style = MaterialTheme.typography.bodyMedium, fontWeight = if (unread) FontWeight.SemiBold else null,
                             color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (unread) Box(Modifier.size(10.dp).clip(CircleShape).background(Pink))
+                    if (unread) Box(Modifier.size(10.dp).clip(CircleShape).background(LaserCyan))
                 }
             }
         }
@@ -701,7 +701,7 @@ fun ActivityScreen() {
                     Box {
                         Avatar(a.fromPhotoURL, a.fromName, 44.dp)
                         val (icon, color) = when (a.kind) {
-                            ActivityKind.LIKE -> Icons.Default.Favorite to Pink
+                            ActivityKind.LIKE -> Icons.Default.Favorite to NeonMagenta
                             ActivityKind.COMMENT -> Icons.Default.ChatBubble to Color(0xFF2196F3)
                             ActivityKind.FOLLOW -> Icons.Default.PersonAdd to Pink
                             ActivityKind.REVIEW -> Icons.Default.Star to Color(0xFFFF9800)
@@ -716,7 +716,7 @@ fun ActivityScreen() {
                         }, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Footnote(a.at.relative())
                     }
-                    if (a.at > seenBefore) Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(Pink))
+                    if (a.at > seenBefore) Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(LaserCyan))
                 }
             }
         }
