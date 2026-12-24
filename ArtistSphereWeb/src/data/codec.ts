@@ -76,7 +76,7 @@ export const venue = (m: Doc): VenueProfile => ({
   stage: s(m, "stage"), soundSystem: s(m, "soundSystem"), backline: s(m, "backline"), hours: s(m, "hours"), typicalPay: s(m, "typicalPay"),
   photoURL: s(m, "photoURL"), portfolio: m.portfolio != null ? list(m, "portfolio").map(item) : null, contactName: s(m, "contactName"),
   phone: s(m, "phone"), email: s(m, "email"), website: s(m, "website"), instagram: s(m, "instagram"),
-  published: b(m, "published", true), updatedAt: now(m, "updatedAt"),
+  published: b(m, "published", true), updatedAt: now(m, "updatedAt"), unclaimed: m.unclaimed === true,
 });
 
 export function venueMap(v: VenueProfile): Doc {

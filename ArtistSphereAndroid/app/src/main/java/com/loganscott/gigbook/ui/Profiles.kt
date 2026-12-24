@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.*
@@ -278,6 +279,8 @@ fun VenueProfileView(venue: VenueProfile, onEdit: (() -> Unit)? = null, extraAct
                 if (onEdit != null) OwnProfileButtons("Edit venue", venue.published, "Visible to artists" to "Hidden from artists", onEdit) {
                     nav.push { ComposeScreen { stats.added(it); stats.tab = ProfileTab.POSTS } }
                 }
+            } else if (venue.unclaimed) {
+                UnclaimedVenueNote()
             } else {
                 FollowButtons(stats, venue.identity)
                 if (Session.role == Role.ARTIST) PrimaryButton("Ask to play here", icon = Icons.Default.EventAvailable) { nav.push { PitchForm(venue) } }
@@ -445,6 +448,17 @@ private fun Count(n: Int, one: String, many: String, loaded: Boolean, modifier: 
     Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (loaded) "$n" else "–", fontWeight = FontWeight.Bold)
         Footnote(if (n == 1) one else many)
+    }
+}
+
+/** Shown on a venue page we made from public listings, in place of the follow, message and request
+ *  buttons, until the venue claims it. */
+@Composable
+private fun UnclaimedVenueNote() {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Not on Artist Sphere yet", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+        Footnote("We made this page from public listings. Requests and messages open once the venue claims it. Until then, reach them with the contact details below.")
     }
 }
 

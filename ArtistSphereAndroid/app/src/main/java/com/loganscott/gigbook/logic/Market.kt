@@ -235,6 +235,10 @@ data class VenueProfile(
     val instagram: String = "",
     val published: Boolean = true,
     val updatedAt: Instant = Instant.now(),
+    /** A page we made from public listings before the venue joined. Nobody can sign in to it until the
+     *  venue claims it at artistsphere.app/claim (functions/claim.js clears this); requests and messages
+     *  to it are off until then. Read only: Codec.venueMap never writes it. */
+    val unclaimed: Boolean = false,
 ) {
     val work get() = portfolio ?: emptyList()
 

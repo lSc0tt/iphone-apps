@@ -146,7 +146,7 @@ private fun VenueRow(v: VenueProfile, onClick: () -> Unit) {
         Avatar(v.photoURL, v.name, 52.dp)
         Column(Modifier.weight(1f)) {
             Text(v.name, fontWeight = FontWeight.Bold)
-            Footnote(listOf(v.kind.label, v.city).filter { it.isNotEmpty() }.joinToString(" · "))
+            Footnote(listOf(v.kind.label, v.city, if (v.unclaimed) "Not on Artist Sphere yet" else "").filter { it.isNotEmpty() }.joinToString(" · "))
             if (v.genres.isNotEmpty()) Footnote(v.genres.take(3).joinToString(", "))
         }
         Column(horizontalAlignment = Alignment.End) {

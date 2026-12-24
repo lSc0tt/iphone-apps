@@ -312,6 +312,12 @@ struct VenueProfile: Codable, Equatable, Identifiable {
     var instagram: String = ""
     var published: Bool = true
     var updatedAt: Date = Date()
+    /// Set on profiles we made from public listings before the venue joined. Nobody can sign in to
+    /// them until the venue claims it at artistsphere.app/claim (the claimVenue function clears this).
+    /// Requests and messages to it are off until then. The app never writes it.
+    var unclaimed: Bool?
+
+    var isUnclaimed: Bool { unclaimed == true }
 
     var work: [PortfolioItem] {
         get { portfolio ?? [] }
@@ -331,6 +337,7 @@ struct VenueProfile: Codable, Equatable, Identifiable {
     func prepared(uid: String) -> VenueProfile {
         var v = self
         v.id = uid
+        v.unclaimed = nil
         let short: [WritableKeyPath<VenueProfile, String>] = [\.name, \.city, \.contactName, \.phone, \.hours, \.typicalPay]
         for k in short {
             v[keyPath: k] = v[keyPath: k].clipped(80)

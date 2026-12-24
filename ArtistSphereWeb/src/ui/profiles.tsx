@@ -266,6 +266,17 @@ export function ArtistProfileView({ artist, onEdit, extraActions }: { artist: Ar
 }
 
 /** A venue's page, with its contact details and location under About. */
+/** Shown on a venue page we made from public listings, in place of the follow, message and request
+ * buttons, until the venue claims it. */
+function UnclaimedVenueNote() {
+  return (
+    <div class="callout unclaimed">
+      <span class="grow"><b class="block">Not on Artist Sphere yet</b>
+        <small class="muted">We made this page from public listings. Requests and messages open once the venue claims it. Until then, reach them with the contact details below.</small></span>
+    </div>
+  );
+}
+
 export function VenueProfileView({ venue, onEdit, extraActions }: { venue: VenueProfile; onEdit?: () => void; extraActions?: ComponentChildren }) {
   const nav = useNav();
   const isMine = Session.me === venue.id;
@@ -282,7 +293,9 @@ export function VenueProfileView({ venue, onEdit, extraActions }: { venue: Venue
       actions={(stats, setStats) => isMine ? (onEdit && (
         <OwnProfileButtons edit="Edit venue" listed={venue.published} text={["Visible to artists", "Hidden from artists"]} onEdit={onEdit}
           onCompose={() => nav.push(() => <ComposeScreen onPosted={(p) => setStats({ ...stats, posts: [p, ...stats.posts], postCount: stats.postCount + 1, tab: "posts" })} />)} />
-      )) : (
+      )) : venue.unclaimed ? (
+        <UnclaimedVenueNote />
+      ) : (
         <>
           <FollowButtons stats={stats} setStats={setStats} target={id} />
           {Session.role === "artist" && <Button icon={<CalendarCheck size={18} />} onClick={() => nav.push(() => <PitchForm venue={venue} />)}>Ask to play here</Button>}

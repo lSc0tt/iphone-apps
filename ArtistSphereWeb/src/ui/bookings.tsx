@@ -148,7 +148,7 @@ function VenueRow({ v, onClick }: { v: VenueProfile; onClick: () => void }) {
       <Avatar url={v.photoURL} name={v.name} size={52} />
       <span class="grow">
         <b>{v.name}</b>
-        <small class="muted block">{[venueKindLabel(v.kind), v.city].filter(Boolean).join(" · ")}</small>
+        <small class="muted block">{[venueKindLabel(v.kind), v.city, v.unclaimed ? "Not on Artist Sphere yet" : ""].filter(Boolean).join(" · ")}</small>
         {v.genres.length > 0 && <small class="muted block">{v.genres.slice(0, 3).join(", ")}</small>}
       </span>
       <span class="end">

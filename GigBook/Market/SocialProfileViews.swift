@@ -463,7 +463,8 @@ struct VenueRow: View {
             Avatar(url: venue.photoURL, name: venue.name, size: 52)
             VStack(alignment: .leading, spacing: 2) {
                 Text(venue.name).font(.headline)
-                Text([venue.kind.label, venue.city].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([venue.kind.label, venue.city, venue.isUnclaimed ? "Not on Artist Sphere yet" : ""]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Color.textSecondary)
                 if !venue.genres.isEmpty {
                     Text(venue.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(Color.textSecondary)

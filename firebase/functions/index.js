@@ -134,6 +134,9 @@ Object.assign(exports, require("./payments")({ db, push, onTicketEvent: tickets.
 // Maps; the iPhone uses Apple Maps). See places.js.
 Object.assign(exports, require("./places")({ db }));
 
+// Venues claiming the pages we made for them from public listings (artistsphere.app/claim). See claim.js.
+Object.assign(exports, require("./claim")({ db }));
+
 // Messages inside a booking.
 exports.onBookingMessage = onDocumentCreated("bookings/{id}/messages/{mid}", async (event) => {
   const m = event.data && event.data.data();

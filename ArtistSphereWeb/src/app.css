@@ -254,6 +254,7 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
 .stars { display: inline-flex; color: var(--gold); vertical-align: -2px; }
 .star-picker { display: flex; justify-content: center; gap: 4px; }
 .star-picker button { background: none; border: 0; color: var(--gold); padding: 4px; }
+.callout.unclaimed { margin: 0; background: rgba(127, 127, 127, 0.14); }
 .callout { display: flex; align-items: center; gap: 10px; margin: 4px 16px 12px; padding: 14px 16px; border-radius: 12px; background: var(--pink-soft); }
 .check { display: flex; gap: 8px; }
 .check svg { flex-shrink: 0; margin-top: 2px; }

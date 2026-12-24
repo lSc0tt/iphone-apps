@@ -72,7 +72,7 @@ object Codec {
         m.dOrNull("latitude"), m.dOrNull("longitude"), m.i("capacity"), m.strings("genres"), m.s("stage"),
         m.s("soundSystem"), m.s("backline"), m.s("hours"), m.s("typicalPay"), m.s("photoURL"),
         m["portfolio"]?.let { m.list("portfolio").map(::item) }, m.s("contactName"), m.s("phone"), m.s("email"),
-        m.s("website"), m.s("instagram"), m.b("published", true), m.now("updatedAt"),
+        m.s("website"), m.s("instagram"), m.b("published", true), m.now("updatedAt"), m["unclaimed"] == true,
     )
 
     fun venueMap(v: VenueProfile): Map<String, Any?> = buildMap {

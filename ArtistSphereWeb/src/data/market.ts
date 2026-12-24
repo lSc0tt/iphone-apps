@@ -47,7 +47,7 @@ export const Market = {
 
   /** Published venues, for artists' Discover tab and tagging. */
   async venues(): Promise<VenueProfile[]> {
-    const snap = await getDocs(query(collection(db, "venues"), where("published", "==", true), orderBy("updatedAt", "desc"), limit(200)));
+    const snap = await getDocs(query(collection(db, "venues"), where("published", "==", true), orderBy("updatedAt", "desc"), limit(1000)));
     return snap.docs.map((d) => C.venue(C.fields(d)!));
   },
 

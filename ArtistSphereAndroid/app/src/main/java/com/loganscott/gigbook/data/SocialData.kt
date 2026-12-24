@@ -219,7 +219,7 @@ object Social {
     // MARK: Venues (for artists' Discover tab)
 
     suspend fun venues() = run(db.collection("venues").whereEqualTo("published", true)
-        .orderBy("updatedAt", Query.Direction.DESCENDING).limit(200)).map(Codec::venue)
+        .orderBy("updatedAt", Query.Direction.DESCENDING).limit(1000)).map(Codec::venue)
 
     // MARK: Deleting an account
 

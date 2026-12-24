@@ -638,6 +638,21 @@ struct VenueProfileEditor: View {
     }
 }
 
+/// Shown on a venue page we made from public listings, in place of the follow, message and
+/// request buttons, until the venue claims it.
+struct UnclaimedVenueNote: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Not on Artist Sphere yet", systemImage: "clock").font(.subheadline.bold())
+            Text("We made this page from public listings. Requests and messages open once the venue claims it. Until then, reach them with the contact details below.")
+                .font(.caption).foregroundStyle(Color.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.textSecondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
 /// A venue's page, laid out like Instagram, with its contact details and location under About.
 /// `onEdit` is set on your own page in the Profile tab.
 struct VenueProfileView: View {
@@ -667,6 +682,8 @@ struct VenueProfileView: View {
                                       listedText: ("Visible to artists", "Hidden from artists"),
                                       onEdit: onEdit, onCompose: { composing = true })
                 }
+            } else if venue.isUnclaimed {
+                UnclaimedVenueNote()
             } else {
                 FollowButtons(stats: stats, target: venue.identity)
                 if session.role == .artist {

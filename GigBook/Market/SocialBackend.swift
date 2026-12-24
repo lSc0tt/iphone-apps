@@ -304,7 +304,7 @@ enum Social {
 
     static func venues() async throws -> [VenueProfile] {
         try await run(db.collection("venues").whereField("published", isEqualTo: true)
-            .order(by: "updatedAt", descending: true).limit(to: 200), as: VenueProfile.self)
+            .order(by: "updatedAt", descending: true).limit(to: 1000), as: VenueProfile.self)
     }
 
     // MARK: Deleting an account

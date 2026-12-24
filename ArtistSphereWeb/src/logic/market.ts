@@ -213,6 +213,10 @@ export interface VenueProfile {
   instagram: string;
   published: boolean;
   updatedAt: Date;
+  /** A page we made from public listings before the venue joined. Nobody can sign in to it until the
+   * venue claims it at artistsphere.app/claim (functions/claim.js clears this); requests and messages
+   * to it are off until then. Read only: venueMap never writes it. */
+  unclaimed?: boolean;
 }
 
 export const newVenue = (): VenueProfile => ({

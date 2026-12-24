@@ -9,6 +9,12 @@ service cloud.firestore {
     function me() { return request.auth.uid; }
     function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
     function roleOf(uid) { return get(userPath(uid)).data.role; }
+    // A venue page we made from public listings that the venue hasn't claimed yet (functions/claim.js).
+    // Nobody can sign in to it, so requests and messages to it are refused.
+    function unclaimedVenue(uid) {
+      return exists(/databases/$(database)/documents/venues/$(uid))
+        && get(/databases/$(database)/documents/venues/$(uid)).data.get('unclaimed', false) == true;
+    }
     function hasBlocked(uid, other) {
       return exists(userPath(uid)) && get(userPath(uid)).data.get('blocked', []).hasAny([other]);
     }
@@ -186,6 +192,8 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/artists/$(me()))
           && d.venueId != me()
           && roleOf(d.venueId) == 'venue'
+          // Pages we made from public listings take no requests until the venue claims them (claim.js).
+          && v.get('unclaimed', false) != true
           && d.venueName == v.name && d.venueAddress == v.address
           && d.venueContactName == v.contactName && d.venuePhone == v.phone && d.venueEmail == v.email;
       }
@@ -478,6 +486,7 @@ service cloud.firestore {
           && roleOf(otherOf(d)) in ['artist', 'venue', 'fan']
           && !(roleOf(me()) == 'fan' && roleOf(otherOf(d)) == 'fan')
           && !hasBlocked(otherOf(d), me()) && !hasBlocked(me(), otherOf(d))
+          && !unclaimedVenue(otherOf(d))
           && d.names is map && d.names.keys().hasOnly(d.members)
           && d.photos is map && d.photos.keys().hasOnly(d.members)
           && d.roles is map && d.roles.keys().hasOnly(d.members)
