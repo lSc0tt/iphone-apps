@@ -102,7 +102,7 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
   useEffect(() => {
     const m = L.map(box.current!, { zoomControl: true, attributionControl: false, minZoom: 3, maxZoom: 19, worldCopyJump: true })
       .setView(US, 4);
-    new (GoogleTiles as any)({ tileSize: 256, maxZoom: 19, keepBuffer: 1 }).on("tileunload", (e: L.TileEvent) => {
+    new (GoogleTiles as any)({ tileSize: 256, maxZoom: 19, keepBuffer: 4 }).on("tileunload", (e: L.TileEvent) => {
       const img = e.tile as any;
       img._abort?.abort();
       if (img._url) URL.revokeObjectURL(img._url);

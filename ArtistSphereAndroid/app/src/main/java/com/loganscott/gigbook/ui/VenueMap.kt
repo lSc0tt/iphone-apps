@@ -52,7 +52,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 
 /**
@@ -179,7 +181,11 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
     // An unclaimed page whose business is among the Google places loaded shows as that Google pin, so
     // tapping it opens Google's card with the photo, reviews and hours (and there's one pin, not two).
     // Worked out once each time the venues or Google places change, not on every frame while panning.
-    val index = remember(pinned, google) { MapMath.index(pinned, google) }
+    // Worked out in the background: with a couple of thousand places it took long enough to make the
+    // map hitch when a new batch arrived. The last result stays on screen until the new one is ready.
+    val index by produceState(remember { MapMath.index(emptyList(), emptyList()) }, pinned, google) {
+        value = withContext(Dispatchers.Default) { MapMath.index(pinned, google) }
+    }
     val twin = { v: VenueProfile -> index.twin[v.id] }
     val shownVenues = index.pinned
     // Booked venues on top, then Artist Sphere venues, then Google places.
@@ -215,10 +221,11 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
                 val centerY = cy * n * tilePx
                 TileRange(
                     tz,
-                    floor((centerX - size.width / 2.0 / scale) / tilePx).toInt(),
-                    floor((centerX + size.width / 2.0 / scale) / tilePx).toInt(),
-                    max(0, floor((centerY - size.height / 2.0 / scale) / tilePx).toInt()),
-                    min(n - 1, floor((centerY + size.height / 2.0 / scale) / tilePx).toInt()),
+                    // Plus one square all round, loaded off screen, so panning shows map instead of black.
+                    floor((centerX - size.width / 2.0 / scale) / tilePx).toInt() - 1,
+                    floor((centerX + size.width / 2.0 / scale) / tilePx).toInt() + 1,
+                    max(0, floor((centerY - size.height / 2.0 / scale) / tilePx).toInt() - 1),
+                    min(n - 1, floor((centerY + size.height / 2.0 / scale) / tilePx).toInt() + 1),
                 )
             }
         }

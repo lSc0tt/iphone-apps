@@ -57,14 +57,32 @@ struct VenueMapView: View {
     /// Every pin, made once each time the venues, places or booked gigs change, not on every redraw
     /// (the map redraws on every tap, search and credit change).
     @State private var pinSet = PinSet()
+    /// Counts rebuilds, so only the newest one's result is kept.
+    @State private var generation = 0
 
-    private func rebuildIndex() {
-        index = MapIndex(venues: venues, places: places)
-        rebuildPins()
+    private func rebuildIndex() { rebuild() }
+    private func rebuildPins() { rebuild() }
+
+    /// Matching venues to Google places and making the pins happens off the main thread: with a couple
+    /// of thousand places it took long enough to make the map hitch when a new batch arrived.
+    /// Always from scratch (still quick, in the background), so a newer rebuild never uses an older match.
+    private func rebuild() {
+        generation += 1
+        let gen = generation
+        let venues = venues, places = places, ids = bookedVenueIDs, spots = bookedGigSpots
+        Task.detached(priority: .userInitiated) {
+            let idx = MapIndex(venues: venues, places: places)
+            let set = PinSet(version: gen, pins: Self.makePins(idx, ids: ids, spots: spots))
+            await MainActor.run {
+                guard gen == generation else { return } // a newer rebuild started meanwhile
+                index = idx
+                pinSet = set
+            }
+        }
     }
 
     /// A name boiled down for matching ("The Basement East" and "Basement East" match).
-    private static func key(_ s: String) -> String {
+    nonisolated private static func key(_ s: String) -> String {
         var t = s.lowercased()
         if t.hasPrefix("the ") { t.removeFirst(4) }
         return t.filter { $0.isLetter || $0.isNumber }
@@ -93,7 +111,7 @@ struct VenueMapView: View {
 
     /// A place counts as booked when an upcoming gig is there: a similar name within about 160 m, or
     /// any gig within 40 m.
-    private func hasBookedGig(name: String, latitude: Double, longitude: Double, spots: [(key: String, at: CLLocation)]) -> Bool {
+    nonisolated private static func hasBookedGig(name: String, latitude: Double, longitude: Double, spots: [(key: String, at: CLLocation)]) -> Bool {
         let k = Self.key(name)
         let at = CLLocation(latitude: latitude, longitude: longitude)
         return spots.contains { s in
@@ -108,15 +126,12 @@ struct VenueMapView: View {
         bookedVenueIDs.sorted() + bookedGigSpots.map { "\($0.key)@\($0.at.coordinate.latitude),\($0.at.coordinate.longitude)" }
     }
 
-    private func rebuildPins() {
-        let ids = bookedVenueIDs
-        let spots = bookedGigSpots
-        let all = pinned.map { v in
+    nonisolated private static func makePins(_ index: MapIndex, ids: Set<String>, spots: [(key: String, at: CLLocation)]) -> [MapPin] {
+        index.pinned.map { v in
             MapPin(venue: v, booked: ids.contains(v.id) || hasBookedGig(name: v.name, latitude: v.latitude!, longitude: v.longitude!, spots: spots))
-        } + unlisted.map { p in
+        } + index.unlisted.map { p in
             MapPin(place: p, booked: hasBookedGig(name: p.name, latitude: p.latitude, longitude: p.longitude, spots: spots))
         }
-        pinSet = PinSet(version: pinSet.version + 1, pins: all)
     }
 
     var body: some View {
@@ -222,6 +237,8 @@ struct VenueMapView: View {
     /// Start where the person is: their city's venues, else the city itself, else every venue.
     @MainActor private func placeOnce() async {
         guard !placed else { return }
+        // Every venue with a spot (not `pinned`, which is worked out in the background and may not be ready).
+        let pinned = venues.filter { $0.latitude != nil && $0.longitude != nil }
         let here = city.trimmingCharacters(in: .whitespaces).lowercased()
         let local = here.isEmpty ? [] : pinned.filter { $0.city.trimmingCharacters(in: .whitespaces).lowercased() == here }
         if !local.isEmpty {
@@ -511,12 +528,19 @@ private final class PinLayerRenderer: MKOverlayRenderer {
     private let lock = NSLock()
     private var stored: [MapPin] = []
 
-    /// Set on the main thread; read by MapKit's drawing threads. Setting it redraws the dots.
+    /// Set on the main thread; read by MapKit's drawing threads.
     var pins: [MapPin] {
         get { lock.lock(); defer { lock.unlock() }; return stored }
-        set {
-            lock.lock(); stored = newValue; lock.unlock()
-            setNeedsDisplay()
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+
+    /// Redraws only around dots that appeared, went away or changed colour (a new batch of places
+    /// used to redraw the whole layer at once, a visible hitch). `margin` is in map points.
+    func redraw(around points: [MKMapPoint], margin: Double) {
+        guard !points.isEmpty else { return }
+        if points.count > 300 || margin <= 0 { setNeedsDisplay(); return }
+        for p in points {
+            setNeedsDisplay(MKMapRect(x: p.x - margin, y: p.y - margin, width: 2 * margin, height: 2 * margin))
         }
     }
 
@@ -645,8 +669,18 @@ private struct GoogleVenueMap: UIViewRepresentable {
         // The dots: redrawn only when the pins changed (not on every tap, search or credit change).
         if pins.version != c.pinsVersion {
             c.pinsVersion = pins.version
+            // Which dots changed: new or moved/recoloured ones, and ones that went away.
+            let before = Dictionary(c.pins.map { ($0.fingerprint, $0.point) }, uniquingKeysWith: { a, _ in a })
+            let now = Set(pins.pins.map(\.fingerprint))
+            let changed = pins.pins.filter { before[$0.fingerprint] == nil }.map(\.point)
+                + before.filter { !now.contains($0.key) }.map { $0.value }
             c.pins = pins.pins
-            c.renderer?.pins = pins.pins
+            if let r = c.renderer {
+                r.pins = pins.pins
+                // 40 screen points around each dot, in map points at the current zoom.
+                let perPoint = map.bounds.width > 0 ? map.visibleMapRect.width / Double(map.bounds.width) : 0
+                r.redraw(around: changed, margin: 40 * perPoint)
+            }
         }
 
         // The tapped pin: the one real pin view.
@@ -709,6 +743,16 @@ private struct GoogleVenueMap: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        private var lastPrefetch = Date.distantPast
+
+        /// While the map moves: load the squares about to come into view (at most every third of a second).
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            let now = Date()
+            guard now.timeIntervalSince(lastPrefetch) > 0.33 else { return }
+            lastPrefetch = now
+            GoogleTiles.prefetch(region: mapView.region, widthPoints: mapView.bounds.width)
+        }
 
         /// Once the map settles: Google's data credit for what's on screen, and places to look up.
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
@@ -783,8 +827,11 @@ private enum GoogleTiles {
         URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)&v=\(version)")!
     }
 
-    /// The squares around what's on screen, one zoom level in and one out, loaded ahead into
-    /// TileStore, so pinching to zoom shows the map straight away instead of waiting on each square.
+    /// Map squares loaded ahead into TileStore, so they're already there when they come into view:
+    /// a ring one square wide around the screen (for panning), the screen and that ring one level out
+    /// (for pinching out), and the middle of the screen one level in (for pinching in). Squares
+    /// already loaded aren't fetched again. Runs while the map moves (every third of a second) and when
+    /// it settles.
     static func prefetch(region: MKCoordinateRegion, widthPoints: CGFloat) {
         let c = region.center, s = region.span
         guard widthPoints > 0, s.longitudeDelta > 0 else { return }
@@ -795,15 +842,16 @@ private enum GoogleTiles {
             return Int(floor((1 - log(tan(r) + 1 / cos(r)) / .pi) / 2 * n))
         }
         var urls: [URL] = []
-        // One level out first (a few squares, and what a pinch out shows first), then one in.
-        for z in [z0 - 1, z0 + 1] where (3...20).contains(z) {
+        // (zoom, how much of the screen's span, extra squares around it)
+        for (z, part, ring) in [(z0, 1.0, 1), (z0 - 1, 1.0, 1), (z0 + 1, 0.5, 0)] where (3...20).contains(z) {
             let n = pow(2, Double(z)), count = Int(n)
-            let x0 = column(c.longitude - s.longitudeDelta / 2, n), x1 = column(c.longitude + s.longitudeDelta / 2, n)
-            let y0 = max(0, row(c.latitude + s.latitudeDelta / 2, n)), y1 = min(count - 1, row(c.latitude - s.latitudeDelta / 2, n))
-            guard x0 <= x1, y0 <= y1, x1 - x0 <= 12, y1 - y0 <= 16 else { continue }
+            let halfLon = s.longitudeDelta * part / 2, halfLat = s.latitudeDelta * part / 2
+            let x0 = column(c.longitude - halfLon, n) - ring, x1 = column(c.longitude + halfLon, n) + ring
+            let y0 = max(0, row(c.latitude + halfLat, n) - ring), y1 = min(count - 1, row(c.latitude - halfLat, n) + ring)
+            guard x0 <= x1, y0 <= y1, x1 - x0 <= 14, y1 - y0 <= 18 else { continue }
             for y in y0...y1 { for x in x0...x1 { urls.append(tileURL(z: z, x: ((x % count) + count) % count, y: y)) } }
         }
-        for u in urls.prefix(80) {
+        for u in urls.prefix(90) {
             Task.detached(priority: .utility) { _ = try? await TileStore.shared.data(u) }
         }
     }
