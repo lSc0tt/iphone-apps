@@ -109,7 +109,6 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
     }).on("tileerror", (e: L.TileErrorEvent) => setError(friendly((e as any).error))).addTo(m);
     pinLayer.current = L.layerGroup().addTo(m);
     map.current = m;
-    Places.warmUp();
 
     // Google's data credit, and the places on screen, after the map settles.
     let timer = 0;

@@ -98,9 +98,6 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
         zoom = log2(min(size.width / (dx * tilePx), size.height / (dy * tilePx))).coerceIn(3.0, 13.0)
     }
 
-    // Start a server for the tapped-pin cards now, so the first one doesn't wait for it to boot.
-    LaunchedEffect(Unit) { Places.warmUp() }
-
     // The tokens tiles are fetched with, refreshed before they run out (about an hour).
     LaunchedEffect(Unit) {
         while (true) {

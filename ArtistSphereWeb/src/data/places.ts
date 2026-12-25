@@ -92,7 +92,6 @@ export async function searchCities(q: string): Promise<City[]> {
 
 /** Cards loaded this session, in memory only, for half an hour. */
 const detailsCache = new Map<string, { details: PlaceDetails; at: number }>();
-let warmed = false;
 
 async function cachedDetails(kind: "id" | "venueId", value: string): Promise<PlaceDetails> {
   const saved = Places.detailsSaved(kind === "id" ? value : undefined, kind === "venueId" ? value : undefined);
@@ -160,16 +159,17 @@ export const Places = {
     return hit && Date.now() - hit.at < 30 * 60 * 1000 ? hit.details : null;
   },
 
-  /** Starts a placeDetails server when the map opens, so the first card doesn't wait a few seconds
-   *  for one to boot. Asks Google nothing (free); once per page load. */
-  warmUp() {
-    if (warmed) return;
-    warmed = true;
-    call("placeDetails", { warm: true }).catch(() => {});
-  },
-
+  /** From the map's server (mapTiles' /details, the same as placeDetails), which is always running,
+   *  so the card never waits a few seconds for a server to start. Signed in like the map squares. */
   async detailsBy(args: Record<string, string>): Promise<PlaceDetails> {
-    const d = await call<Record<string, any>>("placeDetails", args, "Couldn't load this place. Check your connection.");
+    let r: Response;
+    try {
+      r = await fetch(`${TILES}/details?${new URLSearchParams(args)}`, { headers: await tileHeaders() });
+    } catch {
+      throw new MarketError("Couldn't load this place. Check your connection.");
+    }
+    const d: Record<string, any> = await r.json().catch(() => ({}));
+    if (!r.ok) throw new MarketError(typeof d.error === "string" && d.error ? d.error : "Couldn't load this place. Check your connection.");
     const s = (k: string) => (typeof d[k] === "string" ? d[k] : "");
     const list = (k: string): string[] => (Array.isArray(d[k]) ? d[k].filter((x: unknown) => typeof x === "string") : []);
     return {

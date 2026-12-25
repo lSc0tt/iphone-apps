@@ -2,8 +2,9 @@
 import FirebaseFunctions
 import SwiftUI
 
-/// What the venue map's tapped-pin card shows about a place on Google Maps, from the placeDetails
-/// function (firebase/functions/places.js). Photo links carry no API key.
+/// What the venue map's tapped-pin card shows about a place on Google Maps, from the map server's
+/// /details (mapTiles in firebase/functions/places.js, the same as the placeDetails function).
+/// Photo links carry no API key.
 struct PlaceDetails: Equatable {
     struct Photo: Equatable, Hashable {
         var url: URL
@@ -59,17 +60,6 @@ struct PlaceDetails: Equatable {
         return nil
     }
 
-    /// Starts a placeDetails server when the map opens, so the first card doesn't wait a few seconds
-    /// for one to boot. Asks Google nothing (free); once per app launch.
-    @MainActor static func warmUp() {
-        guard !warmed, Backend.isConfigured else { return }
-        warmed = true
-        Task.detached(priority: .utility) {
-            _ = try? await Functions.functions(region: "us-central1").httpsCallable("placeDetails").call(["warm": true])
-        }
-    }
-    @MainActor private static var warmed = false
-
     /// Cards loaded this session, in memory only, for half an hour; and one load per place at a time.
     @MainActor private enum Cache {
         static var saved: [String: (details: PlaceDetails, at: Date)] = [:]
@@ -96,16 +86,8 @@ struct PlaceDetails: Equatable {
 
     private static func fetch(_ args: [String: String]) async throws -> PlaceDetails {
         guard Backend.isConfigured else { throw MarketError.notConfigured }
-        let data: Any?
-        do {
-            data = try await Functions.functions(region: "us-central1").httpsCallable("placeDetails").call(args).data
-        } catch let e as NSError where e.domain == FunctionsErrorDomain {
-            if e.code == FunctionsErrorCode.unavailable.rawValue || e.code == FunctionsErrorCode.internal.rawValue {
-                throw MarketError(message: "Couldn't load this place. Check your connection.")
-            }
-            throw MarketError(message: e.localizedDescription)
-        }
-        let d = data as? [String: Any] ?? [:]
+        // From the map's server, which is always running, so the card never waits for one to start.
+        let d = try await MapServer.details(args)
         var p = PlaceDetails()
         p.name = d["name"] as? String ?? ""
         p.type = d["type"] as? String ?? ""

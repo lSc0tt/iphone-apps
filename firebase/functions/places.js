@@ -319,6 +319,75 @@ module.exports = ({ db }) => {
     return p.id;
   }
 
+  /** Everything for a tapped pin's card ({ id } or { venueId }); see placeDetails. */
+  async function loadDetails(data) {
+    // Or { venueId } for a venue page made from public listings (unclaimed): its Google place is
+    // looked up once by name and address, then kept on the page as googlePlaceId, with Google's
+    // spot for its pin (the address-based one can be a few hundred metres off).
+    const id = data && data.venueId ? await placeIdForVenue(String(data.venueId)) : String((data && data.id) || "");
+    if (!/^[A-Za-z0-9_-]{10,300}$/.test(id)) throw new HttpsError("invalid-argument", "Bad place.");
+
+    const res = await fetch(`https://places.googleapis.com/v1/places/${id}?languageCode=en`, {
+      headers: { "X-Goog-Api-Key": GOOGLE_MAPS_KEY.value(), "X-Goog-FieldMask": DETAIL_FIELDS },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.status === 404) throw new HttpsError("not-found", "Google doesn't have that place anymore.");
+    if (!res.ok) {
+      logger.error("place details failed", { status: res.status, body: (await res.text()).slice(0, 500) });
+      throw new HttpsError("unavailable", "Couldn't load this place right now. Try again in a bit.");
+    }
+    const d = await res.json();
+    const text = (x) => String((x && (x.text || (x.text && x.text.text))) || "");
+    const reviewTexts = (d.reviews || []).map((r) => text(r.text) || text(r.originalText));
+    const about = text(d.editorialSummary) || text(d.generativeSummary && d.generativeSummary.overview);
+    const whatPeopleSay = text(d.reviewSummary && d.reviewSummary.text);
+    const allText = [about, text(d.generativeSummary && d.generativeSummary.overview), whatPeopleSay, ...reviewTexts, text(d.primaryTypeDisplayName)];
+
+    // The place's main photo (the first one on its Google listing); the link is fetched here (it
+    // needs the key) and handed over without it.
+    const photos = (await Promise.all((d.photos || []).slice(0, 1).map(async (ph) => {
+      try {
+        const m = await fetch(`https://places.googleapis.com/v1/${ph.name}/media?maxWidthPx=1000&skipHttpRedirect=true`, {
+          headers: { "X-Goog-Api-Key": GOOGLE_MAPS_KEY.value() }, signal: AbortSignal.timeout(8000),
+        });
+        if (!m.ok) return null;
+        const u = String((await m.json()).photoUri || "");
+        if (!/^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//.test(u)) return null;
+        const by = (ph.authorAttributions || []).map((a) => String(a.displayName || "")).filter(Boolean).join(", ");
+        return { url: u, by: by.slice(0, 120) };
+      } catch {
+        return null;
+      }
+    }))).filter(Boolean);
+
+    return {
+      id: d.id,
+      name: text(d.displayName).slice(0, 200),
+      type: text(d.primaryTypeDisplayName).slice(0, 80),
+      address: String(d.formattedAddress || "").slice(0, 300),
+      phone: String(d.nationalPhoneNumber || "").slice(0, 40),
+      website: /^https?:\/\//.test(d.websiteUri || "") ? String(d.websiteUri).slice(0, 500) : "",
+      mapsURL: /^https:\/\/maps\.google\.com\//.test(d.googleMapsUri || "") ? d.googleMapsUri : "",
+      rating: Number.isFinite(d.rating) ? d.rating : null,
+      ratingCount: Number.isFinite(d.userRatingCount) ? d.userRatingCount : 0,
+      price: PRICE[d.priceLevel] || "",
+      openNow: d.currentOpeningHours && typeof d.currentOpeningHours.openNow === "boolean" ? d.currentOpeningHours.openNow : null,
+      hours: ((d.regularOpeningHours && d.regularOpeningHours.weekdayDescriptions) || []).slice(0, 7).map((h) => String(h).slice(0, 120)),
+      about: about.slice(0, 600),
+      whatPeopleSay: whatPeopleSay.slice(0, 600),
+      music: musicFrom(allText),
+      ...performersFrom(allText),
+      // Google's most recent reviews, with who wrote them (Google requires the credit).
+      reviews: (d.reviews || []).slice(0, 5).map((rv) => ({
+        author: String((rv.authorAttribution && rv.authorAttribution.displayName) || "A Google user").slice(0, 80),
+        rating: Number.isFinite(rv.rating) ? rv.rating : null,
+        when: String(rv.relativePublishTimeDescription || "").slice(0, 40),
+        text: (text(rv.text) || text(rv.originalText)).slice(0, 700),
+      })).filter((rv) => rv.text),
+      photos,
+    };
+  }
+
   return {
     /**
      * Places matching a venue name or address: [{ name, address, city, latitude, longitude }].
@@ -428,71 +497,7 @@ module.exports = ({ db }) => {
       // doesn't wait for one to boot. Nothing is asked of Google (no cost, no rate-limit write).
       if (req.data && req.data.warm === true) return { warm: true };
       await limitBoth(req, uid, "details", 200, 400);
-      // Or { venueId } for a venue page made from public listings (unclaimed): its Google place is
-      // looked up once by name and address, then kept on the page as googlePlaceId, with Google's
-      // spot for its pin (the address-based one can be a few hundred metres off).
-      const id = req.data && req.data.venueId ? await placeIdForVenue(String(req.data.venueId)) : String((req.data && req.data.id) || "");
-      if (!/^[A-Za-z0-9_-]{10,300}$/.test(id)) throw new HttpsError("invalid-argument", "Bad place.");
-
-      const res = await fetch(`https://places.googleapis.com/v1/places/${id}?languageCode=en`, {
-        headers: { "X-Goog-Api-Key": GOOGLE_MAPS_KEY.value(), "X-Goog-FieldMask": DETAIL_FIELDS },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (res.status === 404) throw new HttpsError("not-found", "Google doesn't have that place anymore.");
-      if (!res.ok) {
-        logger.error("place details failed", { status: res.status, body: (await res.text()).slice(0, 500) });
-        throw new HttpsError("unavailable", "Couldn't load this place right now. Try again in a bit.");
-      }
-      const d = await res.json();
-      const text = (x) => String((x && (x.text || (x.text && x.text.text))) || "");
-      const reviewTexts = (d.reviews || []).map((r) => text(r.text) || text(r.originalText));
-      const about = text(d.editorialSummary) || text(d.generativeSummary && d.generativeSummary.overview);
-      const whatPeopleSay = text(d.reviewSummary && d.reviewSummary.text);
-      const allText = [about, text(d.generativeSummary && d.generativeSummary.overview), whatPeopleSay, ...reviewTexts, text(d.primaryTypeDisplayName)];
-
-      // The place's main photo (the first one on its Google listing); the link is fetched here (it
-      // needs the key) and handed over without it.
-      const photos = (await Promise.all((d.photos || []).slice(0, 1).map(async (ph) => {
-        try {
-          const m = await fetch(`https://places.googleapis.com/v1/${ph.name}/media?maxWidthPx=1000&skipHttpRedirect=true`, {
-            headers: { "X-Goog-Api-Key": GOOGLE_MAPS_KEY.value() }, signal: AbortSignal.timeout(8000),
-          });
-          if (!m.ok) return null;
-          const u = String((await m.json()).photoUri || "");
-          if (!/^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//.test(u)) return null;
-          const by = (ph.authorAttributions || []).map((a) => String(a.displayName || "")).filter(Boolean).join(", ");
-          return { url: u, by: by.slice(0, 120) };
-        } catch {
-          return null;
-        }
-      }))).filter(Boolean);
-
-      return {
-        id: d.id,
-        name: text(d.displayName).slice(0, 200),
-        type: text(d.primaryTypeDisplayName).slice(0, 80),
-        address: String(d.formattedAddress || "").slice(0, 300),
-        phone: String(d.nationalPhoneNumber || "").slice(0, 40),
-        website: /^https?:\/\//.test(d.websiteUri || "") ? String(d.websiteUri).slice(0, 500) : "",
-        mapsURL: /^https:\/\/maps\.google\.com\//.test(d.googleMapsUri || "") ? d.googleMapsUri : "",
-        rating: Number.isFinite(d.rating) ? d.rating : null,
-        ratingCount: Number.isFinite(d.userRatingCount) ? d.userRatingCount : 0,
-        price: PRICE[d.priceLevel] || "",
-        openNow: d.currentOpeningHours && typeof d.currentOpeningHours.openNow === "boolean" ? d.currentOpeningHours.openNow : null,
-        hours: ((d.regularOpeningHours && d.regularOpeningHours.weekdayDescriptions) || []).slice(0, 7).map((h) => String(h).slice(0, 120)),
-        about: about.slice(0, 600),
-        whatPeopleSay: whatPeopleSay.slice(0, 600),
-        music: musicFrom(allText),
-        ...performersFrom(allText),
-        // Google's most recent reviews, with who wrote them (Google requires the credit).
-        reviews: (d.reviews || []).slice(0, 5).map((rv) => ({
-          author: String((rv.authorAttribution && rv.authorAttribution.displayName) || "A Google user").slice(0, 80),
-          rating: Number.isFinite(rv.rating) ? rv.rating : null,
-          when: String(rv.relativePublishTimeDescription || "").slice(0, 40),
-          text: (text(rv.text) || text(rv.originalText)).slice(0, 700),
-        })).filter((rv) => rv.text),
-        photos,
-      };
+      return loadDetails(req.data);
     }),
 
     placesInArea: onCall(callable, async (req) => {
@@ -558,6 +563,7 @@ module.exports = ({ db }) => {
      *   GET /api/maptiles/{z}/{x}/{y}  → a 512-pixel PNG roadmap tile
      *   GET /api/maptiles/viewport?zoom=&north=&south=&east=&west=  → { copyright }, the data credit
      *     Google requires under the map for that area.
+     *   GET /api/maptiles/details?id= (or ?venueId=)  → a tapped pin's card, as placeDetails returns.
      * Both take an optional ?style= (TILE_STYLES): "standard" (the default) or "venues".
      * The apps send `Authorization: Bearer <Firebase ID token>` and `X-Firebase-AppCheck`. Responses
      * keep Google's Cache-Control and ETag (its terms say to honor them) but are always `private`,
@@ -565,7 +571,7 @@ module.exports = ({ db }) => {
      */
     // One server is always running, so the map never waits for one to start (a "cold start" adds a
     // few seconds to the first tiles), and it keeps its Google tile session ready.
-    mapTiles: onRequest({ secrets: [GOOGLE_MAPS_KEY], timeoutSeconds: 15, concurrency: 80, minInstances: 1 }, async (req, res) => {
+    mapTiles: onRequest({ secrets: [GOOGLE_MAPS_KEY], timeoutSeconds: 20, concurrency: 80, minInstances: 1 }, async (req, res) => {
       const origin = req.get("Origin");
       if (origin && WEB_ORIGINS.includes(origin)) {
         res.set("Access-Control-Allow-Origin", origin);
@@ -605,6 +611,25 @@ module.exports = ({ db }) => {
       if (!Object.prototype.hasOwnProperty.call(TILE_STYLES, style)) { res.status(400).json({ error: "Bad style." }); return; }
 
       try {
+        // A tapped pin's card, the same as placeDetails: ?id=<Google place> or ?venueId=<unclaimed
+        // page>. Served here because this server is always running, so the first card never waits
+        // for a server to start (keeping placeDetails always running would cost about $8 a month).
+        if (path === "details") {
+          const id = typeof req.query.id === "string" ? req.query.id : "";
+          const venueId = typeof req.query.venueId === "string" ? req.query.venueId : "";
+          if (!id && !venueId) { res.status(400).json({ error: "Bad place." }); return; }
+          res.set("Cache-Control", "private, no-store");
+          try {
+            await limitBoth({ rawRequest: req }, uid, "details", 200, 400);
+            res.json(await loadDetails(venueId ? { venueId } : { id }));
+          } catch (e) {
+            const status = { "invalid-argument": 400, "not-found": 404, "resource-exhausted": 429, unavailable: 503 }[e && e.code];
+            if (!status) logger.error("details failed", { error: String(e && e.message) });
+            res.status(status || 502).json({ error: status ? String(e.message) : "Couldn't load this place right now. Try again in a bit." });
+          }
+          return;
+        }
+
         if (path === "viewport") {
           const zoom = int(req.query.zoom, 0, 22);
           const north = num(req.query.north, -90, 90);

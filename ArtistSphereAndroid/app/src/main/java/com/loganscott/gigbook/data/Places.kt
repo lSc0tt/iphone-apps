@@ -158,18 +158,26 @@ object Places {
         return d
     }
 
-    @Volatile private var warmed = false
-
-    /** Starts a placeDetails server when the map opens, so the first card doesn't wait a few seconds
-     *  for one to boot. Asks Google nothing (free); once per app launch. */
-    suspend fun warmUp() {
-        if (warmed) return
-        warmed = true
-        runCatching { Backend.call("placeDetails", mapOf("warm" to true)) }
-    }
-
+    /** From the map's server (mapTiles' /details, the same as placeDetails), which is always running,
+     *  so the card never waits a few seconds for a server to start. Signed in like the map squares. */
     private suspend fun details(args: Map<String, String>): PlaceDetails {
-        val d = Backend.call("placeDetails", args, "Couldn't load this place. Check your connection.")
+        val headers = tileHeaders()
+        val d: Map<String, Any?> = withContext(Dispatchers.IO) {
+            val q = args.entries.joinToString("&") { (k, v) -> "$k=" + java.net.URLEncoder.encode(v, "UTF-8") }
+            val c = URL("$TILES/details?$q").openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 10000
+                c.readTimeout = 20000
+                headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+                val code = try { c.responseCode } catch (e: java.io.IOException) { throw MarketError("Couldn't load this place. Check your connection.") }
+                val body = (if (code == 200) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+                val json = runCatching { JSONObject(body) }.getOrNull() ?: JSONObject()
+                if (code != 200) throw MarketError(json.optString("error").ifEmpty { "Couldn't load this place. Check your connection." })
+                jsonToMap(json)
+            } finally {
+                c.disconnect()
+            }
+        }
         fun s(k: String) = d[k] as? String ?: ""
         fun list(k: String) = (d[k] as? List<*>).orEmpty().filterIsInstance<String>()
         return PlaceDetails(
@@ -186,6 +194,16 @@ object Places {
                 (p["url"] as? String)?.takeIf { it.startsWith("https://") }?.let { PlaceDetails.Photo(it, p["by"] as? String ?: "") }
             },
         )
+    }
+
+    /** A JSON object as the same maps and lists the Firebase callables return (null for JSON null). */
+    private fun jsonToMap(o: JSONObject): Map<String, Any?> = o.keys().asSequence().associateWith { k -> jsonValue(o.opt(k)) }
+
+    private fun jsonValue(v: Any?): Any? = when (v) {
+        null, JSONObject.NULL -> null
+        is JSONObject -> jsonToMap(v)
+        is org.json.JSONArray -> (0 until v.length()).map { jsonValue(v.opt(it)) }
+        else -> v
     }
 
     /** Driving distance in miles between two points. */

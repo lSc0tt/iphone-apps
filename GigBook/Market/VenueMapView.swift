@@ -159,10 +159,7 @@ struct VenueMapView: View {
         .environment(\.colorScheme, .dark)
         .tint(Color.brand)
         .task(id: venues.isEmpty) { await placeOnce() }
-        .onAppear {
-            rebuildIndex()
-            PlaceDetails.warmUp()
-        }
+        .onAppear { rebuildIndex() }
         .onChange(of: venues) { rebuildIndex() }
         .onChange(of: places) { rebuildIndex() }
         .onChange(of: bookedSignature) { rebuildPins() }
@@ -899,6 +896,30 @@ private enum GoogleTiles {
         guard let u = url.url, let data = try? await fetch(u),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return json["copyright"] as? String
+    }
+}
+
+/// A tapped pin's card from the map's server (mapTiles' /details), which is always running, so the
+/// card never waits a few seconds for a server to start. Signed in the same way as the map squares.
+enum MapServer {
+    static func details(_ args: [String: String]) async throws -> [String: Any] {
+        var url = URLComponents(string: "\(GoogleTiles.base)/details")!
+        url.queryItems = args.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let u = url.url else { throw MarketError(message: "Couldn't load this place.") }
+        var request = URLRequest(url: u, timeoutInterval: 20)
+        for (k, v) in try await GoogleTiles.headers() { request.setValue(v, forHTTPHeaderField: k) }
+        let result: (Data, URLResponse)
+        do {
+            result = try await URLSession.shared.data(for: request)
+        } catch {
+            throw MarketError(message: "Couldn't load this place. Check your connection.")
+        }
+        let (data, response) = result
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw MarketError(message: json["error"] as? String ?? "Couldn't load this place. Check your connection.")
+        }
+        return json
     }
 }
 
