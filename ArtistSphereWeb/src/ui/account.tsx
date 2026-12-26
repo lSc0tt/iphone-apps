@@ -351,7 +351,7 @@ function SignIn({ role }: { role: Role }) {
           <svg viewBox="0 0 17 20" width="16" height="18" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1 7.3c-1.9 3.3-.5 8.1 1.3 10.8.9 1.3 2 2.7 3.3 2.7 1.3-.1 1.8-.9 3.4-.9s2 .9 3.4.8c1.4 0 2.3-1.3 3.2-2.6 1-1.5 1.4-2.9 1.4-3-.1 0-2.9-1.1-2.9-4.5zM11.5 3c.7-.9 1.2-2 1.1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.1.1 2.3-.6 3-1.5z" /></svg>
           Continue with Apple
         </button>
-        <Footnote>Artist, venue and fan accounts are separate. To have more than one, use a different email or Apple ID for each.</Footnote>
+        <Footnote>Artist, venue, label and fan accounts are separate. To have more than one, use a different email or Apple ID for each.</Footnote>
         <SectionTitle>{creating ? "Or make an account with email" : "Or sign in with email"}</SectionTitle>
         <Field value={email} onInput={setEmail} label="Email" type="email" autoComplete="email" />
         <Field value={password} onInput={setPassword} label="Password (8+ characters)" type="password" autoComplete={creating ? "new-password" : "current-password"} />

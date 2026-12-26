@@ -486,6 +486,7 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-stretch: 125%; font
 .role-card { display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px; border-radius: 16px; border: 1px solid transparent; background: var(--pink-soft); text-align: left; color: var(--fg); }
 .role-card > svg:first-child { color: var(--pink); flex-shrink: 0; }
 .role-card:hover { border-color: var(--pink); }
+.role-card b { font-family: var(--round); font-stretch: 125%; font-weight: 700; font-size: 17px; }
 
 @media print {
   .side, .bottom, .bar, .screen-bottom, .btn, .text-btn { display: none !important; }

@@ -74,7 +74,7 @@ private struct RoleCard: View {
                     .font(.title)
                     .frame(width: 44)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.title3.bold())
+                    Text(title).font(.display(19, .bold, relativeTo: .title3))
                     Text(detail).font(.subheadline).foregroundStyle(Color.textSecondary).multilineTextAlignment(.leading)
                 }
                 Spacer()
@@ -115,7 +115,7 @@ struct SignInView: View {
             } header: {
                 Text("\(role.label) account")
             } footer: {
-                Text("Artist, venue and fan accounts are separate. To have more than one, use a different Apple ID or email for each.")
+                Text("Artist, venue, label and fan accounts are separate. To have more than one, use a different Apple ID or email for each.")
             }
 
             Section(creating ? "Or make an account with email" : "Or sign in with email") {

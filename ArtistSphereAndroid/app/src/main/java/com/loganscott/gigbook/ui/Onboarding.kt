@@ -84,7 +84,7 @@ private fun RoleCard(role: Role, title: String, detail: String, onClick: () -> U
         Icon(when (role) { Role.ARTIST -> Icons.Default.Headphones; Role.VENUE -> Icons.Default.Apartment; Role.LABEL -> Icons.Default.Album; Role.FAN -> Icons.Default.ConfirmationNumber },
             null, Modifier.size(32.dp), tint = Pink)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Bold)
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
@@ -108,7 +108,7 @@ private fun SignIn(role: Role) {
                 enabled = !busy.working, colors = ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White)) {
                 Text("  Continue with Apple")
             }
-            Footnote("Artist, venue and fan accounts are separate. To have more than one, use a different email or Apple ID for each.")
+            Footnote("Artist, venue, label and fan accounts are separate. To have more than one, use a different email or Apple ID for each.")
             SectionTitle(if (creating) "Or make an account with email" else "Or sign in with email")
             Field(email, { email = it }, "Email", keyboard = KeyboardType.Email)
             Field(password, { password = it }, "Password (8+ characters)", password = true, keyboard = KeyboardType.Password)
