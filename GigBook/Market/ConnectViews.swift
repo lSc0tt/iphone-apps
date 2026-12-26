@@ -88,12 +88,13 @@ struct InboxView: View {
         switch session.role {
         case .artist: return "Open any venue or artist and tap Message to say hi, ask about the room or plan a night together."
         case .venue: return "Open any artist and tap Message to ask about their sound, their dates or their price."
+        case .label: return "Open any artist and tap Message to talk releases, dates or a booking. Demos artists send you land here too."
         default: return "Tap + to message any artist or venue to ask about a show."
         }
     }
 }
 
-/// Pick anyone to message: every listed artist and venue, searchable (fans have no profiles to
+/// Pick anyone to message: every listed artist, venue and label, searchable (fans have no profiles to
 /// find, so they're reached by replying).
 struct NewMessageSheet: View {
     let onPick: (Identity) -> Void
@@ -122,12 +123,12 @@ struct NewMessageSheet: View {
                 }
             }
             .listStyle(.plain)
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search artists and venues")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search artists, venues and labels")
             .overlay {
                 if loading { ProgressView() }
                 else if shown.isEmpty {
                     if search.isEmpty {
-                        ContentUnavailableView("Nobody to show", systemImage: "person.2", description: Text(error ?? "Artists and venues show up here once they publish a profile."))
+                        ContentUnavailableView("Nobody to show", systemImage: "person.2", description: Text(error ?? "Artists, venues and labels show up here once they publish a profile."))
                     } else {
                         ContentUnavailableView.search(text: search)
                     }
@@ -147,7 +148,9 @@ struct NewMessageSheet: View {
             async let venues = Social.venues()
             let a = try await artists
             let v = try await venues
-            let list: [Identity] = a.map(\.identity) + v.map(\.identity)
+            // Labels came later: if they can't load, everyone else still shows.
+            let l = (try? await Social.labels()) ?? []
+            let list: [Identity] = a.map(\.identity) + v.map(\.identity) + l.map(\.identity)
             people = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         } catch {
             self.error = error.localizedDescription

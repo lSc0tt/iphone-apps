@@ -9,6 +9,7 @@ struct AccountView: View {
     @EnvironmentObject private var social: SocialModel
     @State private var artist: ArtistProfile?
     @State private var venue: VenueProfile?
+    @State private var label: LabelProfile?
     @State private var loaded = false
     @State private var loadedFor: String?
     @State private var editing = false
@@ -23,6 +24,8 @@ struct AccountView: View {
                     ArtistProfileView(artist: artist) { editing = true }
                 } else if let venue {
                     VenueProfileView(venue: venue) { editing = true }
+                } else if let label {
+                    LabelProfileView(label: label) { editing = true }
                 } else {
                     setUp
                 }
@@ -49,6 +52,11 @@ struct AccountView: View {
                                 artist = a
                                 Task { await social.refresh() }
                             }
+                        } else if session.role == .label {
+                            LabelProfileEditor(uid: uid, profile: label ?? LabelProfile()) { l in
+                                label = l
+                                Task { await social.refresh() }
+                            }
                         } else {
                             VenueProfileEditor(uid: uid, profile: venue ?? VenueProfile()) { v in
                                 venue = v
@@ -68,11 +76,14 @@ struct AccountView: View {
 
     private var setUp: some View {
         ContentUnavailableView {
-            Label(session.role == .artist ? "Set up your artist profile" : "Set up your venue profile",
+            Label(session.role == .artist ? "Set up your artist profile"
+                  : session.role == .label ? "Set up your label's page" : "Set up your venue profile",
                   systemImage: "person.crop.circle.badge.plus")
         } description: {
             Text(session.role == .artist
                  ? "Your services and prices are what venues see when they search. Your posts and the posts you're tagged in show here."
+                 : session.role == .label
+                 ? "Your roster, your sound and whether you take demos. Artists see it in Discover and when you book them."
                  : "Artists see this when you send a booking request. Your posts and the posts you're tagged in show here.")
         } actions: {
             Button("Set up") { editing = true }
@@ -85,14 +96,18 @@ struct AccountView: View {
     private func load() async {
         guard let uid = session.uid else { return }
         do {
-            if session.role == .artist { artist = try await Market.artist(uid) } else { venue = try await Market.venue(uid) }
+            switch session.role {
+            case .artist: artist = try await Market.artist(uid)
+            case .label: label = try await Market.label(uid)
+            default: venue = try await Market.venue(uid)
+            }
             loadedFor = uid
         } catch {
             self.error = error.localizedDescription
         }
         loaded = true
         // First time in: go straight to setting up the profile.
-        if artist == nil && venue == nil && !UserDefaults.standard.bool(forKey: "askedForProfile.\(uid)") {
+        if artist == nil && venue == nil && label == nil && !UserDefaults.standard.bool(forKey: "askedForProfile.\(uid)") {
             UserDefaults.standard.set(true, forKey: "askedForProfile.\(uid)")
             editing = true
         }
@@ -323,6 +338,8 @@ struct BlockedView: View {
                     names[id] = a.name
                 } else if let v = try? await Market.venue(id) {
                     names[id] = v.name
+                } else if let l = try? await Market.label(id) {
+                    names[id] = l.name
                 } else {
                     names[id] = (try? await Connect.fanCard(id))?.name
                 }

@@ -224,7 +224,7 @@ struct PayPerson: Equatable, Hashable, Identifiable {
 /// Who pays whom. Venues pay the artists they book; artists are the ones getting paid, and fans only
 /// buy tickets. firebase/functions/payments.js (paymentsCreate) checks the same.
 enum PayRules {
-    static func canPay(_ role: Role?) -> Bool { role == .venue }
+    static func canPay(_ role: Role?) -> Bool { role?.books ?? false }
     static func canBePaid(_ role: Role?) -> Bool { role == .artist }
     /// Sets up payouts (a Stripe account) to receive booking payments or ticket money.
     static func getsPaid(_ role: Role?) -> Bool { role == .artist || role == .venue }

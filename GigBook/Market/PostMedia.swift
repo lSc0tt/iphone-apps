@@ -264,12 +264,13 @@ struct TagPicker: View {
     @State private var text = ""
     @State private var artists: [ArtistProfile] = []
     @State private var venues: [VenueProfile] = []
+    @State private var labels: [LabelProfile] = []
     @State private var loading = true
     @State private var error: String?
     @State private var full = false
 
     var body: some View {
-        let found = Tagging.candidates(artists: artists, venues: venues, text: text, me: session.uid ?? "", blocked: session.blocked)
+        let found = Tagging.candidates(artists: artists, venues: venues, labels: labels, text: text, me: session.uid ?? "", blocked: session.blocked)
             .filter { t in !tags.contains { $0.uid == t.uid } }
         List { Group {
             if !tags.isEmpty {
@@ -280,7 +281,7 @@ struct TagPicker: View {
             Section {
                 ForEach(found) { row($0, on: false) }
             } header: {
-                Text(text.isEmpty ? "Artists and venues" : "Results")
+                Text(text.isEmpty ? "Artists, venues and labels" : "Results")
             } footer: {
                 Text("They're told they were tagged, and the post shows on their profile under Tagged. They can remove themselves.")
             }
@@ -292,10 +293,10 @@ struct TagPicker: View {
                 ProgressView()
             } else if found.isEmpty && tags.isEmpty {
                 ContentUnavailableView(text.isEmpty ? "Nobody to tag yet" : "No one called \"\(text)\"", systemImage: "person.crop.square",
-                                       description: Text(error ?? "Only artists and venues on Artist Sphere can be tagged."))
+                                       description: Text(error ?? "Only artists, venues and labels on Artist Sphere can be tagged."))
             }
         }
-        .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search artists and venues")
+        .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search artists, venues and labels")
         .navigationTitle(tags.isEmpty ? "Tag people" : "Tagged \(tags.count)")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -338,6 +339,7 @@ struct TagPicker: View {
         do {
             artists = try await a
             venues = try await v
+            labels = (try? await Social.labels()) ?? []
             error = nil
         } catch {
             self.error = error.localizedDescription

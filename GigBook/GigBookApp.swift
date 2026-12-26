@@ -116,6 +116,7 @@ struct RootView: View {
                 switch role {
                 case .artist: ArtistTabs()
                 case .venue: VenueTabs()
+                case .label: LabelTabs()
                 case .fan: FanTabs()
                 }
             }
@@ -224,6 +225,40 @@ struct VenueTabs: View {
                 .tabItem { Label("Pay", systemImage: "dollarsign.circle") }
             AccountView()
                 .tabItem { Label("Profile", systemImage: "building.2") }
+        }
+    }
+}
+
+/// Labels: the feed, Discover (artists, venues and labels), messages, their booking requests (with
+/// the payments they've sent a tap away) and their page.
+struct LabelTabs: View {
+    @EnvironmentObject private var session: Session
+    @EnvironmentObject private var bookings: BookingsModel
+
+    var body: some View {
+        TabView {
+            FeedView()
+                .tabItem { Label("Home", systemImage: "house") }
+            DiscoverView()
+                .tabItem { Label("Discover", systemImage: "magnifyingglass") }
+            MessagesTab()
+            NavigationStack {
+                BookingsList()
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            NavigationLink {
+                                PayView(embedded: true)
+                            } label: {
+                                Label("Payments", systemImage: "dollarsign.circle")
+                            }
+                        }
+                    }
+                    .appRoutes()
+            }
+            .tabItem { Label("Bookings", systemImage: "tray") }
+            .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
+            AccountView()
+                .tabItem { Label("Profile", systemImage: "opticaldisc") }
         }
     }
 }

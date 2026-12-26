@@ -289,10 +289,10 @@ struct PitchForm: View {
     }
 }
 
-// MARK: Discover (artists and fans): venues and artists, the ones in your city first
+// MARK: Discover (artists, labels and fans): venues, artists and labels, the ones in your city first
 
 struct DiscoverView: View {
-    enum Tab: String, CaseIterable { case venues = "Venues", artists = "Artists" }
+    enum Tab: String, CaseIterable { case venues = "Venues", artists = "Artists", labels = "Labels" }
 
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var social: SocialModel
@@ -300,6 +300,11 @@ struct DiscoverView: View {
     @State private var text = ""
     @State private var venues: [VenueProfile] = []
     @State private var artists: [ArtistProfile] = []
+    @State private var labels: [LabelProfile] = []
+    /// Labels tab: only labels taking demos.
+    @State private var demosOnly = false
+    /// Labels open on Artists (who they book and sign); everyone else on the venue map.
+    @State private var pickedStartTab = false
     @State private var loadedTabs: Set<Tab> = []
     @State private var loading = false
     @State private var error: String?
@@ -354,7 +359,19 @@ struct DiscoverView: View {
                     .pickerStyle(.segmented)
                     filterSummary
                 }
-                if tab == .venues {
+                if tab == .labels {
+                    Section {
+                        Toggle("Taking demos", isOn: $demosOnly)
+                    }
+                    let shown = shownLabels(city)
+                    if shown.isEmpty && !loading {
+                        ContentUnavailableView("No labels found", systemImage: "opticaldisc",
+                                               description: Text(error ?? "Try another search. Labels are new on Artist Sphere, and more join every week."))
+                    }
+                    ForEach(shown) { l in
+                        NavigationLink { LabelProfileView(label: l) } label: { LabelRow(label: l) }
+                    }
+                } else if tab == .venues {
                     let shown = shownVenues(city)
                     if shown.isEmpty && !loading {
                         ContentUnavailableView("No venues found", systemImage: "building.2",
@@ -376,18 +393,21 @@ struct DiscoverView: View {
                 }
                 .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
-            .overlay { if loading && venues.isEmpty && artists.isEmpty { ProgressView() } }
+            .overlay { if loading && venues.isEmpty && artists.isEmpty && labels.isEmpty { ProgressView() } }
             .refreshable { await load() }
           }
         }
-            .searchable(text: $text, prompt: Text(tab == .venues ? "Venue, city or genre" : "Name, genre or style"))
+            .searchable(text: $text, prompt: Text(tab == .venues ? "Venue, city or genre" : tab == .labels ? "Label, city, genre or artist" : "Name, genre or style"))
             .navigationTitle("Discover")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showFilter = true } label: {
-                        let n = filter.activeCount(artists: tab == .artists)
-                        Label(n > 0 ? "Filter (\(n))" : "Filter",
-                              systemImage: n > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                // Labels are searched by name, city, genre and roster, with the Taking demos switch.
+                if tab != .labels {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { showFilter = true } label: {
+                            let n = filter.activeCount(artists: tab == .artists)
+                            Label(n > 0 ? "Filter (\(n))" : "Filter",
+                                  systemImage: n > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        }
                     }
                 }
                 if tab == .venues {
@@ -401,6 +421,12 @@ struct DiscoverView: View {
             // Each tab loads once, not again every time you come back from a profile (that reload
             // jumped the list back to the top). Pull down to refresh.
             .task(id: tab) { if !loadedTabs.contains(tab) { await load() } }
+            .onAppear {
+                if !pickedStartTab {
+                    pickedStartTab = true
+                    if session.role == .label { tab = .artists }
+                }
+            }
             .sheet(isPresented: $showFilter) {
                 DiscoverFilterSheet(filter: $filter, artists: tab == .artists)
                     .presentationDetents([.medium, .large])
@@ -413,6 +439,11 @@ struct DiscoverView: View {
                      ratings: ratings)
     }
 
+    private func shownLabels(_ city: String) -> [LabelProfile] {
+        LabelSearch.filter(labels, text: text, city: city, demosOnly: demosOnly,
+                           blocked: session.blocked.union([session.uid ?? ""]))
+    }
+
     private func shownArtists(_ city: String) -> [ArtistProfile] {
         let hidden = session.blocked.union([session.uid ?? ""])
         return filter.apply(artists: ArtistSearch.filter(artists, text: text, city: city, blocked: hidden), ratings: ratings)
@@ -421,7 +452,7 @@ struct DiscoverView: View {
     /// One line under the tabs saying what's filtered, with a way to clear it.
     @ViewBuilder private var filterSummary: some View {
         let n = filter.activeCount(artists: tab == .artists)
-        if n > 0 || filter.sort != .recommended {
+        if tab != .labels && (n > 0 || filter.sort != .recommended) {
             HStack {
                 Button { showFilter = true } label: {
                     Label(n > 0 ? "\(n) filter\(n == 1 ? "" : "s") on" : filter.sort.label,
@@ -446,7 +477,11 @@ struct DiscoverView: View {
         loading = true
         defer { loading = false }
         do {
-            if tab == .venues { venues = try await Social.venues() } else { artists = try await Market.artists(genre: nil) }
+            switch tab {
+            case .venues: venues = try await Social.venues()
+            case .artists: artists = try await Market.artists(genre: nil)
+            case .labels: labels = try await Social.labels()
+            }
             loadedTabs.insert(tab)
             error = nil
         } catch {

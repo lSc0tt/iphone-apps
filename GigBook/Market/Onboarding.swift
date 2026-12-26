@@ -6,35 +6,35 @@ extension Role {
         switch self {
         case .artist: return "guitars.fill"
         case .venue: return "building.2.fill"
+        case .label: return "opticaldisc.fill"
         case .fan: return "ticket.fill"
         }
     }
 }
 
-/// First launch: artist, venue or fan, then sign in.
+/// First launch: artist, venue, label or fan, then sign in.
 struct WelcomeView: View {
     @EnvironmentObject private var session: Session
     @State private var picked: Role?
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
-                Spacer()
+            ScrollView {
+            VStack(spacing: 16) {
                 Image("Logo") // the Artist Sphere logo, same art as the app icon
                     .resizable()
                     .scaledToFit()
-                    // A little smaller than before, so three account types fit on the smallest iPhones.
-                    .frame(width: 96, height: 96)
+                    // Small, so four account types fit; the page scrolls on the smallest iPhones.
+                    .frame(width: 80, height: 80)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .accessibilityLabel("Artist Sphere logo")
                 VStack(spacing: 8) {
                     Text("Artist Sphere").font(.largeTitle.bold())
-                    Text("The network for artists, venues and the fans who go to their shows.")
+                    Text("The network for artists, venues, labels and the fans who go to their shows.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color.textSecondary)
                 }
-                Spacer()
-                Text("I'm...").font(.headline)
+                Text("I'm...").font(.headline).padding(.top, 4)
                 RoleCard(role: .artist, title: "An artist",
                          detail: "DJ, band or solo act. Share your mixes, pitch venues, answer gig openings, and track every gig, payment and mile.") {
                     picked = .artist
@@ -43,13 +43,17 @@ struct WelcomeView: View {
                          detail: "Bar, club, restaurant or event space. Post gig openings, follow artists you like, and book them.") {
                     picked = .venue
                 }
+                RoleCard(role: .label, title: "A label",
+                         detail: "Record label, imprint or collective. Show your roster, take demos, and book artists for your nights.") {
+                    picked = .label
+                }
                 RoleCard(role: .fan, title: "A fan",
                          detail: "Find venues and artists near you, see what's on, and buy tickets to shows.") {
                     picked = .fan
                 }
-                Spacer()
             }
             .padding()
+            }
             .navigationDestination(item: $picked) { role in
                 SignInView(role: role)
             }

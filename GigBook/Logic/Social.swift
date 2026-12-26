@@ -28,6 +28,10 @@ extension VenueProfile {
     var identity: Identity { Identity(uid: id, role: .venue, name: name, photoURL: photoURL, city: city) }
 }
 
+extension LabelProfile {
+    var identity: Identity { Identity(uid: id, role: .label, name: name, photoURL: photoURL, city: city) }
+}
+
 enum PostKind: String, Codable, CaseIterable, Hashable {
     /// Anything: a clip, a photo, how last night went.
     case update
@@ -52,8 +56,14 @@ enum PostKind: String, Codable, CaseIterable, Hashable {
         }
     }
 
-    /// Venues post openings; artists post open dates. Both can post updates.
-    static func allowed(for role: Role) -> [PostKind] { role == .venue ? [.update, .opening] : [.update, .available] }
+    /// Venues post openings; artists post open dates. Everyone can post updates (labels only those).
+    static func allowed(for role: Role) -> [PostKind] {
+        switch role {
+        case .venue: return [.update, .opening]
+        case .artist: return [.update, .available]
+        case .label, .fan: return [.update]
+        }
+    }
 }
 
 /// Where a post happened, picked on Apple Maps (no GPS: the poster chooses the place).
@@ -151,7 +161,11 @@ struct Post: Codable, Equatable, Hashable, Identifiable {
     func problems(hasPhoto: Bool = false, now: Date = Date()) -> [String] {
         var p: [String] = []
         if !PostKind.allowed(for: authorRole).contains(kind) {
-            p.append(authorRole == .venue ? "Venues post gig openings, not open dates." : "Artists post open dates, not gig openings.")
+            switch authorRole {
+            case .venue: p.append("Venues post gig openings, not open dates.")
+            case .artist: p.append("Artists post open dates, not gig openings.")
+            case .label, .fan: p.append("Labels post updates, not gig openings or open dates.")
+            }
         }
         if kind == .update && text.trimmed.isEmpty && link.trimmed.isEmpty && mediaItems.isEmpty && !hasPhoto {
             p.append("Write something, or add a link, a photo or a video.")
@@ -254,7 +268,7 @@ struct Review: Codable, Equatable, Identifiable {
         guard me == b.venueId || me == b.artistId else { return nil }
         let venue = me == b.venueId
         return Review(id: docId(booking: b.id, reviewer: me), bookingId: b.id, reviewer: me,
-                      reviewerRole: venue ? .venue : .artist, reviewerName: venue ? b.venueName : b.artistName,
+                      reviewerRole: venue ? b.booker : .artist, reviewerName: venue ? b.venueName : b.artistName,
                       subject: b.otherParty(of: me), stars: max(1, min(stars, 5)), text: text.clipped(1000))
     }
 }
@@ -307,7 +321,8 @@ struct TrackRecord: Equatable {
         guard gigs > 0 else { return "" }
         var parts = [gigs == 1 ? "1 gig on Artist Sphere" : "\(gigs) gigs on Artist Sphere"]
         if repeatPartners > 0 {
-            let who = subjectRole == .venue ? "artist" : "venue"
+            // On an artist's page the partners are venues (or labels); on a venue's or label's, artists.
+            let who = subjectRole == .artist ? "venue" : "artist"
             parts.append(repeatPartners == 1 ? "1 \(who) rebooked" : "\(repeatPartners) \(who)s rebooked")
         }
         return parts.joined(separator: " · ")
@@ -359,12 +374,13 @@ enum Feed {
     }
 }
 
-/// Finding people to tag in a post: published artists and venues whose name matches.
+/// Finding people to tag in a post: published artists, venues and labels whose name matches.
 enum Tagging {
-    static func candidates(artists: [ArtistProfile], venues: [VenueProfile], text: String,
+    static func candidates(artists: [ArtistProfile], venues: [VenueProfile], labels: [LabelProfile] = [], text: String,
                            me: String, blocked: Set<String>, limit: Int = 50) -> [PostTag] {
         let words = text.searchKey.split(separator: " ").map(String.init)
         let people = artists.filter(\.published).map(\.identity.tag) + venues.filter(\.published).map(\.identity.tag)
+            + labels.filter(\.published).map(\.identity.tag)
         var seen = Set<String>()
         let hits = people.filter { t in
             guard t.uid != me, !blocked.contains(t.uid), !t.name.trimmed.isEmpty, seen.insert(t.uid).inserted else { return false }
@@ -452,6 +468,30 @@ enum VenueSearch {
             return words.allSatisfy { hay.contains($0) }
         }
         // Venues in the artist's city first, then the most recently updated.
+        return hits.sorted { x, y in
+            let xl = !cityKey.isEmpty && x.city.searchKey.contains(cityKey)
+            let yl = !cityKey.isEmpty && y.city.searchKey.contains(cityKey)
+            if xl != yl { return xl }
+            return x.updatedAt > y.updatedAt
+        }
+    }
+}
+
+/// Discover's label search, done on the published labels.
+enum LabelSearch {
+    static func filter(_ labels: [LabelProfile], text: String = "", city: String = "", genre: String? = nil,
+                       demosOnly: Bool = false, blocked: Set<String> = []) -> [LabelProfile] {
+        let words = text.searchKey.split(separator: " ").map(String.init)
+        let cityKey = city.searchKey
+        let genres = genre.map { Set(Genres.matching($0)) }
+        let hits = labels.filter { l in
+            guard l.published, !blocked.contains(l.id) else { return false }
+            if demosOnly && !l.acceptingDemos { return false }
+            if let genres, genres.isDisjoint(with: l.genres) { return false }
+            let hay = ([l.name, l.about, l.city, l.kind.label] + l.genres + l.roster).joined(separator: " ").searchKey
+            return words.allSatisfy { hay.contains($0) }
+        }
+        // Labels in my city first, then the most recently updated.
         return hits.sorted { x, y in
             let xl = !cityKey.isEmpty && x.city.searchKey.contains(cityKey)
             let yl = !cityKey.isEmpty && y.city.searchKey.contains(cityKey)

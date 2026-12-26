@@ -98,6 +98,8 @@ struct FeedView: View {
     private var profileNudge: some View {
         Label(role == .artist
               ? "Set up your artist profile in the Profile tab to post, comment and follow."
+              : role == .label
+              ? "Set up your label's page in the Profile tab to post, follow artists and book them."
               : "Set up your venue profile in the Profile tab to post gig openings and follow artists.",
               systemImage: "person.crop.circle.badge.plus")
             .font(.subheadline)
@@ -114,7 +116,7 @@ struct FeedView: View {
                 Label("Nobody followed yet", systemImage: "person.2")
             } description: {
                 Text(role == .artist
-                     ? "Follow venues you'd like to play and artists you rate. Their posts and gig openings show up here."
+                     ? "Follow venues you'd like to play, labels you'd like to sign with and artists you rate. Their posts and gig openings show up here."
                      : "Follow artists you like. Their new clips and open dates show up here.")
             } actions: {
                 Button("See everyone") { scope = .everyone }
@@ -126,7 +128,9 @@ struct FeedView: View {
         case .gigs:
             let title: String = role == .artist ? "No gig openings right now" : "No open dates right now"
             let detail: String = role == .artist
-                ? "Venues post here when they need an act. You can also pitch any venue: tap the magnifying glass on Home."
+                ? "Venues post here when they need an act. You can also pitch any venue from Discover."
+                : role == .label
+                ? "Artists post the dates they're free. Tap one to book them for your night."
                 : "Artists post the dates they're free. Post a gig opening and artists can tell you they're interested."
             ContentUnavailableView(title, systemImage: "megaphone", description: Text(detail))
         }
@@ -376,7 +380,7 @@ struct PostCard: View {
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(Color.onBrand)
                 .controlSize(.small)
-            } else if post.kind == .available && session.role == .venue {
+            } else if post.kind == .available && (session.role?.books ?? false) {
                 Button {
                     Task { await loadThenAct() }
                 } label: {
@@ -466,6 +470,7 @@ struct ProfileScreen: View {
     let role: Role
     @State private var artist: ArtistProfile?
     @State private var venue: VenueProfile?
+    @State private var label: LabelProfile?
     @State private var loaded = false
 
     var body: some View {
@@ -474,6 +479,8 @@ struct ProfileScreen: View {
                 ArtistProfileView(artist: artist)
             } else if let venue {
                 VenueProfileView(venue: venue)
+            } else if let label {
+                LabelProfileView(label: label)
             } else if loaded {
                 ContentUnavailableView("Profile not available", systemImage: "person.crop.circle.badge.questionmark",
                                        description: Text("It may be hidden or deleted."))
@@ -482,7 +489,11 @@ struct ProfileScreen: View {
             }
         }
         .task {
-            if role == .artist { artist = try? await Market.artist(uid) } else { venue = try? await Market.venue(uid) }
+            switch role {
+            case .artist: artist = try? await Market.artist(uid)
+            case .label: label = try? await Market.label(uid)
+            default: venue = try? await Market.venue(uid)
+            }
             loaded = true
         }
     }
@@ -657,7 +668,7 @@ struct ComposeView: View {
 
     private var prompt: String {
         switch draft.kind {
-        case .update: return role == .artist ? "New mix, a clip, how last night went..." : "What's on, what the room's like, who killed it last weekend..."
+        case .update: return role == .artist ? "New mix, a clip, how last night went..." : role == .label ? "A new release, a signing, your next label night..." : "What's on, what the room's like, who killed it last weekend..."
         case .opening: return "What you're looking for: the night, the crowd, the sound."
         case .available: return "Where you'll be, what kind of set, anything a venue should know."
         }
@@ -667,7 +678,7 @@ struct ComposeView: View {
         switch draft.kind {
         case .update: return "Shows on your profile and in your followers' feeds."
         case .opening: return "Artists see this under Gig openings and can tap I'm interested to send you a request."
-        case .available: return "Venues see this under Open dates and can tap Book to send you a request."
+        case .available: return "Venues and labels see this under Open dates and can tap Book to send you a request."
         }
     }
 
@@ -682,10 +693,13 @@ struct ComposeView: View {
                 }
             }
             Section {
-                Picker("Kind", selection: $draft.kind) {
-                    ForEach(PostKind.allowed(for: role), id: \.self) { Text($0.label).tag($0) }
+                // Labels only post updates, so they get no choice to make.
+                if PostKind.allowed(for: role).count > 1 {
+                    Picker("Kind", selection: $draft.kind) {
+                        ForEach(PostKind.allowed(for: role), id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 TextField(prompt, text: $draft.text, axis: .vertical)
                     .lineLimit(4...10)
             } footer: {

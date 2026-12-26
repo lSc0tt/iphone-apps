@@ -71,8 +71,10 @@ struct PayView: View {
                             Label("Your tickets", systemImage: "qrcode")
                         }
                     }
-                    NavigationLink(value: AppRoute.events) {
-                        Label("Sell tickets", systemImage: "ticket").font(.headline)
+                    if TicketRules.canSell(session.role) {
+                        NavigationLink(value: AppRoute.events) {
+                            Label("Sell tickets", systemImage: "ticket").font(.headline)
+                        }
                     }
                 } header: {
                     Text("Tickets")

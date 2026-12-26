@@ -178,9 +178,9 @@ struct PortfolioEditorSection: View {
                 }
             }
         } header: {
-            Text(role == .artist ? "Your work" : "Photos and videos")
+            Text(role == .artist ? "Your work" : role == .label ? "Releases and nights" : "Photos and videos")
         } footer: {
-            Text("Up to \(Portfolio.maxItems) photos and videos \(role == .artist ? "of you performing" : "of the room, stage, sound and a busy night"). Videos can be up to \(Portfolio.maxVideoSeconds) seconds and are shrunk to 720p. Swipe left to remove one, or press and drag to reorder.")
+            Text("Up to \(Portfolio.maxItems) photos and videos \(role == .artist ? "of you performing" : role == .label ? "of releases, artwork, your artists and label nights" : "of the room, stage, sound and a busy night"). Videos can be up to \(Portfolio.maxVideoSeconds) seconds and are shrunk to 720p. Swipe left to remove one, or press and drag to reorder.")
         }
         .onChange(of: picks) { _, picked in
             guard !picked.isEmpty else { return }

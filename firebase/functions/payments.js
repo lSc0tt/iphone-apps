@@ -52,9 +52,10 @@ module.exports = ({ db, push, onTicketEvent }) => {
     return snap.exists ? snap.data() : null;
   }
 
-  /** The name on their artist or venue profile. */
+  /** The name on their artist, venue or label profile. */
   async function profileName(uid, role) {
-    const snap = await db.doc(`${role === "artist" ? "artists" : "venues"}/${uid}`).get();
+    const collection = role === "artist" ? "artists" : role === "label" ? "labels" : "venues";
+    const snap = await db.doc(`${collection}/${uid}`).get();
     return String((snap.exists && snap.get("name")) || "").slice(0, 80);
   }
 
@@ -143,7 +144,7 @@ module.exports = ({ db, push, onTicketEvent }) => {
     const user = await userDoc(uid);
     if (!user) throw new HttpsError("failed-precondition", "Finish setting up your Artist Sphere account first.");
     // Payouts are for artists and venues (booking payments and ticket sales); fans only buy.
-    if (user.role !== "artist" && user.role !== "venue") throw new HttpsError("permission-denied", "Fan accounts don't get paid on Artist Sphere.");
+    if (user.role !== "artist" && user.role !== "venue") throw new HttpsError("permission-denied", user.role === "label" ? "Labels pay artists on Artist Sphere; they don't get paid through it." : "Fan accounts don't get paid on Artist Sphere.");
 
     const existing = await db.doc(`payouts/${uid}`).get();
     let accountId = existing.exists ? existing.get("accountId") : "";
@@ -237,10 +238,10 @@ module.exports = ({ db, push, onTicketEvent }) => {
 
     const [me, them] = await Promise.all([userDoc(uid), userDoc(to)]);
     if (!me || !them) throw new HttpsError("not-found", "That account isn't on Artist Sphere anymore.");
-    // Venues pay the artists they book. Artists are the ones getting paid, and fans only buy
-    // tickets (PayRules in GigBook/Logic/Payments.swift).
-    if (me.role !== "venue") throw new HttpsError("permission-denied", "Only venues send payments on Artist Sphere. Artists get paid by the venues that book them.");
-    if (them.role !== "artist") throw new HttpsError("permission-denied", "Venues can pay artists on Artist Sphere.");
+    // Venues and labels pay the artists they book. Artists are the ones getting paid, and fans only
+    // buy tickets (PayRules in GigBook/Logic/Payments.swift).
+    if (me.role !== "venue" && me.role !== "label") throw new HttpsError("permission-denied", "Only venues and labels send payments on Artist Sphere. Artists get paid by whoever books them.");
+    if (them.role !== "artist") throw new HttpsError("permission-denied", "Venues and labels can pay artists on Artist Sphere.");
     if ((me.blocked || []).includes(to) || (them.blocked || []).includes(uid)) {
       throw new HttpsError("permission-denied", "You can't pay this account.");
     }

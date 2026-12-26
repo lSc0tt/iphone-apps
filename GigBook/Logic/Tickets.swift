@@ -41,7 +41,7 @@ enum TicketLink {
 enum TicketRules {
     /// Who buys tickets in the app (and has Your tickets). Fans, and venues buying to other shows.
     /// Artists sell tickets to their own shows rather than buy them.
-    static func canBuy(_ role: Role?) -> Bool { role == .venue || role == .fan }
+    static func canBuy(_ role: Role?) -> Bool { role == .venue || role == .label || role == .fan }
 
     /// Who sells tickets (makes events): the artists and venues putting on the show.
     static func canSell(_ role: Role?) -> Bool { role == .artist || role == .venue }

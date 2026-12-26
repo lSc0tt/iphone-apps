@@ -162,6 +162,9 @@ struct BookingRequestForm: View {
     let artist: ArtistProfile
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
+    /// Where a label's show is (a venue has its own address).
+    @State private var place: Place?
+    @State private var pickingPlace = false
     @State private var serviceID: String
     @State private var date: Date
     @State private var loadIn: Date?
@@ -182,8 +185,26 @@ struct BookingRequestForm: View {
         _offer = State(initialValue: service?.price ?? 0)
     }
 
+    private var isLabel: Bool { session.role == .label }
+
     var body: some View {
         Form { Group {
+            if isLabel {
+                Section {
+                    Button {
+                        pickingPlace = true
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(place?.name ?? "Find the venue on Apple Maps")
+                            if let a = place?.address, !a.isEmpty { Text(a).font(.caption).foregroundStyle(Color.textSecondary) }
+                        }
+                    }
+                } header: {
+                    Text("Where's the show?")
+                } footer: {
+                    Text("Goes in \(artist.name)'s gig tracker with your contact details.")
+                }
+            }
             Section {
                 if !artist.services.isEmpty {
                     Picker("Service", selection: $serviceID) {
@@ -235,6 +256,9 @@ struct BookingRequestForm: View {
                 if sending { ProgressView() } else { Button("Send") { Task { await send() } }.disabled(offer < 0) }
             }
         }
+        .sheet(isPresented: $pickingPlace) {
+            PlacePicker(prompt: "Find the venue") { place = $0 }
+        }
         .alert("Couldn't send", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -246,6 +270,10 @@ struct BookingRequestForm: View {
         guard let uid = session.uid else { return }
         sending = true
         defer { sending = false }
+        if isLabel {
+            await sendAsLabel(uid)
+            return
+        }
         do {
             guard let v = try await Market.venue(uid), v.problems.isEmpty else {
                 error = "Set up your venue profile first (Profile tab), so \(artist.name) knows who's asking."
@@ -257,6 +285,31 @@ struct BookingRequestForm: View {
                             venueContactName: v.contactName, venuePhone: v.phone, venueEmail: v.email,
                             serviceName: service?.name ?? "", date: date, loadIn: loadIn, setMinutes: setMinutes,
                             offer: offer, status: .pending, lastBy: uid)
+            try await Market.request(b, message: message)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// A label books for a show somewhere else: its own name and contact, the show's place.
+    private func sendAsLabel(_ uid: String) async {
+        guard let place else {
+            error = "Pick where the show is, so \(artist.name) knows where to go."
+            return
+        }
+        do {
+            guard let l = try await Market.label(uid), l.problems.isEmpty else {
+                error = "Set up your label's page first (Profile tab), so \(artist.name) knows who's asking."
+                return
+            }
+            let service = artist.services.first { $0.id == serviceID }
+            let b = Booking(venueId: uid, artistId: artist.id, venueName: l.name, artistName: artist.name,
+                            venueAddress: String(place.address.prefix(300)), venueLatitude: place.latitude, venueLongitude: place.longitude,
+                            venueContactName: l.contactName, venuePhone: l.phone, venueEmail: l.email,
+                            serviceName: service?.name ?? "", date: date, loadIn: loadIn, setMinutes: setMinutes,
+                            offer: offer, status: .pending, lastBy: uid,
+                            bookerRole: .label, placeName: String(place.name.trimmed.prefix(120)))
             try await Market.request(b, message: message)
             dismiss()
         } catch {
@@ -291,7 +344,9 @@ struct BookingsList: View {
             if model.loaded && list.isEmpty {
                 ContentUnavailableView("No booking requests yet", systemImage: "tray",
                                        description: Text(session.role == .artist
-                                           ? "Pitch a venue (magnifying glass on Home), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+                                           ? "Pitch a venue from Discover, answer a gig opening in your feed, or post your open dates. Venues and labels can also find you."
+                                           : session.role == .label
+                                           ? "Find an artist in Discover and tap Request a booking, or book one from an open date in your feed."
                                            : "Find an artist and tap Request a booking, or post a gig opening and let artists come to you."))
             }
             section("Waiting on you", waiting)
@@ -359,6 +414,7 @@ struct BookingDetail: View {
     @State private var error: String?
     @State private var artist: ArtistProfile?
     @State private var venue: VenueProfile?
+    @State private var label: LabelProfile?
     @State private var myReview: Review?
     @State private var reviewChecked = false
     @State private var reviewing = false
@@ -373,6 +429,12 @@ struct BookingDetail: View {
             Section {
                 LabeledContent("Status") {
                     Text(booking.status.label).bold().foregroundStyle(booking.status == .accepted ? Color.green : Color.primary)
+                }
+                if booking.byLabel {
+                    LabeledContent("Where") {
+                        Text([booking.whereName, booking.venueAddress].filter { !$0.isEmpty }.joined(separator: "\n"))
+                            .multilineTextAlignment(.trailing)
+                    }
                 }
                 LabeledContent("Set starts", value: booking.date.formatted(date: .abbreviated, time: .shortened))
                 if let l = booking.loadIn { LabeledContent("Load-in", value: l.formatted(date: .omitted, time: .shortened)) }
@@ -443,11 +505,14 @@ struct BookingDetail: View {
             }
 
             Section {
-                if session.role == .venue, let artist {
+                if session.role?.books ?? false, let artist {
                     NavigationLink("View \(artist.name)'s profile") { ArtistProfileView(artist: artist) }
                 }
                 if session.role == .artist, let venue {
                     NavigationLink("View \(venue.name)") { VenueProfileView(venue: venue) }
+                }
+                if session.role == .artist, let label {
+                    NavigationLink("View \(label.name)") { LabelProfileView(label: label) }
                 }
             }
 
@@ -489,8 +554,12 @@ struct BookingDetail: View {
         }
         .task {
             // Both sides need the venue, for the agreement's stage and sound.
-            if session.role == .venue { artist = try? await Market.artist(booking.artistId) }
-            venue = try? await Market.venue(booking.venueId)
+            if session.role?.books ?? false { artist = try? await Market.artist(booking.artistId) }
+            if booking.byLabel {
+                label = try? await Market.label(booking.venueId)
+            } else {
+                venue = try? await Market.venue(booking.venueId)
+            }
             if ReviewRules.canReview(booking, me: me) {
                 myReview = await Social.review(booking: booking.id, by: me)
                 reviewChecked = true
@@ -504,7 +573,7 @@ struct BookingDetail: View {
         }
         .sheet(isPresented: $paying) {
             let other = PayPerson(uid: booking.otherParty(of: me), name: booking.otherName(of: me),
-                                  role: me == booking.venueId ? .artist : .venue)
+                                  role: me == booking.venueId ? .artist : booking.booker)
             // A venue paying is offered the agreed fee less what it has already sent; an artist starts blank.
             let sent = pay.forBooking(booking.id).filter { $0.from == me && $0.status == .succeeded }.reduce(0) { $0 + $1.amount }
             let left = max(0, PayMath.cents(booking.offer) - sent)
@@ -554,7 +623,7 @@ struct BookingDetail: View {
                     .font(.footnote).foregroundStyle(Color.textSecondary)
             }
             ShareLink(item: GigAgreement.text(booking, room: room, money: money),
-                      subject: Text("Gig agreement: \(booking.artistName) at \(booking.venueName)")) {
+                      subject: Text("Gig agreement: \(booking.artistName) \(booking.byLabel ? "for" : "at") \(booking.venueName)")) {
                 Label(booking.status == .accepted ? "Share agreement" : "Share draft agreement",
                       systemImage: "doc.text")
             }
@@ -562,7 +631,7 @@ struct BookingDetail: View {
             Text(booking.status == .accepted ? "Gig agreement" : "Draft agreement")
         } footer: {
             Text(booking.status == .accepted
-                 ? "Pay, times, what the venue provides and how changes and cancelling work, all in one place. Save it to Files or send it to your band."
+                 ? "Pay, times, where, what's provided and how changes and cancelling work, all in one place. Save it to Files or send it to your band."
                  : "When this is accepted, these terms are what both sides agreed to. Anything else you need, ask for it in a message or a counter offer.")
         }
     }

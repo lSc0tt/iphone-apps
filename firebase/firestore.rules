@@ -22,13 +22,13 @@ service cloud.firestore {
     function optNum(d, k) { return !(k in d) || d[k] is number; }
 
     // Account: the role is set once, at sign-up. Fans have no public profile (they browse, like posts
-    // and buy tickets); artists and venues have one in artists/ or venues/. Only the blocked list
-    // and a fan's private city (for Discover) change after that.
+    // and buy tickets); artists, venues and labels have one in artists/, venues/ or labels/. Only the
+    // blocked list and a fan's private city (for Discover) change after that.
     match /users/{uid} {
       allow read, delete: if signedIn() && me() == uid;
       allow create: if signedIn() && me() == uid
         && request.resource.data.keys().hasOnly(['role', 'blocked', 'createdAt'])
-        && request.resource.data.role in ['artist', 'venue', 'fan']
+        && request.resource.data.role in ['artist', 'venue', 'label', 'fan']
         && request.resource.data.blocked == []
         && request.resource.data.createdAt == request.time;
       allow update: if signedIn() && me() == uid
@@ -138,6 +138,25 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    // A record label (LabelProfile in Market.swift). `roster`: the names of artists on the label.
+    function validLabel(d, uid) {
+      return d.keys().hasOnly(['id', 'name', 'kind', 'about', 'city', 'genres', 'roster', 'acceptingDemos', 'demoNotes',
+                               'photoURL', 'portfolio', 'contactName', 'phone', 'email', 'website', 'instagram',
+                               'soundcloud', 'spotify', 'published', 'updatedAt'])
+        && validPortfolio(d, uid)
+        && d.id == uid
+        && str(d.name, 80) && d.name.size() > 0
+        && d.kind in ['independent', 'imprint', 'major', 'collective', 'other']
+        && str(d.about, 2000) && str(d.city, 80)
+        && d.genres is list && d.genres.size() <= 8
+        && d.roster is list && d.roster.size() <= 50
+        && d.acceptingDemos is bool && str(d.demoNotes, 1000)
+        && str(d.photoURL, 300) && str(d.contactName, 80) && str(d.phone, 80) && str(d.email, 300)
+        && str(d.website, 300) && str(d.instagram, 300) && str(d.soundcloud, 300) && str(d.spotify, 300)
+        && d.published is bool
+        && d.updatedAt == request.time;
+    }
+
     // Public profiles: any signed-in user can read a published one; only the owner writes it.
     match /artists/{uid} {
       allow get: if signedIn() && (resource.data.published == true || me() == uid);
@@ -156,6 +175,15 @@ service cloud.firestore {
       allow delete: if signedIn() && me() == uid;
     }
 
+    match /labels/{uid} {
+      // Artists see the label that sent them a request even if it's unlisted.
+      allow get: if signedIn();
+      allow list: if signedIn() && resource.data.published == true;
+      allow create, update: if signedIn() && me() == uid && roleOf(uid) == 'label'
+        && validLabel(request.resource.data, uid);
+      allow delete: if signedIn() && me() == uid;
+    }
+
     // A fan's public card: the name and photo artists and venues see in messages. Fans have no
     // profile page; this is only shown in chats (FanProfile in GigBook/Logic/Connect.swift).
     match /fans/{uid} {
@@ -169,8 +197,8 @@ service cloud.firestore {
       allow delete: if signedIn() && me() == uid;
     }
 
-    // Bookings: only the venue and the artist see them. A venue asks an artist, or an artist pitches a
-    // venue; then the side that didn't make the last offer answers (accept, counter, decline), the
+    // Bookings: only the venue (or label) and the artist see them. A venue or a label asks an artist,
+    // or an artist pitches a venue; then the side that didn't make the last offer answers (accept, counter, decline), the
     // side that did can withdraw, and either can cancel a confirmed booking. Same as BookingRules in
     // Market.swift.
     match /bookings/{id} {
@@ -178,8 +206,21 @@ service cloud.firestore {
 
       function venueAsks(d) {
         return d.venueId == me()
+          && d.get('bookerRole', 'venue') == 'venue'
           && roleOf(me()) == 'venue'
           && exists(/databases/$(database)/documents/venues/$(me()))
+          && d.artistId != me()
+          && roleOf(d.artistId) == 'artist';
+      }
+
+      // A label books an artist for its own show: the label sits on the venue side of the booking
+      // (venueId, venueName, contact), with `bookerRole: 'label'`; the address is wherever the show is,
+      // and `placeName` is the room's name.
+      function labelAsks(d) {
+        return d.venueId == me()
+          && d.get('bookerRole', '') == 'label'
+          && roleOf(me()) == 'label'
+          && exists(/databases/$(database)/documents/labels/$(me()))
           && d.artistId != me()
           && roleOf(d.artistId) == 'artist';
       }
@@ -188,6 +229,7 @@ service cloud.firestore {
       function artistPitches(d) {
         let v = get(/databases/$(database)/documents/venues/$(d.venueId)).data;
         return d.artistId == me()
+          && d.get('bookerRole', 'venue') == 'venue'
           && roleOf(me()) == 'artist'
           && exists(/databases/$(database)/documents/artists/$(me()))
           && d.venueId != me()
@@ -222,9 +264,11 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['id', 'venueId', 'artistId', 'venueName', 'artistName', 'venueAddress',
               'venueLatitude', 'venueLongitude', 'venueContactName', 'venuePhone', 'venueEmail', 'serviceName',
-              'date', 'loadIn', 'setMinutes', 'offer', 'status', 'lastBy', 'createdAt', 'updatedAt'])
+              'date', 'loadIn', 'setMinutes', 'offer', 'status', 'lastBy', 'createdAt', 'updatedAt',
+              'bookerRole', 'placeName'])
         && request.resource.data.id == id
-        && (venueAsks(request.resource.data) || artistPitches(request.resource.data))
+        && (venueAsks(request.resource.data) || labelAsks(request.resource.data) || artistPitches(request.resource.data))
+        && (!('placeName' in request.resource.data) || str(request.resource.data.placeName, 120))
         && !hasBlocked(request.resource.data.artistId, request.resource.data.venueId)
         && !hasBlocked(request.resource.data.venueId, request.resource.data.artistId)
         && request.resource.data.status == 'pending'
@@ -262,16 +306,18 @@ service cloud.firestore {
 
     function artistDoc(uid) { return /databases/$(database)/documents/artists/$(uid); }
     function venueDoc(uid) { return /databases/$(database)/documents/venues/$(uid); }
+    function labelDoc(uid) { return /databases/$(database)/documents/labels/$(uid); }
 
     // The name and photo on a post, comment or follow must be the ones on my own profile.
     function bylineIsMine(role, name, photo) {
       return role == roleOf(me())
         && ((role == 'artist' && get(artistDoc(me())).data.name == name && get(artistDoc(me())).data.photoURL == photo)
-         || (role == 'venue' && get(venueDoc(me())).data.name == name && get(venueDoc(me())).data.photoURL == photo));
+         || (role == 'venue' && get(venueDoc(me())).data.name == name && get(venueDoc(me())).data.photoURL == photo)
+         || (role == 'label' && get(labelDoc(me())).data.name == name && get(labelDoc(me())).data.photoURL == photo));
     }
 
     // In messages, fans count too: their name and photo must be the ones on their fan card. (Posts,
-    // comments, follows and activity stay with bylineIsMine: artists and venues only.)
+    // comments, follows and activity stay with bylineIsMine: artists, venues and labels only.)
     function chatBylineIsMine(role, name, photo) {
       return bylineIsMine(role, name, photo)
         || (role == 'fan' && roleOf(me()) == 'fan'
@@ -281,7 +327,8 @@ service cloud.firestore {
 
     function cityIsMine(role, city) {
       return (role == 'artist' && get(artistDoc(me())).data.city == city)
-        || (role == 'venue' && get(venueDoc(me())).data.city == city);
+        || (role == 'venue' && get(venueDoc(me())).data.city == city)
+        || (role == 'label' && get(labelDoc(me())).data.city == city);
     }
 
     // Photos and videos on a post: up to 10 (Post.maxMedia), files in the author's posts/{uid}/ folder.
@@ -316,7 +363,7 @@ service cloud.firestore {
     function validTag(d, i) {
       return d.tags[i].keys().hasOnly(['uid', 'role', 'name', 'photoURL'])
         && str(d.tags[i].uid, 128) && d.tags[i].uid != me() && d.tags[i].uid == d.tagged[i]
-        && d.tags[i].role in ['artist', 'venue']
+        && d.tags[i].role in ['artist', 'venue', 'label']
         && str(d.tags[i].name, 80) && d.tags[i].name.size() > 0
         && str(d.tags[i].photoURL, 300);
     }
@@ -347,9 +394,10 @@ service cloud.firestore {
         && d.authorId == me()
         && bylineIsMine(d.authorRole, d.authorName, d.authorPhotoURL)
         && cityIsMine(d.authorRole, d.authorCity)
-        // Venues post openings, artists post open dates; both post updates.
+        // Venues post openings, artists post open dates; everyone posts updates (labels only those).
         && ((d.authorRole == 'venue' && d.kind in ['update', 'opening'])
-         || (d.authorRole == 'artist' && d.kind in ['update', 'available']))
+         || (d.authorRole == 'artist' && d.kind in ['update', 'available'])
+         || (d.authorRole == 'label' && d.kind == 'update'))
         && str(d.text, 1000) && str(d.link, 300) && str(d.photoURL, 300)
         && d.genres is list && d.genres.size() <= 8
         && (d.kind == 'update' || (d.gigDate is timestamp && d.gigDate > request.time))
@@ -481,9 +529,9 @@ service cloud.firestore {
           && d.members is list && d.members.size() == 2 && d.members[0] < d.members[1]
           && cid == d.members[0] + '_' + d.members[1]
           && me() in d.members
-          // Anyone can message an artist or a venue; fans can't message each other (they have no
-          // profiles to find each other by).
-          && roleOf(otherOf(d)) in ['artist', 'venue', 'fan']
+          // Anyone can message an artist, a venue or a label; fans can't message each other (they
+          // have no profiles to find each other by).
+          && roleOf(otherOf(d)) in ['artist', 'venue', 'label', 'fan']
           && !(roleOf(me()) == 'fan' && roleOf(otherOf(d)) == 'fan')
           && !hasBlocked(otherOf(d), me()) && !hasBlocked(me(), otherOf(d))
           && !unclaimedVenue(otherOf(d))

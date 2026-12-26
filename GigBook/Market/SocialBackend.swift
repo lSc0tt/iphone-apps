@@ -30,6 +30,9 @@ enum Social {
         case .venue:
             guard let v = try await Market.venue(uid), !v.name.isEmpty else { return nil }
             return v.identity
+        case .label:
+            guard let l = try await Market.label(uid), !l.name.isEmpty else { return nil }
+            return l.identity
         case .fan:
             // No profile page; the name and photo on their fan card, for messages only.
             return try await Connect.fanCard(uid)
@@ -305,6 +308,13 @@ enum Social {
     static func venues() async throws -> [VenueProfile] {
         try await run(db.collection("venues").whereField("published", isEqualTo: true)
             .order(by: "updatedAt", descending: true).limit(to: 1000), as: VenueProfile.self)
+    }
+
+    // MARK: Labels (Discover's Labels tab)
+
+    static func labels() async throws -> [LabelProfile] {
+        try await run(db.collection("labels").whereField("published", isEqualTo: true)
+            .order(by: "updatedAt", descending: true).limit(to: 500), as: LabelProfile.self)
     }
 
     // MARK: Deleting an account

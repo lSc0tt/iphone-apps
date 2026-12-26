@@ -375,7 +375,7 @@ struct OwnProfileButtons: View {
 }
 
 /// An artist's profile, laid out like Instagram: posts grid, services, reviews, tagged grid, links.
-/// Venues see a Request booking button. `onEdit` is set on your own profile in the Profile tab.
+/// Venues and labels see a Request booking button. `onEdit` is set on your own profile in the Profile tab.
 struct ArtistProfileView: View {
     let artist: ArtistProfile
     var onEdit: (() -> Void)?
@@ -392,7 +392,7 @@ struct ArtistProfileView: View {
     }
 
     private var isMine: Bool { session.uid == artist.id }
-    private var canBook: Bool { session.role == .venue && !isMine }
+    private var canBook: Bool { (session.role?.books ?? false) && !isMine }
 
     var body: some View {
         ProfilePage(identity: artist.identity,
@@ -456,7 +456,7 @@ struct ArtistProfileView: View {
     @ViewBuilder private var services: some View {
         if artist.services.isEmpty {
             ContentUnavailableView(isMine ? "List your services" : "No services listed", systemImage: "tag",
-                                   description: Text(isMine ? "Add what you offer and your prices in Edit profile. Venues can tap one to book it."
+                                   description: Text(isMine ? "Add what you offer and your prices in Edit profile. Venues and labels can tap one to book it."
                                                             : "\(artist.name) hasn't listed services and prices yet."))
                 .padding(.top, 4)
         } else {

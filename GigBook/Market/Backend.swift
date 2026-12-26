@@ -271,6 +271,15 @@ enum Market {
         return snap.exists ? decode(snap, as: VenueProfile.self) : nil
     }
 
+    static func label(_ uid: String) async throws -> LabelProfile? {
+        let snap = try await db.collection("labels").document(uid).getDocument()
+        return snap.exists ? decode(snap, as: LabelProfile.self) : nil
+    }
+
+    static func save(_ l: LabelProfile, uid: String) async throws {
+        try await db.collection("labels").document(uid).setData(encode(l.prepared(uid: uid)))
+    }
+
     static func save(_ a: ArtistProfile, uid: String) async throws {
         try await db.collection("artists").document(uid).setData(encode(a.prepared(uid: uid)))
     }

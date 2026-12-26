@@ -7,34 +7,47 @@ import Foundation
 //   users/{uid}            { role, blocked[], createdAt }          private to the owner
 //   artists/{uid}          ArtistProfile                            public once published
 //   venues/{uid}           VenueProfile                             public once published
+//   labels/{uid}           LabelProfile                             public once published
 //   bookings/{id}          Booking                                  the venue and the artist only
 //   bookings/{id}/messages Message
 //   reports/{id}           Report                                   write-only; reviewed in the console
 
-/// Each account is one of these, chosen at sign-up and never changed. Artists and venues have public
-/// profiles and do business together; fans browse artists and venues near them and buy tickets
-/// (no public profile, so they don't post, comment, follow or message).
+/// Each account is one of these, chosen at sign-up and never changed. Artists, venues and record
+/// labels have public profiles and do business together (venues and labels book artists); fans
+/// browse them and buy tickets (no public profile, so they don't post, comment or follow).
 enum Role: String, Codable, CaseIterable {
-    case artist, venue, fan
+    case artist, venue, label, fan
 
     var label: String {
         switch self {
         case .artist: return "Artist"
         case .venue: return "Venue"
+        case .label: return "Label"
         case .fan: return "Fan"
         }
     }
 
-    /// Has a public profile (artists/{uid} or venues/{uid}) and can post, comment, follow and message.
+    /// Has a public profile (artists/, venues/ or labels/{uid}) and can post, comment, follow and message.
     var hasProfile: Bool { self != .fan }
 
-    /// Where the public profile lives, for artists and venues.
+    /// Venues and labels book artists (and pay them); artists are the ones booked.
+    var books: Bool { self == .venue || self == .label }
+
+    /// Where the public profile lives, for artists, venues and labels.
     var profileCollection: String? {
         switch self {
         case .artist: return "artists"
         case .venue: return "venues"
+        case .label: return "labels"
         case .fan: return nil
         }
+    }
+
+    /// A role added in a later version (on someone's post or chat) reads as an artist instead of
+    /// failing the whole document.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Role(rawValue: raw) ?? .artist
     }
 }
 
@@ -126,6 +139,27 @@ enum VenueKind: String, Codable, CaseIterable {
         case .privateEvents: return "Private events"
         case .other: return "Other"
         }
+    }
+}
+
+/// What kind of record label. Keep in step with firebase/firestore.rules (validLabel),
+/// ArtistSphereWeb/src/logic/market.ts and the Android Market.kt.
+enum LabelKind: String, Codable, CaseIterable {
+    case independent, imprint, major, collective, other
+
+    var label: String {
+        switch self {
+        case .independent: return "Independent label"
+        case .imprint: return "Imprint"
+        case .major: return "Major label"
+        case .collective: return "Collective / crew"
+        case .other: return "Other"
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = LabelKind(rawValue: raw) ?? .other
     }
 }
 
@@ -362,6 +396,89 @@ struct VenueProfile: Codable, Equatable, Identifiable {
     }
 }
 
+/// A record label's page: who they are, the sound, who's on the roster and whether they take demos.
+/// Labels book artists for their own shows the same way venues do (Booking.bookerRole).
+struct LabelProfile: Codable, Equatable, Identifiable {
+    var id: String = ""
+    var name: String = ""
+    var kind: LabelKind = .independent
+    var about: String = ""
+    var city: String = ""
+    var genres: [String] = []
+    /// Names of artists on the label, in the order they're shown.
+    var roster: [String] = []
+    /// Shows a Send a demo button to artists.
+    var acceptingDemos: Bool = true
+    /// What to send and how ("Private SoundCloud links, 3 tracks max").
+    var demoNotes: String = ""
+    var photoURL: String = ""
+    /// Photos and videos: releases, artwork, label nights. Optional so it can be left out. Use `work`.
+    var portfolio: [PortfolioItem]?
+    var contactName: String = ""
+    var phone: String = ""
+    var email: String = ""
+    var website: String = ""
+    var instagram: String = ""
+    var soundcloud: String = ""
+    var spotify: String = ""
+    var published: Bool = true
+    var updatedAt: Date = Date()
+
+    static let maxRoster = 50
+    static let demoNotesLength = 1000
+
+    var work: [PortfolioItem] {
+        get { portfolio ?? [] }
+        set { portfolio = newValue }
+    }
+
+    var problems: [String] {
+        var p: [String] = []
+        if name.trimmed.isEmpty { p.append("Add the label's name.") }
+        if city.trimmed.isEmpty { p.append("Add the city the label is based in.") }
+        if phone.trimmed.isEmpty && email.trimmed.isEmpty { p.append("Add a phone number or email so artists can reach you.") }
+        return p
+    }
+
+    func prepared(uid: String) -> LabelProfile {
+        var l = self
+        l.id = uid
+        let short: [WritableKeyPath<LabelProfile, String>] = [\.name, \.city, \.contactName, \.phone]
+        for k in short {
+            l[keyPath: k] = l[keyPath: k].clipped(80)
+        }
+        let medium: [WritableKeyPath<LabelProfile, String>] = [\.email, \.website, \.instagram, \.soundcloud, \.spotify, \.photoURL]
+        for k in medium {
+            l[keyPath: k] = l[keyPath: k].clipped(300)
+        }
+        l.about = about.clipped(2000)
+        l.demoNotes = demoNotes.clipped(Self.demoNotesLength)
+        l.genres = Array(genres.prefix(8))
+        var seen = Set<String>()
+        l.roster = Array(roster.map { $0.clipped(80) }.filter { !$0.isEmpty && seen.insert($0.searchKey).inserted }.prefix(Self.maxRoster))
+        l.portfolio = Portfolio.prepared(work)
+        return l
+    }
+}
+
+/// An artist sending a label a demo: it arrives as a direct message, so the label can reply there.
+enum Demo {
+    static let titleLength = 120
+    static let noteLength = 1200
+
+    static func problems(link: String) -> [String] {
+        Links.url(link) == nil ? ["Add a link to the track (SoundCloud, Dropbox, Google Drive...)."] : []
+    }
+
+    /// The message the label gets.
+    static func message(title: String, link: String, note: String) -> String {
+        let url = Links.url(link)?.absoluteString ?? link.trimmed
+        var lines = ["Demo" + (title.trimmed.isEmpty ? "" : ": \(title.clipped(titleLength))"), url]
+        if !note.trimmed.isEmpty { lines += ["", note.clipped(noteLength)] }
+        return String(lines.joined(separator: "\n").prefix(Message.maxLength))
+    }
+}
+
 enum BookingStatus: String, Codable, CaseIterable {
     case pending, countered, accepted, declined, cancelled
 
@@ -379,8 +496,10 @@ enum BookingStatus: String, Codable, CaseIterable {
     var isOpen: Bool { self == .pending || self == .countered }
 }
 
-/// A venue asking an artist to play. The venue's details are copied in so the artist's gig tracker
-/// entry can be filled in when it's accepted, even if the venue edits its profile later.
+/// A venue (or a label) asking an artist to play. The booker's details are copied in so the artist's
+/// gig tracker entry can be filled in when it's accepted, even if the booker edits its profile later.
+/// A label sits on the venue side (venueId, venueName, contact) with `bookerRole` .label; the address
+/// is wherever the show is and `placeName` names the room.
 struct Booking: Codable, Equatable, Identifiable {
     var id: String = ""
     var venueId: String
@@ -404,6 +523,19 @@ struct Booking: Codable, Equatable, Identifiable {
     var lastBy: String
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
+    /// Set to .label when a label books; missing (a venue) on everything else.
+    var bookerRole: Role?
+    /// Where a label's show is ("Flash"), when the booker isn't the venue itself.
+    var placeName: String?
+
+    /// Who's on the venue side: a venue or a label.
+    var booker: Role { bookerRole == .label ? .label : .venue }
+    var byLabel: Bool { booker == .label }
+    /// The room's name: the venue, or where the label's show is.
+    var whereName: String {
+        if let p = placeName?.trimmed, !p.isEmpty { return p }
+        return byLabel ? "" : venueName
+    }
 
     func otherParty(of me: String) -> String { me == venueId ? artistId : venueId }
     func otherName(of me: String) -> String { me == venueId ? artistName : venueName }
@@ -509,7 +641,8 @@ struct GigImport: Equatable {
     init(_ b: Booking) {
         bookingId = b.id
         date = b.date
-        venue = b.venueName
+        // A label's show: the room's name, and the label in brackets so the artist knows who booked it.
+        venue = b.byLabel ? (b.whereName.isEmpty ? b.venueName : "\(b.whereName) (\(b.venueName))") : b.venueName
         address = b.venueAddress
         latitude = b.venueLatitude
         longitude = b.venueLongitude
@@ -569,9 +702,13 @@ enum GigAgreement {
         let time = formatter("jmm")
         let t = { (d: Date) in time.string(from: d) }
 
-        var lines = ["GIG AGREEMENT", "\(b.artistName) at \(b.venueName)", ""]
+        let headline = b.byLabel
+            ? "\(b.artistName) for \(b.venueName)" + (b.whereName.isEmpty ? "" : " at \(b.whereName)")
+            : "\(b.artistName) at \(b.venueName)"
+        var lines = ["GIG AGREEMENT", headline, ""]
         lines.append("Date: \(day.string(from: b.date))")
-        if !b.venueAddress.trimmed.isEmpty { lines.append("Where: \(b.venueAddress.trimmed)") }
+        let place = [b.byLabel ? b.whereName : "", b.venueAddress.trimmed].filter { !$0.isEmpty }.joined(separator: ", ")
+        if !place.isEmpty { lines.append("Where: \(place)") }
         if let l = b.loadIn { lines.append("Load-in: \(t(l))") }
         if b.setMinutes > 0 {
             let end = b.date.addingTimeInterval(TimeInterval(b.setMinutes * 60))
@@ -580,13 +717,13 @@ enum GigAgreement {
             lines.append("Set starts: \(t(b.date))")
         }
         if !b.serviceName.trimmed.isEmpty { lines.append("Service: \(b.serviceName.trimmed)") }
-        lines.append("Pay: \(money(b.offer)), paid by \(b.venueName) through Artist Sphere. \(b.artistName) keeps the full amount; the venue covers the service fee.")
+        lines.append("Pay: \(money(b.offer)), paid by \(b.venueName) through Artist Sphere. \(b.artistName) keeps the full amount; \(b.byLabel ? "the label" : "the venue") covers the service fee.")
         if let room, !room.lines.isEmpty {
             lines += ["", "The venue provides"]
             lines += room.lines.map { "\($0.0): \($0.1)" }
         }
         let contact = [b.venueContactName, b.venuePhone, b.venueEmail].map(\.trimmed).filter { !$0.isEmpty }
-        if !contact.isEmpty { lines += ["", "Venue contact: " + contact.joined(separator: " · ")] }
+        if !contact.isEmpty { lines += ["", (b.byLabel ? "Label contact: " : "Venue contact: ") + contact.joined(separator: " · ")] }
         lines += ["", "Changes: only by a counter offer in Artist Sphere that the other side agrees to.",
                   "Cancelling: either side can cancel in Artist Sphere before the show, and says why in a message.",
                   "", "Status: \(b.status.label), last updated \(day.string(from: b.updatedAt))."]

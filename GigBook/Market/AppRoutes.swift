@@ -69,7 +69,7 @@ private struct AppRouteScreen: View {
         case .message(let target):
             ChatOpener(target: target)
         case .discover:
-            // Venues search artists (genre, type, budget); artists and fans browse venues and artists.
+            // Venues search artists (genre, type, budget); everyone else browses venues, artists and labels.
             if session.role == .venue { FindArtistsView(embedded: true) } else { DiscoverView(embedded: true) }
         }
     }
