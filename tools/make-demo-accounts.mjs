@@ -1,11 +1,13 @@
-// Makes (or refreshes) the two App Review demo accounts for Artist Sphere: one artist, one venue, each with
-// a filled-in, published profile, so the reviewer can try search, a booking request and messages.
+// Makes (or refreshes) demo accounts for Artist Sphere: an artist, a venue and a label, each with a
+// filled-in, published profile, and a fan with a name for messages, so a reviewer (or you) can try
+// search, booking requests, demos and messages.
 // It signs up through Firebase Auth and writes the profiles as that user, so firebase/firestore.rules
 // check them exactly as they check the app. Nothing secret is stored here: pass the passwords in.
 //
 // Usage (PowerShell):
 //   $env:DEMO_PASSWORD = '<a long random password>'; node tools/make-demo-accounts.mjs
 // Emails default to Gmail "+" aliases of DEMO_EMAIL_BASE (user@gmail.com -> user+artistsphere-artist@gmail.com).
+// DEMO_TAG changes the "artistsphere" part, for a separate set of test accounts.
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,7 +23,8 @@ if (!password || password.length < 12 || !base?.includes('@')) {
   console.error('Set DEMO_PASSWORD (12+ characters) and DEMO_EMAIL_BASE (an email you own).')
   process.exit(1)
 }
-const alias = tag => base.replace('@', `+${tag}@`)
+const prefix = process.env.DEMO_TAG || 'artistsphere'
+const alias = tag => base.replace('@', `+${tag.replace('artistsphere', prefix)}@`)
 
 const headers = { 'Content-Type': 'application/json', 'X-Ios-Bundle-Identifier': BUNDLE }
 async function call(url, body, token) {
@@ -64,6 +67,7 @@ const write = (path, data, stampField, token) => call(commitURL, {
 async function makeDemo(role, email, profile) {
   const a = await account(email), uid = a.localId, token = a.idToken
   if (!(await getDoc(`users/${uid}`, token))) await write(`users/${uid}`, { role, blocked: [] }, 'createdAt', token)
+  // Fans have no profile page, just the card (name and photo) other people see in messages.
   await write(`${role}s/${uid}`, { ...profile, id: uid }, 'updatedAt', token)
   console.log(`${role}: ${email} (uid ${uid})`)
 }
@@ -88,4 +92,13 @@ await makeDemo('venue', alias('artistsphere-venue'), {
   hours: 'Thu-Sat 8 pm - 2 am', typicalPay: '$250-400 per night', photoURL: '',
   contactName: 'Demo Booker', phone: '', email: alias('artistsphere-venue'), website: '', instagram: '', published: true,
 })
-console.log('Done. Both profiles are published and can find each other in Discover.')
+await makeDemo('label', alias('artistsphere-label'), {
+  name: 'Night Shift Records (Demo)', kind: 'independent',
+  about: 'Demo account. An independent house and disco label putting on monthly label nights.',
+  city: 'Miami', genres: ['House', 'Disco'], roster: ['Neon Avenue (Demo)'],
+  acceptingDemos: true, demoNotes: 'Private SoundCloud links, up to 3 tracks.',
+  photoURL: '', contactName: 'Demo A&R', phone: '', email: alias('artistsphere-label'), website: '', instagram: '',
+  soundcloud: '', spotify: '', published: true,
+})
+await makeDemo('fan', alias('artistsphere-fan'), { name: 'Demo Fan', photoURL: '' })
+console.log('Done. The artist, venue and label profiles are published and can find each other in Discover.')
