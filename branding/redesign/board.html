@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Artist Sphere redesign direction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --black: #000; --surface: #0f0b0d; --raised: #1a1317; --line: #2e272b;
+    --pink: #ff2e93; --pink2: #ff6fb5; --magenta: #ff1fd2; --cyan: #00e5ff; --lime: #c6ff1a;
+    --text: #fff; --soft: #f0bfd8; --dim: #9b8a93;
+    --wide: "Archivo", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--black); color: var(--text); font-family: var(--wide); font-variation-settings: "wdth" 100; width: 1780px; padding: 72px 80px 96px; }
+  .wide { font-variation-settings: "wdth" 125; }
+  h1 { font-size: 64px; font-weight: 800; letter-spacing: -0.02em; font-variation-settings: "wdth" 125; line-height: 1; }
+  .lede { color: var(--soft); font-size: 20px; max-width: 900px; margin-top: 18px; line-height: 1.45; }
+  h2 { font-size: 26px; font-weight: 700; font-variation-settings: "wdth" 115; margin: 72px 0 8px; }
+  .note { color: var(--dim); font-size: 16px; max-width: 880px; line-height: 1.5; }
+
+  /* Logos */
+  .logos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 28px; }
+  .logo-card { background: var(--surface); border: 1px solid var(--line); border-radius: 28px; padding: 32px; }
+  .logo-card.pick { border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink), 0 0 40px rgba(255,46,147,.25); }
+  .icons { display: flex; align-items: flex-end; gap: 22px; }
+  .icon { border-radius: 22.5%; overflow: hidden; background: #000; box-shadow: 0 0 0 1px #2a2226; }
+  .icon svg { display: block; width: 100%; height: 100%; }
+  .logo-card h3 { font-size: 22px; font-weight: 700; margin-top: 26px; font-variation-settings: "wdth" 112; }
+  .logo-card p { color: var(--soft); font-size: 15px; line-height: 1.5; margin-top: 8px; }
+  .tag { display: inline-block; font-size: 13px; font-weight: 700; color: #000; background: var(--pink); border-radius: 99px; padding: 4px 10px; margin-left: 8px; vertical-align: 3px; }
+  .wordmark { display: flex; align-items: center; gap: 14px; margin-top: 22px; }
+  .wordmark span { font-size: 30px; font-weight: 800; letter-spacing: -0.01em; font-variation-settings: "wdth" 125; }
+
+  /* Type */
+  .type { display: grid; grid-template-columns: 1.3fr 1fr; gap: 32px; margin-top: 28px; }
+  .type .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 28px; padding: 36px; }
+  .t-display { font-size: 72px; font-weight: 800; line-height: .95; letter-spacing: -0.025em; font-variation-settings: "wdth" 125; }
+  .t-title { font-size: 30px; font-weight: 700; font-variation-settings: "wdth" 112; margin-top: 24px; }
+  .t-body { font-size: 17px; line-height: 1.5; color: var(--soft); margin-top: 10px; max-width: 520px; }
+  .scale div { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); padding: 14px 0; }
+  .scale div:last-child { border: 0; }
+  .scale b { font-weight: 700; } .scale span { color: var(--dim); font-size: 14px; }
+  .swatches { display: flex; gap: 10px; margin-top: 28px; }
+  .sw { width: 46px; height: 46px; border-radius: 14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+
+  /* Phones */
+  .phones { display: flex; gap: 36px; margin-top: 32px; }
+  .phone { width: 375px; height: 812px; border-radius: 54px; background: #000; box-shadow: 0 0 0 10px #17121a, 0 0 0 11px #2e272b; overflow: hidden; position: relative; flex: none; }
+  .status { height: 50px; display: flex; justify-content: space-between; align-items: center; padding: 0 30px; font-size: 15px; font-weight: 600; }
+  .scr { padding: 0 20px; }
+  .bar-title { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; font-variation-settings: "wdth" 125; padding: 8px 0 14px; }
+  .seg { display: flex; gap: 8px; }
+  .pill { font-size: 15px; font-weight: 600; padding: 9px 16px; border-radius: 99px; background: var(--raised); color: var(--soft); }
+  .pill.on { background: #fff; color: #000; }
+  .city { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 15px; margin: 16px 0 12px; }
+  .city svg { width: 16px; height: 16px; }
+
+  /* Stage-light art: the stand-in when there's no photo, unique per profile. */
+  .stage { position: relative; overflow: hidden; background: #070306; }
+  .stage::before, .stage::after { content: ""; position: absolute; inset: -40%; }
+  .s1::before { background: radial-gradient(40% 55% at 30% 20%, rgba(255,46,147,.95), transparent 70%), radial-gradient(35% 45% at 80% 30%, rgba(255,31,210,.7), transparent 70%); }
+  .s1::after { background: radial-gradient(30% 30% at 60% 90%, rgba(0,229,255,.55), transparent 70%); mix-blend-mode: screen; }
+  .s2::before { background: radial-gradient(22% 70% at 38% 0%, rgba(255,46,147,.9), transparent 70%), radial-gradient(22% 70% at 64% 0%, rgba(255,111,181,.75), transparent 70%), radial-gradient(30% 40% at 50% 55%, rgba(255,31,210,.35), transparent 70%); }
+  .s2::after { background: radial-gradient(50% 40% at 50% 100%, rgba(255,31,210,.6), transparent 70%); }
+  .s3::before { background: radial-gradient(45% 45% at 70% 40%, rgba(0,229,255,.6), transparent 70%), radial-gradient(40% 50% at 25% 75%, rgba(255,46,147,.8), transparent 70%); }
+  .s4::before { background: radial-gradient(35% 60% at 50% 10%, rgba(255,255,255,.35), transparent 70%), radial-gradient(60% 50% at 50% 100%, rgba(255,46,147,.9), transparent 70%); }
+  .grain { position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px); background-size: 3px 3px; mix-blend-mode: overlay; }
+
+  .feature { border-radius: 26px; height: 300px; position: relative; }
+  .feature .info { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 18px 18px; background: linear-gradient(transparent, rgba(0,0,0,.85) 45%); }
+  .live { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #000; background: var(--cyan); border-radius: 8px; padding: 4px 9px; }
+  .feature h4 { font-size: 26px; font-weight: 800; line-height: 1.05; font-variation-settings: "wdth" 122; margin-top: 10px; letter-spacing: -0.01em; }
+  .feature .sub { color: var(--soft); font-size: 15px; margin-top: 4px; }
+  .row { display: flex; gap: 14px; align-items: center; padding: 13px 0; border-bottom: 1px solid #1c1519; }
+  .thumb { width: 58px; height: 58px; border-radius: 16px; flex: none; }
+  .row b { font-size: 17px; font-weight: 700; display: block; }
+  .row small { color: var(--soft); font-size: 14px; display: block; margin-top: 2px; }
+  .row .end { margin-left: auto; text-align: right; font-size: 15px; font-weight: 700; }
+  .row .end small { color: var(--dim); font-weight: 500; font-size: 13px; }
+
+  .tabbar { position: absolute; left: 0; right: 0; bottom: 0; height: 86px; background: rgba(0,0,0,.92); border-top: 1px solid #1c1519; display: flex; justify-content: space-around; padding-top: 12px; }
+  .tab { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: #7d6c75; }
+  .tab svg { width: 24px; height: 24px; }
+  .tab.on { color: var(--pink); }
+  .tab .dot { position: absolute; width: 8px; height: 8px; background: var(--cyan); border-radius: 50%; transform: translate(10px, -2px); }
+
+  /* Event screen */
+  .poster { height: 430px; position: relative; }
+  .poster .back { position: absolute; top: 58px; left: 18px; width: 38px; height: 38px; border-radius: 50%; background: rgba(0,0,0,.5); display: grid; place-items: center; }
+  .poster .title { position: absolute; left: 20px; right: 20px; bottom: 20px; }
+  .poster h4 { font-size: 44px; font-weight: 900; line-height: .9; letter-spacing: -0.03em; font-variation-settings: "wdth" 125; }
+  .when { display: flex; gap: 18px; padding: 18px 20px; border-bottom: 1px solid #1c1519; }
+  .when div { font-size: 15px; } .when b { display: block; font-size: 17px; }
+  .when small { color: var(--soft); }
+  .lineup { padding: 16px 20px; }
+  .lineup h5 { font-size: 15px; color: var(--dim); font-weight: 600; margin-bottom: 12px; }
+  .faces { display: flex; gap: 14px; }
+  .face { text-align: center; font-size: 13px; font-weight: 600; }
+  .face .av { width: 62px; height: 62px; border-radius: 50%; margin-bottom: 6px; }
+  .buybar { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 20px 34px; background: #000; border-top: 1px solid #1c1519; display: flex; align-items: center; gap: 16px; }
+  .buybar .price b { font-size: 22px; font-weight: 800; display: block; font-variation-settings: "wdth" 115; }
+  .buybar .price small { color: var(--soft); font-size: 13px; }
+  .btn { flex: 1; height: 54px; border-radius: 16px; background: var(--pink); color: #000; font-weight: 800; font-size: 17px; display: grid; place-items: center; font-variation-settings: "wdth" 112; }
+  .btn.ghost { background: transparent; color: var(--pink); box-shadow: inset 0 0 0 1.5px var(--pink); }
+
+  /* Booking stub */
+  .stub { margin-top: 6px; background: var(--raised); border-radius: 24px; position: relative; }
+  .stub .top { padding: 20px; }
+  .stub .who { display: flex; gap: 12px; align-items: center; }
+  .stub .av { width: 48px; height: 48px; border-radius: 50%; }
+  .stub .who b { font-size: 18px; display: block; } .stub .who small { color: var(--soft); font-size: 14px; }
+  .perf { height: 24px; position: relative; }
+  .perf::before { content: ""; position: absolute; left: 22px; right: 22px; top: 11px; border-top: 2px dashed #3a3035; }
+  .perf i { position: absolute; top: 0; width: 24px; height: 24px; border-radius: 50%; background: #000; }
+  .perf i:first-child { left: -12px; } .perf i:last-child { right: -12px; }
+  .stub .bottom { padding: 6px 20px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; }
+  .stub .k { color: var(--dim); font-size: 13px; } .stub .v { font-size: 16px; font-weight: 700; margin-top: 2px; }
+  .offer { font-size: 40px; font-weight: 900; font-variation-settings: "wdth" 125; letter-spacing: -0.02em; color: var(--pink); }
+  .status-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 5px 10px; border-radius: 99px; }
+  .status-chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; }
+  .section-h { font-size: 15px; color: var(--dim); font-weight: 600; margin: 22px 0 10px; }
+
+  /* Label page */
+  .cover { height: 190px; }
+  .lp { padding: 0 20px; margin-top: -42px; position: relative; }
+  .lp .av { width: 88px; height: 88px; border-radius: 26px; box-shadow: 0 0 0 4px #000; }
+  .lp h4 { font-size: 28px; font-weight: 800; font-variation-settings: "wdth" 122; margin-top: 12px; letter-spacing: -0.01em; line-height: 1.05; }
+  .lp .sub { color: var(--soft); font-size: 15px; margin-top: 4px; }
+  .stats { display: flex; gap: 22px; margin: 14px 0; }
+  .stats b { font-size: 18px; font-weight: 800; display: block; } .stats small { color: var(--dim); font-size: 13px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: 99px; box-shadow: inset 0 0 0 1.5px rgba(0,229,255,.55); color: var(--cyan); }
+  .demo-box { margin-top: 18px; border-radius: 20px; background: var(--raised); padding: 16px; display: flex; gap: 14px; align-items: center; }
+  .demo-box b { display: block; font-size: 16px; } .demo-box small { color: var(--soft); font-size: 14px; }
+  .caption { color: var(--soft); font-size: 15px; margin-top: 18px; max-width: 375px; line-height: 1.45; }
+  .caption b { color: #fff; }
+</style>
+</head>
+<body>
+
+<h1>Artist Sphere, redesigned</h1>
+<p class="lede">Same Neon Afterhours colours. Wider, louder headlines that read like a gig poster, quieter everything else, and stage-light artwork wherever a photo is missing, so no screen ever looks empty.</p>
+
+<h2>Logo: three directions</h2>
+<p class="note">All keep the hot-pink A with the arrow crossbar. Shown at App Store, home-screen and notification sizes.</p>
+
+<div class="logos">
+  <!-- A: Orbit -->
+  <div class="logo-card pick">
+    <div class="icons">
+      <div class="icon" style="width:180px;height:180px"><svg viewBox="0 0 1024 1024"><use href="#orbit"/></svg></div>
+      <div class="icon" style="width:90px;height:90px"><svg viewBox="0 0 1024 1024"><use href="#orbit"/></svg></div>
+      <div class="icon" style="width:40px;height:40px"><svg viewBox="0 0 1024 1024"><use href="#orbit"/></svg></div>
+    </div>
+    <h3>Orbit<span class="tag">My pick</span></h3>
+    <p>The globe becomes a single ring the A flies through. Drops the 14 grid lines that blur into grey at small sizes; reads clearly even as a notification icon.</p>
+    <div class="wordmark"><svg width="44" height="44" viewBox="0 0 1024 1024"><use href="#orbit-mark"/></svg><span>artist sphere</span></div>
+  </div>
+
+  <!-- B: Clean globe -->
+  <div class="logo-card">
+    <div class="icons">
+      <div class="icon" style="width:180px;height:180px"><svg viewBox="0 0 1024 1024"><use href="#globe"/></svg></div>
+      <div class="icon" style="width:90px;height:90px"><svg viewBox="0 0 1024 1024"><use href="#globe"/></svg></div>
+      <div class="icon" style="width:40px;height:40px"><svg viewBox="0 0 1024 1024"><use href="#globe"/></svg></div>
+    </div>
+    <h3>Clean globe</h3>
+    <p>Closest to today's icon: the same globe and A, with just the rim, two meridians and the equator. Familiar to current users, much less busy.</p>
+    <div class="wordmark"><svg width="44" height="44" viewBox="0 0 1024 1024"><use href="#globe"/></svg><span>artist sphere</span></div>
+  </div>
+
+  <!-- C: Solid -->
+  <div class="logo-card">
+    <div class="icons">
+      <div class="icon" style="width:180px;height:180px"><svg viewBox="0 0 1024 1024"><use href="#solid"/></svg></div>
+      <div class="icon" style="width:90px;height:90px"><svg viewBox="0 0 1024 1024"><use href="#solid"/></svg></div>
+      <div class="icon" style="width:40px;height:40px"><svg viewBox="0 0 1024 1024"><use href="#solid"/></svg></div>
+    </div>
+    <h3>Solid sphere</h3>
+    <p>A pink sphere with the A cut out in black and the arrow breaking out of it. The boldest on a home screen next to Dice and Partiful.</p>
+    <div class="wordmark"><svg width="44" height="44" viewBox="0 0 1024 1024"><use href="#solid"/></svg><span>artist sphere</span></div>
+  </div>
+</div>
+
+<h2>Type and colour</h2>
+<div class="type">
+  <div class="panel">
+    <div class="t-display">Friday,<br>late set.</div>
+    <div class="t-title">Archivo, wide for headlines</div>
+    <p class="t-body">One typeface family. Headlines use its expanded width, like a club poster; body text stays at normal width for easy reading. Replaces Fredoka, whose rounded letters read young next to the competition. Free, open licence, so it can ship inside the iPhone and Android apps.</p>
+    <div class="swatches">
+      <div class="sw" style="background:#ff2e93"></div><div class="sw" style="background:#ff6fb5"></div>
+      <div class="sw" style="background:#ff1fd2"></div><div class="sw" style="background:#00e5ff"></div>
+      <div class="sw" style="background:#c6ff1a"></div><div class="sw" style="background:#1a1317"></div>
+      <div class="sw" style="background:#000;box-shadow:inset 0 0 0 1px #2e272b"></div>
+    </div>
+  </div>
+  <div class="panel scale">
+    <div><b class="wide" style="font-size:34px;font-weight:800">Screen title</b><span>34 wide, 800</span></div>
+    <div><b class="wide" style="font-size:24px">Card title</b><span>24 wide, 700</span></div>
+    <div><b style="font-size:17px">Row title</b><span>17, 700</span></div>
+    <div><span style="font-size:17px;color:#f0bfd8">Body and details</span><span>17, 400</span></div>
+    <div><span style="font-size:13px;color:#9b8a93">Captions and timestamps</span><span>13, 500</span></div>
+    <div><b class="wide" style="font-size:40px;font-weight:900;color:#ff2e93">$450</b><span>Money: 40 wide, 900</span></div>
+  </div>
+</div>
+
+<h2>Key screens</h2>
+<p class="note">Big photos (or stage-light art when there's no photo), one pink action per screen, white segmented pills, and no boxes inside boxes.</p>
+
+<div class="phones">
+  <!-- Discover -->
+  <div>
+  <div class="phone">
+    <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="scr">
+      <div class="bar-title">Discover</div>
+      <div class="seg"><span class="pill on">Venues</span><span class="pill">Artists</span><span class="pill">Labels</span></div>
+      <div class="city"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Miami, within 10 miles</div>
+      <div class="feature stage s1"><div class="grain"></div>
+        <div class="info"><span class="live">Tonight</span><h4>The Lantern Room</h4><div class="sub">Cocktail bar with DJs, Thursday to Saturday</div></div>
+      </div>
+      <div class="row"><div class="thumb stage s3"></div><div><b>Basement Miami</b><small>Club, holds 400</small></div><div class="end">$400<small>a night</small></div></div>
+      <div class="row"><div class="thumb stage s2"></div><div><b>Floyd</b><small>Club, holds 250</small></div><div class="end">$300<small>a night</small></div></div>
+      <div class="row"><div class="thumb stage s4"></div><div><b>Gramps</b><small>Bar, holds 300</small></div><div class="end">$250<small>a night</small></div></div>
+    </div>
+    <div class="tabbar">
+      <div class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</div>
+      <div class="tab on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Discover</div>
+      <div class="tab"><span class="dot"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12l16-8-5 16-3-6z"/></svg>Messages</div>
+      <div class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg>Gigs & Pay</div>
+      <div class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</div>
+    </div>
+  </div>
+  <p class="caption"><b>Discover.</b> A big featured card for what's on tonight, then a calm list. Pay sits right-aligned so it's easy to compare.</p>
+  </div>
+
+  <!-- Event -->
+  <div>
+  <div class="phone">
+    <div class="poster stage s2"><div class="grain"></div>
+      <div class="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M15 5l-7 7 7 7"/></svg></div>
+      <div class="title"><span class="live" style="background:var(--lime)">Selling fast</span><h4 style="margin-top:12px">Night Shift<br>Label Night</h4></div>
+    </div>
+    <div class="when"><div><b>Sat, Jan 17</b><small>Doors 10 PM</small></div><div><b>Floyd</b><small>34 NE 11th St, Miami</small></div></div>
+    <div class="lineup"><h5>Lineup</h5>
+      <div class="faces">
+        <div class="face"><div class="av stage s1"></div>Neon Avenue</div>
+        <div class="face"><div class="av stage s3"></div>Mara</div>
+        <div class="face"><div class="av stage s4"></div>Low Tide</div>
+        <div class="face"><div class="av stage s2"></div>+2 more</div>
+      </div>
+    </div>
+    <div class="buybar"><div class="price"><b>$25</b><small>plus fees</small></div><div class="btn">Get tickets</div></div>
+  </div>
+  <p class="caption"><b>Event.</b> A poster-sized header, the facts in two columns, and the buy button always at the bottom, like Dice.</p>
+  </div>
+
+  <!-- Booking -->
+  <div>
+  <div class="phone">
+    <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="scr">
+      <div class="bar-title">Requests</div>
+      <div class="section-h">Waiting on you</div>
+      <div class="stub">
+        <div class="top">
+          <div class="who"><div class="av stage s1"></div><div><b>The Lantern Room</b><small>Wants to book you</small></div></div>
+        </div>
+        <div class="perf"><i></i><i></i></div>
+        <div class="bottom">
+          <div style="grid-column:1/3"><div class="k">Offer</div><div class="offer">$450</div></div>
+          <div><div class="k">Set starts</div><div class="v">Fri, Jan 9, 11 PM</div></div>
+          <div><div class="k">Length</div><div class="v">2 hours</div></div>
+          <div style="grid-column:1/3"><span class="status-chip" style="color:#ff9f0a;box-shadow:inset 0 0 0 1.5px rgba(255,159,10,.5)">Needs your answer</span></div>
+        </div>
+      </div>
+      <div class="actions"><div class="btn">Accept</div><div class="btn ghost">Counter</div></div>
+      <div class="section-h">Booked</div>
+      <div class="row"><div class="thumb stage s3"></div><div><b>Basement Miami</b><small>Sat, Jan 17</small></div><div class="end" style="color:#30d158">$400<small>Paid</small></div></div>
+    </div>
+    <div class="tabbar">
+      <div class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</div>
+      <div class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Discover</div>
+      <div class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12l16-8-5 16-3-6z"/></svg>Messages</div>
+      <div class="tab on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg>Gigs & Pay</div>
+      <div class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</div>
+    </div>
+  </div>
+  <p class="caption"><b>Booking request.</b> Shaped like a ticket stub: who's asking on top, the deal below the tear line, with the offer as the biggest thing on screen.</p>
+  </div>
+
+  <!-- Label page -->
+  <div>
+  <div class="phone">
+    <div class="cover stage s4"><div class="grain"></div></div>
+    <div class="lp">
+      <div class="av stage s1"></div>
+      <h4>Night Shift Records</h4>
+      <div class="sub">Independent label in Miami</div>
+      <div class="stats"><div><b>1,204</b><small>followers</small></div><div><b>12</b><small>artists</small></div><div><b>4.9</b><small>rating</small></div></div>
+      <div class="chips"><span class="chip">House</span><span class="chip">Disco</span><span class="chip">Techno</span></div>
+      <div class="actions"><div class="btn">Follow</div><div class="btn ghost">Message</div></div>
+      <div class="demo-box"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#ff2e93" stroke-width="2"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2"/></svg><div><b>Accepting demos</b><small>Private SoundCloud links, up to 3 tracks</small></div></div>
+    </div>
+  </div>
+  <p class="caption"><b>Profiles.</b> A cover image, the avatar overlapping it, stats in one line, and the demo invite as its own clear block.</p>
+  </div>
+</div>
+
+<!-- Logo artwork -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- The A: domed top, straight legs, rounded feet -->
+    <g id="a-letter">
+      <path d="M318 800 L512 252 L706 800" fill="none" stroke="#ff2e93" stroke-width="132" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="arrow">
+      <path d="M190 584 H770" stroke="#ff2e93" stroke-width="78" stroke-linecap="round"/>
+      <path d="M742 488 L876 584 L742 680 Z" fill="#ff2e93" stroke="#ff2e93" stroke-width="34" stroke-linejoin="round"/>
+    </g>
+
+    <g id="orbit-mark">
+      <!-- back half of the ring, behind the A -->
+      <path d="M150 600 A372 150 -18 0 1 874 424" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round" opacity=".9"/>
+      <use href="#a-letter"/>
+      <use href="#arrow"/>
+      <!-- front half of the ring, over the A -->
+      <path d="M874 424 A372 150 -18 0 1 150 600" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round"/>
+    </g>
+    <g id="orbit"><rect width="1024" height="1024" fill="#000"/><use href="#orbit-mark"/></g>
+
+    <g id="globe">
+      <rect width="1024" height="1024" fill="#000"/>
+      <circle cx="512" cy="512" r="392" fill="none" stroke="#fff" stroke-width="30"/>
+      <ellipse cx="512" cy="512" rx="190" ry="392" fill="none" stroke="#fff" stroke-width="18" opacity=".85"/>
+      <path d="M512 120 V904" stroke="#fff" stroke-width="18" opacity=".85"/>
+      <g transform="translate(0,-40)"><use href="#a-letter"/></g>
+      <g transform="translate(0,-72)"><use href="#arrow"/></g>
+    </g>
+
+    <g id="solid">
+      <rect width="1024" height="1024" fill="#000"/>
+      <circle cx="500" cy="530" r="372" fill="#ff2e93"/>
+      <path d="M332 790 L500 318 L668 790" fill="none" stroke="#000" stroke-width="112" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M216 592 H760" stroke="#000" stroke-width="66" stroke-linecap="round"/>
+      <path d="M800 592 H850" stroke="#ff2e93" stroke-width="66" stroke-linecap="round"/>
+      <path d="M836 500 L952 592 L836 684 Z" fill="#ff2e93" stroke="#ff2e93" stroke-width="30" stroke-linejoin="round"/>
+    </g>
+  </defs>
+</svg>
+</body>
+</html>
