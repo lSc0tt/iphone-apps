@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -512,14 +513,14 @@ fun BuyTickets(start: EventListing) {
     val quote = cart.quote(e)
     Screen("Tickets", navigation = { TextButton({ nav.pop() }, enabled = !busy.working) { Text("Cancel") } }) { pad ->
         FormColumn(pad) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                EventDateBadge(e.startsAt)
-                Column {
-                    Text(e.title, fontWeight = FontWeight.Bold)
-                    Text(e.startsAt.fullDateTime(), style = MaterialTheme.typography.bodyMedium)
-                    Footnote(e.place.label)
-                    if (e.hostName.isNotEmpty()) Footnote("Hosted by ${e.hostName}")
-                }
+            // A poster across the top (branding/redesign/board.png): the event's stage-light art with
+            // the title over it, then the facts in two columns.
+            FeatureCard(e.title, if (e.hostName.isNotEmpty()) "Hosted by ${e.hostName}" else "",
+                tag = java.time.format.DateTimeFormatter.ofPattern("EEE MMM d").withZone(java.time.ZoneId.systemDefault()).format(e.startsAt).uppercase(),
+                tagColor = Pink, height = 300.dp, titleSize = 30.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) { Footnote("When"); Text(e.startsAt.fullDateTime(), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium) }
+                Column(Modifier.weight(1f)) { Footnote("Where"); Text(e.place.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium) }
             }
             if (e.details.isNotBlank()) Text(e.details, style = MaterialTheme.typography.bodyMedium)
             if (!e.canBuy()) Footnote(when {

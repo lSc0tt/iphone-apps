@@ -125,15 +125,27 @@ fun DiscoverScreen() {
             if (tab == DiscoverTab.LABELS) {
                 val shown = shownLabels
                 if (shown.isEmpty()) item { if (loading) Loading() else Empty("No labels found", Icons.Outlined.Album, error ?: "Try another search. Labels are new on Artist Sphere, and more join every week.") }
-                items(shown, key = { it.id }) { l -> LabelRow(l) { nav.push { LabelProfileView(l) } } }
+                shown.firstOrNull()?.let { l -> item(key = "featured") {
+                    FeatureCard(l.name, listOf(l.kind.label, l.city, l.genres.take(2).joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · "),
+                        l.photoURL, if (l.acceptingDemos) "Taking demos" else "Featured", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { nav.push { LabelProfileView(l) } }
+                } }
+                items(shown.drop(1), key = { it.id }) { l -> LabelRow(l) { nav.push { LabelProfileView(l) } } }
             } else if (venuesTab) {
                 val shown = shownVenues
                 if (shown.isEmpty()) item { if (loading) Loading() else Empty("No venues found", Icons.Outlined.Business, error ?: "Try changing the filter or search. New venues join every week.") }
-                items(shown, key = { it.id }) { v -> VenueRow(v) { nav.push { VenueProfileView(v) } } }
+                shown.firstOrNull()?.let { v -> item(key = "featured") {
+                    FeatureCard(v.name, listOf(v.kind.label, v.city, if (v.capacity > 0) "${v.capacity} cap" else "").filter { it.isNotEmpty() }.joinToString(" · "),
+                        v.photoURL, "Featured", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { nav.push { VenueProfileView(v) } }
+                } }
+                items(shown.drop(1), key = { it.id }) { v -> VenueRow(v) { nav.push { VenueProfileView(v) } } }
             } else {
                 val shown = shownArtists
+                shown.firstOrNull()?.let { a -> item(key = "featured") {
+                    FeatureCard(a.name, listOf(a.kind.label, a.city, if (a.minPrice > 0) "from ${money(a.minPrice)}" else "").filter { it.isNotEmpty() }.joinToString(" · "),
+                        a.photoURL, "Featured", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { nav.push { ArtistProfileView(a) } }
+                } }
                 if (shown.isEmpty()) item { if (loading) Loading() else Empty("No artists found", Icons.Outlined.MusicNote, error ?: "Try changing the filter or search.") }
-                items(shown, key = { it.id }) { a -> ArtistRow(a) { nav.push { ArtistProfileView(a) } } }
+                items(shown.drop(1), key = { it.id }) { a -> ArtistRow(a) { nav.push { ArtistProfileView(a) } } }
             }
         }
     }

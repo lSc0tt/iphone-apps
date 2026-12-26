@@ -140,3 +140,48 @@ extension ButtonStyle where Self == BrandButtonStyle {
     static var brand: BrandButtonStyle { BrandButtonStyle() }
     static var brandOutline: BrandButtonStyle { BrandButtonStyle(outline: true) }
 }
+
+/// A big picture card with the name over it (Discover's first result, an event's poster): their
+/// photo, or their stage-light art, darkening toward the bottom so the words stay readable.
+struct FeatureCard: View {
+    let title: String
+    var subtitle: String = ""
+    var url: String = ""
+    var tag: String? = nil
+    var tagColor: Color = .laserCyan
+    var height: CGFloat = 260
+    var titleSize: CGFloat = 26
+    var cornerRadius: CGFloat = 26
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Group {
+                if let u = URL(string: url), !url.isEmpty {
+                    AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { StageArt(seed: title) }
+                } else {
+                    StageArt(seed: title)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .clipped()
+            LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 6) {
+                if let tag {
+                    Text(tag).font(.caption.weight(.bold)).foregroundStyle(.black)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(tagColor, in: RoundedRectangle(cornerRadius: 7))
+                }
+                Text(title).font(.display(titleSize, .black, relativeTo: .title)).foregroundStyle(.white)
+                    .lineLimit(3).minimumScaleFactor(0.7)
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.subheadline).foregroundStyle(Color.textSecondary).lineLimit(2)
+                }
+            }
+            .padding(18)
+        }
+        .frame(height: height)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}

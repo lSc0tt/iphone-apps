@@ -30,7 +30,7 @@ import { Social, SocialModel } from "../data/social";
 import { useStore, useStores } from "../data/store";
 import { CityField } from "./account";
 import {
-  Avatar, Button, Card, DateTimeRow, Thumb, Empty, Field, FormScreen, Footnote, LabeledRow, Loading, MinutesStepper, NumberField,
+  Avatar, Button, Card, DateTimeRow, FeatureCard, Thumb, Empty, Field, FormScreen, Footnote, LabeledRow, Loading, MinutesStepper, NumberField,
   Picker, Screen, SectionTitle, Segmented, Stars, Toggle, confirmDialog, fmt, share, useBusy, useNav, showError,
 } from "./kit";
 import { ArtistProfileView, LabelProfileView, PitchForm, ProfileScreen, ReportBlockMenu, ReviewForm, VenueProfileView } from "./profiles";
@@ -125,17 +125,23 @@ export function DiscoverScreen() {
       ) : tab === "labels" ? (
         <>
           {shownLabels.length === 0 && (loading ? <Loading /> : <Empty title="No labels found" icon={<Disc3 size={40} />} detail={error ?? "Try another search. Labels are new on Artist Sphere, and more join every week."} />)}
-          <div class="list">{shownLabels.map((l) => <LabelRow l={l} onClick={() => nav.push(() => <LabelProfileView label={l} />)} />)}</div>
+          <div class="list">{shownLabels[0] && (() => { const l = shownLabels[0]; return <FeatureCard title={l.name} url={l.photoURL} tag={l.acceptingDemos ? "Taking demos" : "Featured"}
+            subtitle={[labelKindLabel(l.kind), l.city, l.genres.slice(0, 2).join(", ")].filter(Boolean).join(" · ")} onClick={() => nav.push(() => <LabelProfileView label={l} />)} />; })()}
+            {shownLabels.slice(1).map((l) => <LabelRow l={l} onClick={() => nav.push(() => <LabelProfileView label={l} />)} />)}</div>
         </>
       ) : venuesTab ? (
         <>
           {shownVenues.length === 0 && (loading ? <Loading /> : <Empty title="No venues found" icon={<Building2 size={40} />} detail={error ?? "Try changing the filter or search. New venues join every week."} />)}
-          <div class="list">{shownVenues.map((v) => <VenueRow v={v} onClick={() => nav.push(() => <VenueProfileView venue={v} />)} />)}</div>
+          <div class="list">{shownVenues[0] && (() => { const v = shownVenues[0]; return <FeatureCard title={v.name} url={v.photoURL} tag="Featured"
+            subtitle={[venueKindLabel(v.kind), v.city, v.capacity > 0 ? `${v.capacity} cap` : ""].filter(Boolean).join(" · ")} onClick={() => nav.push(() => <VenueProfileView venue={v} />)} />; })()}
+            {shownVenues.slice(1).map((v) => <VenueRow v={v} onClick={() => nav.push(() => <VenueProfileView venue={v} />)} />)}</div>
         </>
       ) : (
         <>
           {shownArtists.length === 0 && (loading ? <Loading /> : <Empty title="No artists found" icon={<Music size={40} />} detail={error ?? "Try changing the filter or search."} />)}
-          <div class="list">{shownArtists.map((a) => <ArtistRow a={a} onClick={() => nav.push(() => <ArtistProfileView artist={a} />)} />)}</div>
+          <div class="list">{shownArtists[0] && (() => { const a = shownArtists[0]; return <FeatureCard title={a.name} url={a.photoURL} tag="Featured"
+            subtitle={[artistKindLabel(a.kind), a.city, a.minPrice > 0 ? `from ${money(a.minPrice)}` : ""].filter(Boolean).join(" · ")} onClick={() => nav.push(() => <ArtistProfileView artist={a} />)} />; })()}
+            {shownArtists.slice(1).map((a) => <ArtistRow a={a} onClick={() => nav.push(() => <ArtistProfileView artist={a} />)} />)}</div>
         </>
       )}
     </Screen>

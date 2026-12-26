@@ -59,6 +59,8 @@ export async function call<T = Record<string, any>>(name: string, data: Record<s
 
 /** Firestore's "permission denied" etc. as a sentence for people. */
 export function friendly(e: unknown): string {
+  // A missing or still-building index (checked by text too, in case the error came from another copy of the SDK).
+  if (e instanceof Error && /requires an index|index is currently building/i.test(e.message)) return "Artist Sphere is updating. Try again in a few minutes.";
   if (e instanceof FirestoreError) {
     if (e.code === "permission-denied") return "Artist Sphere didn't allow that. If you just changed your profile, try again in a moment.";
     if (e.code === "unavailable") return UNREACHABLE;

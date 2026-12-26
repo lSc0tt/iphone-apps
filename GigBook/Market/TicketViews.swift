@@ -53,17 +53,19 @@ struct BuyTicketsView: View {
     private func form(_ e: EventListing) -> some View {
         let quote = cart.quote(e)
         return Form {
+            // A poster across the top (branding/redesign/board.png): the event's stage-light art with
+            // the title over it, then the facts in two columns.
             Section {
-                HStack(alignment: .top, spacing: 12) {
-                    EventDateBadge(date: e.startsAt)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(e.title).font(.headline)
-                        Text(e.startsAt.formatted(date: .complete, time: .shortened)).font(.subheadline)
-                        Text(e.place.label).font(.subheadline).foregroundStyle(Color.textSecondary)
-                        if !e.hostName.isEmpty {
-                            Text("Hosted by \(e.hostName)").font(.caption).foregroundStyle(Color.textSecondary)
-                        }
-                    }
+                FeatureCard(title: e.title, subtitle: e.hostName.isEmpty ? "" : "Hosted by \(e.hostName)",
+                            tag: e.startsAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()).uppercased(),
+                            tagColor: .brand, height: 300, titleSize: 30)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            Section {
+                HStack(alignment: .top, spacing: 16) {
+                    PosterFact(title: "When", value: e.startsAt.formatted(date: .abbreviated, time: .shortened))
+                    PosterFact(title: "Where", value: e.place.label)
                 }
                 .padding(.vertical, 4)
                 if !e.details.trimmed.isEmpty {
@@ -107,18 +109,28 @@ struct BuyTicketsView: View {
                 } footer: {
                     Text("Pay with a card or Apple Pay, right here through Stripe. The host gets the full ticket price; the service fee covers card processing and Artist Sphere. Your tickets show up in the app straight away.")
                 }
-                Section {
-                    Button {
-                        Task { await pay(e) }
-                    } label: {
-                        HStack {
+            }
+        }
+        // The pay button stays pinned to the bottom while they scroll the tiers.
+        .safeAreaInset(edge: .bottom) {
+            if let quote {
+                Button {
+                    Task { await pay(e) }
+                } label: {
+                    HStack {
+                        if paying { ProgressView().tint(Color.onBrand) } else {
+                            Text("Pay \(PayMath.format(quote.total))")
                             Spacer()
-                            if paying { ProgressView() } else { Text("Pay \(PayMath.format(quote.total))").bold() }
-                            Spacer()
+                            Text("\(cart.count) ticket\(cart.count == 1 ? "" : "s")").opacity(0.7)
                         }
                     }
-                    .disabled(paying || !e.canBuy())
+                    .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.brand)
+                .disabled(paying || !e.canBuy())
+                .padding(.horizontal)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial)
             }
         }
         .navigationTitle("Tickets")
@@ -1148,5 +1160,19 @@ struct EventCard: View {
                 .font(.caption.bold())
                 .foregroundStyle(Color.textSecondary)
         }
+    }
+}
+
+/// One fact under an event's poster: a small grey title over the value.
+private struct PosterFact: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(Color.textSecondary)
+            Text(value).font(.subheadline.weight(.semibold))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

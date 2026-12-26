@@ -316,6 +316,26 @@ export function Stars({ value, size = 14 }: { value: number; size?: number }) {
 }
 
 /** A centred message for empty lists, like iOS's ContentUnavailableView. */
+/** A big picture card with the name over it (Discover's first result, an event's poster): their
+ * photo, or their stage-light art, darkening toward the bottom so the words stay readable. */
+export function FeatureCard({ title, subtitle, url, tag, tagColor, tall, onClick }: {
+  title: string; subtitle?: string; url?: string; tag?: string; tagColor?: string; tall?: boolean; onClick?: () => void;
+}) {
+  const inner = (
+    <>
+      {url && <img src={url} alt="" loading="lazy" />}
+      <span class="feature-text">
+        {tag && <span class="feature-tag" style={tagColor ? { background: tagColor } : undefined}>{tag}</span>}
+        <b>{title}</b>
+        {subtitle && <small>{subtitle}</small>}
+      </span>
+    </>
+  );
+  const cls = "feature" + (tall ? " tall" : "");
+  const style = { background: stageBackground(title) };
+  return onClick ? <button class={cls} style={style} onClick={onClick}>{inner}</button> : <div class={cls} style={style}>{inner}</div>;
+}
+
 export function Empty({ title, icon, detail, children }: { title: string; icon?: ComponentChildren; detail?: string | null; children?: ComponentChildren }) {
   return (
     <div class="empty">

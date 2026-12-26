@@ -363,7 +363,14 @@ struct DiscoverView: View {
                         ContentUnavailableView("No labels found", systemImage: "opticaldisc",
                                                description: Text(error ?? "Try another search. Labels are new on Artist Sphere, and more join every week."))
                     }
-                    ForEach(shown) { l in
+                    if let top = shown.first {
+                        // The first result as a big picture card (branding/redesign/board.png).
+                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.genres.prefix(2).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: top.acceptingDemos ? "Taking demos" : "Featured")
+                            .background(NavigationLink("", destination: LabelProfileView(label: top)).opacity(0))
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                            .listRowBackground(Color.clear)
+                    }
+                    ForEach(shown.dropFirst()) { l in
                         NavigationLink { LabelProfileView(label: l) } label: { LabelRow(label: l) }
                     }
                 } else if tab == .venues {
@@ -372,7 +379,14 @@ struct DiscoverView: View {
                         ContentUnavailableView("No venues found", systemImage: "building.2",
                                                description: Text(error ?? "Try changing the filter or search. New venues join every week."))
                     }
-                    ForEach(shown) { v in
+                    if let top = shown.first {
+                        // The first result as a big picture card (branding/redesign/board.png).
+                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.capacity > 0 ? "\(top.capacity) cap" : ""].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: "Featured")
+                            .background(NavigationLink("", destination: VenueProfileView(venue: top)).opacity(0))
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                            .listRowBackground(Color.clear)
+                    }
+                    ForEach(shown.dropFirst()) { v in
                         NavigationLink { VenueProfileView(venue: v) } label: { VenueRow(venue: v) }
                     }
                 } else {
@@ -381,7 +395,14 @@ struct DiscoverView: View {
                         ContentUnavailableView("No artists found", systemImage: "music.mic",
                                                description: Text(error ?? "Try changing the filter or search."))
                     }
-                    ForEach(shown) { a in
+                    if let top = shown.first {
+                        // The first result as a big picture card (branding/redesign/board.png).
+                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.minPrice > 0 ? "from \(money(top.minPrice))" : ""].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: "Featured")
+                            .background(NavigationLink("", destination: ArtistProfileView(artist: top)).opacity(0))
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                            .listRowBackground(Color.clear)
+                    }
+                    ForEach(shown.dropFirst()) { a in
                         NavigationLink { ArtistProfileView(artist: a) } label: { ArtistRow(artist: a) }
                     }
                 }

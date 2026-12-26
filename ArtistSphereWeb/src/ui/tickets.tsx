@@ -21,7 +21,7 @@ import { Session } from "../data/session";
 import { useStores } from "../data/store";
 import { Tickets } from "../data/tickets";
 import {
-  Button, Card, DateTimeRow, Empty, Field, FormScreen, Footnote, IntField, LabeledRow, Loading, NumberField, Screen, SectionTitle,
+  Button, Card, DateTimeRow, Empty, FeatureCard, Field, FormScreen, Footnote, IntField, LabeledRow, Loading, NumberField, Screen, SectionTitle,
   Segmented, Spinner, confirmDialog, fmt, notice, share, useBusy, useNav,
 } from "./kit";
 import { PlacePicker, QRCode, placeFrom } from "./media";
@@ -463,14 +463,12 @@ function BuyTickets({ start }: { start: EventListing }) {
   return (
     <Screen title="Tickets" left={<button class="text-btn" disabled={busy} onClick={() => nav.pop()}>Cancel</button>}>
       <div class="pad column">
-        <div class="event-head">
-          <EventDateBadge date={e.startsAt} />
-          <span>
-            <b>{e.title}</b>
-            <span class="block">{fmt.fullDateTime(e.startsAt)}</span>
-            <small class="muted block">{placeLabel(e.place)}</small>
-            {e.hostName && <small class="muted block">Hosted by {e.hostName}</small>}
-          </span>
+        {/* A poster across the top (branding/redesign/board.png), then the facts in two columns. */}
+        <FeatureCard title={e.title} subtitle={e.hostName ? `Hosted by ${e.hostName}` : ""} tall tagColor="var(--pink)"
+          tag={e.startsAt.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }).toUpperCase()} />
+        <div class="poster-facts">
+          <span><small>When</small><b>{fmt.fullDateTime(e.startsAt)}</b></span>
+          <span><small>Where</small><b>{placeLabel(e.place)}</b></span>
         </div>
         {e.details.trim() && <p class="pre">{e.details}</p>}
         {!canBuy(e) && <Footnote tone="error">{isCancelled(e) ? "This event was cancelled." : isPast(e) ? "This event has already happened." : e.status === "paused" ? "Tickets aren't on sale right now." : "Sold out."}</Footnote>}
@@ -508,10 +506,13 @@ function BuyTickets({ start }: { start: EventListing }) {
               <LabeledRow label="Total" value={PayMath.format(quote.total)} bold />
             </Card>
             <Footnote>Pay with a card, Apple Pay or Google Pay, right here through Stripe. The host gets the full ticket price; the service fee covers card processing and Artist Sphere. Your tickets show up straight away.</Footnote>
-            <Button busy={busy} disabled={!canBuy(e)} onClick={() => run(async () => {
-              const r = await Tickets.buy(e, cart, name);
-              if (r.kind === "bought") setBought(r.order);
-            })}>Pay {PayMath.format(quote.total)}</Button>
+            {/* The pay button stays pinned to the bottom while they scroll. */}
+            <div class="buy-bar">
+              <Button busy={busy} disabled={!canBuy(e)} onClick={() => run(async () => {
+                const r = await Tickets.buy(e, cart, name);
+                if (r.kind === "bought") setBought(r.order);
+              })}>Pay {PayMath.format(quote.total)}</Button>
+            </div>
           </>
         )}
       </div>

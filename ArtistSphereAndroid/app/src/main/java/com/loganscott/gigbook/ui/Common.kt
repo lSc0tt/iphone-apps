@@ -636,3 +636,36 @@ class Busy {
 
 @Composable
 fun rememberBusy() = remember { Busy() }
+
+/**
+ * A big picture card with the name over it (Discover's first result, an event's poster): their
+ * photo, or their stage-light art, darkening toward the bottom so the words stay readable.
+ */
+@Composable
+fun FeatureCard(
+    title: String,
+    subtitle: String = "",
+    url: String = "",
+    tag: String? = null,
+    tagColor: Color = Color(0xFF00E5FF),
+    height: Dp = 260.dp,
+    titleSize: androidx.compose.ui.unit.TextUnit = 26.sp,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(26.dp)
+    Box(modifier.fillMaxWidth().height(height).clip(shape).let { if (onClick != null) it.clickable(onClick = onClick) else it },
+        contentAlignment = Alignment.BottomStart) {
+        StageArt(title, Modifier.fillMaxSize())
+        if (url.isNotEmpty()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (tag != null) Text(tag, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(tagColor).padding(horizontal = 8.dp, vertical = 4.dp))
+            Text(title, color = Color.White, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Black, fontSize = titleSize,
+                lineHeight = titleSize * 1.1f, maxLines = 3)
+            if (subtitle.isNotEmpty()) Text(subtitle, color = TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+        }
+    }
+}
