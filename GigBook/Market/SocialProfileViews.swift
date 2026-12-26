@@ -334,11 +334,8 @@ struct DiscoverView: View {
         Group {
           if tab == .venues && onMap {
             VStack(spacing: 8) {
-                Picker("Show", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
+                PillPicker(selection: $tab, options: Tab.allCases) { $0.rawValue }
+                    .padding(.horizontal)
                 VenueMapView(venues: shownVenues(city), city: city)
             }
           } else {
@@ -353,10 +350,8 @@ struct DiscoverView: View {
                     }
                 }
                 Section {
-                    Picker("Show", selection: $tab) {
-                        ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    PillPicker(selection: $tab, options: Tab.allCases) { $0.rawValue }
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     filterSummary
                 }
                 if tab == .labels {
@@ -495,7 +490,7 @@ struct VenueRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Avatar(url: venue.photoURL, name: venue.name, size: 52)
+            Thumb(url: venue.photoURL, name: venue.name)
             VStack(alignment: .leading, spacing: 2) {
                 Text(venue.name).font(.headline)
                 Text([venue.kind.label, venue.city, venue.isUnclaimed ? "Not on Artist Sphere yet" : ""]

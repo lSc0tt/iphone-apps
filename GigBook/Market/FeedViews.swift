@@ -29,10 +29,7 @@ struct FeedView: View {
                     if isFan {
                         Color.clear.frame(height: 8)
                     } else {
-                        Picker("Show", selection: $scope) {
-                            ForEach(FeedScope.allCases, id: \.self) { Text($0.label(for: role)).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
+                        PillPicker(selection: $scope, options: FeedScope.allCases) { $0.label(for: role) }
                         .padding(.horizontal)
                         .padding(.vertical, 8)
                     }
@@ -377,7 +374,7 @@ struct PostCard: View {
                 } label: {
                     if opening { ProgressView() } else { Text("I'm interested") }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brand)
                 .foregroundStyle(Color.onBrand)
                 .controlSize(.small)
             } else if post.kind == .available && (session.role?.books ?? false) {
@@ -386,7 +383,7 @@ struct PostCard: View {
                 } label: {
                     if opening { ProgressView() } else { Text("Book") }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brand)
                 .foregroundStyle(Color.onBrand)
                 .controlSize(.small)
             }

@@ -1,5 +1,7 @@
 package com.loganscott.gigbook.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -223,11 +225,44 @@ fun Modifier.verticalScrollable() = this.verticalScroll(rememberScrollState())
 /** A round profile photo, or an initial when there isn't one. */
 @Composable
 fun Avatar(url: String, name: String, size: Dp = 56.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(PinkSoft), contentAlignment = Alignment.Center) {
+    PhotoOrArt(url, name, size, Modifier.size(size).clip(CircleShape))
+}
+
+/** A rounded-square picture for list rows (venues, artists, labels). */
+@Composable
+fun Thumb(url: String, name: String, size: Dp = 58.dp) {
+    PhotoOrArt(url, name, size, Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)))
+}
+
+/** A photo, or the stage-light art with the name's first letter while there's none. */
+@Composable
+private fun PhotoOrArt(url: String, name: String, size: Dp, modifier: Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        StageArt(name, Modifier.fillMaxSize())
         if (url.isNotEmpty()) {
             AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
-            Text(name.trim().take(1).uppercase(), color = Pink, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
+            Text(name.trim().take(1).uppercase(), color = Color.White.copy(alpha = 0.92f), fontFamily = ArchivoExpanded,
+                fontWeight = FontWeight.ExtraBold, fontSize = (size.value * 0.4f).sp)
+        }
+    }
+}
+
+/** Soft stage lights on near-black, the same for the same name on every device (StageLights). */
+@Composable
+fun StageArt(seed: String, modifier: Modifier = Modifier) {
+    val lights = remember(seed) { com.loganscott.gigbook.logic.StageLights.lights(seed) }
+    androidx.compose.foundation.Canvas(modifier) {
+        drawRect(Color(0xFF000000 or com.loganscott.gigbook.logic.StageLights.BACKGROUND))
+        val side = maxOf(size.width, size.height)
+        for (l in lights) {
+            val c = Color(0xFF000000 or l.color)
+            val center = androidx.compose.ui.geometry.Offset((l.x * size.width).toFloat(), (l.y * size.height).toFloat())
+            val r = (l.radius * side).toFloat()
+            drawCircle(
+                androidx.compose.ui.graphics.Brush.radialGradient(listOf(c.copy(alpha = l.opacity.toFloat()), c.copy(alpha = 0f)), center, r),
+                r, center, blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+            )
         }
     }
 }
@@ -333,11 +368,15 @@ fun <T> Picker(label: String, options: List<T>, selected: T, text: (T) -> String
 
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, text: (T) -> String, onSelect: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, o ->
-            SegmentedButton(o == selected, { onSelect(o) }, SegmentedButtonDefaults.itemShape(i, options.size)) {
-                Text(text(o), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    // White pills (the chosen one) on raised dark ones, like the iPhone app's PillPicker.
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o ->
+            val on = o == selected
+            Text(text(o), Modifier.clip(CircleShape).background(if (on) Color.White else Raised)
+                .clickable(role = androidx.compose.ui.semantics.Role.Tab) { onSelect(o) }
+                .semantics { this.selected = on }
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+                color = if (on) Color.Black else TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
         }
     }
 }
@@ -470,20 +509,22 @@ fun BadgedIcon(icon: ImageVector, count: Int, label: String) {
 
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
-    Button(onClick, modifier.fillMaxWidth(), enabled = enabled && !busy) {
+    Button(onClick, modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = enabled && !busy, shape = RoundedCornerShape(16.dp)) {
         if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
         else {
             if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
-            Text(text)
+            Text(text, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
 
 @Composable
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, onClick: () -> Unit) {
-    OutlinedButton(onClick, modifier.fillMaxWidth(), enabled = enabled) {
+    OutlinedButton(onClick, modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, if (enabled) Pink else BorderLine),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Pink)) {
         if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
-        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Bold, fontSize = 15.sp)
     }
 }
 

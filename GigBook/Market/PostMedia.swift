@@ -201,7 +201,7 @@ struct PlaceSheet: View {
                         Link(destination: url) {
                             Label("Open in Apple Maps", systemImage: "map").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brand)
                         .foregroundStyle(Color.onBrand)
                         .padding(.top, 6)
                     }

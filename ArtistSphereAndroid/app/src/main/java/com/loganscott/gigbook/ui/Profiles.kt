@@ -1,5 +1,9 @@
 package com.loganscott.gigbook.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -346,15 +350,31 @@ private fun ProfilePage(
     Screen(title, actions = topActions) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item {
+                // A band across the top: their first photo of their work, or their stage-light art,
+                // fading into black so the avatar can sit over its lower edge.
+                Box(Modifier.fillMaxWidth().height(132.dp)) {
+                    StageArt(identity.name, Modifier.fillMaxSize())
+                    work.firstOrNull { it.kind == PortfolioItem.Kind.PHOTO }?.let {
+                        AsyncImage(it.url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black)))
+                }
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Avatar(identity.photoURL, identity.name, 86.dp)
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        // Pulled up over the cover by 48 dp, taking that much less room below it.
+                        Box(Modifier.layout { m, c ->
+                                val p = m.measure(c)
+                                val lift = 48.dp.roundToPx()
+                                layout(p.width, p.height - lift) { p.place(0, -lift) }
+                            }.size(94.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+                            Avatar(identity.photoURL, identity.name, 86.dp)
+                        }
                         Count(stats.postCount, "post", "posts", stats.loaded, Modifier.weight(1f)) { stats.tab = ProfileTab.POSTS }
                         Count(stats.followers, "follower", "followers", stats.loaded, Modifier.weight(1f)) { nav.push { FollowList(identity.uid, true) } }
                         Count(stats.followingCount, "following", "following", stats.loaded, Modifier.weight(1f)) { nav.push { FollowList(identity.uid, false) } }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(identity.name, fontWeight = FontWeight.Bold)
+                        Text(identity.name, style = MaterialTheme.typography.headlineSmall)
                         if (subtitle.isNotEmpty()) Footnote(subtitle)
                         val r = stats.rating
                         if (r.count > 0) Row(Modifier.clickable { stats.tab = ProfileTab.REVIEWS }, verticalAlignment = Alignment.CenterVertically) {

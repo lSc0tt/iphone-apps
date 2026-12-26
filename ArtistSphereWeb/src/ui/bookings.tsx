@@ -30,7 +30,7 @@ import { Social, SocialModel } from "../data/social";
 import { useStore, useStores } from "../data/store";
 import { CityField } from "./account";
 import {
-  Avatar, Button, Card, DateTimeRow, Empty, Field, FormScreen, Footnote, LabeledRow, Loading, MinutesStepper, NumberField,
+  Avatar, Button, Card, DateTimeRow, Thumb, Empty, Field, FormScreen, Footnote, LabeledRow, Loading, MinutesStepper, NumberField,
   Picker, Screen, SectionTitle, Segmented, Stars, Toggle, confirmDialog, fmt, share, useBusy, useNav, showError,
 } from "./kit";
 import { ArtistProfileView, LabelProfileView, PitchForm, ProfileScreen, ReportBlockMenu, ReviewForm, VenueProfileView } from "./profiles";
@@ -242,7 +242,7 @@ export const SearchField = ({ text, onInput, placeholder }: { text: string; onIn
 function VenueRow({ v, onClick }: { v: VenueProfile; onClick: () => void }) {
   return (
     <button class="list-row" onClick={onClick}>
-      <Avatar url={v.photoURL} name={v.name} size={52} />
+      <Thumb url={v.photoURL} name={v.name} />
       <span class="grow">
         <b>{v.name}</b>
         <small class="muted block">{[venueKindLabel(v.kind), v.city, v.unclaimed ? "Not on Artist Sphere yet" : ""].filter(Boolean).join(" · ")}</small>
@@ -259,7 +259,7 @@ function VenueRow({ v, onClick }: { v: VenueProfile; onClick: () => void }) {
 function LabelRow({ l, onClick }: { l: LabelProfile; onClick: () => void }) {
   return (
     <button class="list-row" onClick={onClick}>
-      <Avatar url={l.photoURL} name={l.name} size={52} />
+      <Thumb url={l.photoURL} name={l.name} />
       <span class="grow">
         <b>{l.name}</b>
         <small class="muted block">{[labelKindLabel(l.kind), l.city].filter(Boolean).join(" · ")}</small>
@@ -273,7 +273,7 @@ function LabelRow({ l, onClick }: { l: LabelProfile; onClick: () => void }) {
 function ArtistRow({ a, onClick }: { a: ArtistProfile; onClick: () => void }) {
   return (
     <button class="list-row" onClick={onClick}>
-      <Avatar url={a.photoURL} name={a.name} size={52} />
+      <Thumb url={a.photoURL} name={a.name} />
       <span class="grow">
         <b>{a.name}</b>
         <small class="muted block">{[artistKindLabel(a.kind), a.city].filter(Boolean).join(" · ")}</small>
@@ -481,17 +481,15 @@ function BookingDetail({ id }: { id: string }) {
     <Screen title={bookingStatusLabel[booking.status]} actions={<ReportBlockMenu target={otherParty(booking, me)} kind={`booking:${booking.id}`} name={other} onBlocked={() => nav.pop()} />}
       bottom={<MessageComposer draft={draft} setDraft={setDraft} onSend={send} />}>
       <div class="pad column">
-        <SectionTitle>{other}</SectionTitle>
-        <Card>
-          <LabeledRow label="Status" value={bookingStatusLabel[booking.status]} bold />
-          {byLabel(booking) && <LabeledRow label="Where" value={[whereName(booking), booking.venueAddress].filter(Boolean).join(", ")} />}
-          <LabeledRow label="Set starts" value={fmt.dateTime(booking.date)} />
-          {booking.loadIn && <LabeledRow label="Load-in" value={fmt.time(booking.loadIn)} />}
-          {booking.setMinutes > 0 && <LabeledRow label="Set length" value={GigPlan.setLength(booking.setMinutes)} />}
-          {booking.serviceName && <LabeledRow label="Service" value={booking.serviceName} />}
-          <LabeledRow label={booking.status === "countered" ? "Counter offer" : "Offer"} value={money(booking.offer)} />
-          {isOpen(booking.status) && <Footnote>{waitingOn(booking, me) ? "Your answer is needed." : `Waiting for ${other} to answer.`}</Footnote>}
-        </Card>
+        <BookingStub booking={booking} me={me} />
+        {/* The rest of the details (the stub has the offer, time, length, place and status). */}
+        {(booking.loadIn || booking.serviceName) && (
+          <Card>
+            {booking.loadIn && <LabeledRow label="Load-in" value={fmt.time(booking.loadIn)} />}
+            {booking.serviceName && <LabeledRow label="Service" value={booking.serviceName} />}
+          </Card>
+        )}
+        {isOpen(booking.status) && !waitingOn(booking, me) && <Footnote>Waiting for {other} to answer.</Footnote>}
         {actions.length > 0 && (
           <div class="column tight">
             {actions.map((a) => <Button kind={a === "accept" ? "primary" : "secondary"} disabled={busy} onClick={() => void act(a)}>{BookingRules.label(a, booking, me, money(booking.offer))}</Button>)}
@@ -791,3 +789,29 @@ export function ActivityScreen() {
   );
 }
 
+/** The top of a booking, shaped like a ticket stub: who it's with above the tear line, and the deal
+ * below it with the offer as the biggest thing on screen. */
+function BookingStub({ booking, me }: { booking: Booking; me: string }) {
+  const other = otherName(booking, me);
+  const waiting = isOpen(booking.status) && waitingOn(booking, me);
+  const color = booking.status === "accepted" ? "var(--good)" : waiting ? "var(--warn)" : "var(--gray)";
+  const where = [whereName(booking), booking.venueAddress].filter(Boolean).join(", ");
+  return (
+    <div class="stub">
+      <div class="stub-who">
+        <Avatar url="" name={other} size={48} />
+        <span><b>{other}</b><small class="muted">{me === booking.venueId ? "You asked to book them" : byLabel(booking) ? "A label wants to book you" : "Wants to book you"}</small></span>
+      </div>
+      <div class="stub-tear" aria-hidden="true" />
+      <div class="stub-deal">
+        <div><small>{booking.status === "countered" ? "Counter offer" : "Offer"}</small><span class="stub-offer">{money(booking.offer)}</span></div>
+        <div class="stub-facts">
+          <span><small>Set starts</small><b>{fmt.dateTime(booking.date)}</b></span>
+          {booking.setMinutes > 0 && <span><small>Length</small><b>{GigPlan.setLength(booking.setMinutes)}</b></span>}
+        </div>
+        {(byLabel(booking) || whereName(booking)) && <div class="stub-facts"><span><small>Where</small><b>{where}</b></span></div>}
+        <span class="stub-status" style={{ color }}>{waiting ? "Needs your answer" : bookingStatusLabel[booking.status]}</span>
+      </div>
+    </div>
+  );
+}

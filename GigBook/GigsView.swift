@@ -233,7 +233,7 @@ struct ShowDayCard: View {
                         gig.paid = true
                         Reminders.update(gig)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brand)
                     .foregroundStyle(Color.onBrand)
                 }
             }

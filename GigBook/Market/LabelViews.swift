@@ -192,7 +192,7 @@ struct LabelProfileView: View {
                     } label: {
                         Label("Send a demo", systemImage: "waveform.badge.plus").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brand)
                     .foregroundStyle(Color.onBrand)
                 }
             }
@@ -346,7 +346,7 @@ struct LabelRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Avatar(url: label.photoURL, name: label.name, size: 52)
+            Thumb(url: label.photoURL, name: label.name)
             VStack(alignment: .leading, spacing: 2) {
                 Text(label.name).font(.headline)
                 Text([label.kind.label, label.city].filter { !$0.isEmpty }.joined(separator: " · "))

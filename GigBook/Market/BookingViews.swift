@@ -138,7 +138,7 @@ struct ArtistRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Avatar(url: artist.photoURL, name: artist.name, size: 52)
+            Thumb(url: artist.photoURL, name: artist.name)
             VStack(alignment: .leading, spacing: 2) {
                 Text(artist.name).font(.headline)
                 Text([artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -427,26 +427,20 @@ struct BookingDetail: View {
         let actions = BookingRules.actions(for: booking, me: me)
         List { Group {
             Section {
-                LabeledContent("Status") {
-                    Text(booking.status.label).bold().foregroundStyle(booking.status == .accepted ? Color.green : Color.primary)
-                }
-                if booking.byLabel {
-                    LabeledContent("Where") {
-                        Text([booking.whereName, booking.venueAddress].filter { !$0.isEmpty }.joined(separator: "\n"))
-                            .multilineTextAlignment(.trailing)
+                BookingStub(booking: booking, me: me)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            // The rest of the details (the stub above has the offer, time, length, place and status).
+            if booking.loadIn != nil || !booking.serviceName.isEmpty || (booking.status.isOpen && !booking.waitingOn(me)) {
+                Section {
+                    if let l = booking.loadIn { LabeledContent("Load-in", value: l.formatted(date: .omitted, time: .shortened)) }
+                    if !booking.serviceName.isEmpty { LabeledContent("Service", value: booking.serviceName) }
+                    if booking.status.isOpen && !booking.waitingOn(me) {
+                        Text("Waiting for \(booking.otherName(of: me)) to answer.")
+                            .font(.footnote).foregroundStyle(Color.textSecondary)
                     }
                 }
-                LabeledContent("Set starts", value: booking.date.formatted(date: .abbreviated, time: .shortened))
-                if let l = booking.loadIn { LabeledContent("Load-in", value: l.formatted(date: .omitted, time: .shortened)) }
-                if booking.setMinutes > 0 { LabeledContent("Set length", value: GigPlan.setLength(booking.setMinutes)) }
-                if !booking.serviceName.isEmpty { LabeledContent("Service", value: booking.serviceName) }
-                LabeledContent(booking.status == .countered ? "Counter offer" : "Offer", value: money(booking.offer))
-                if booking.status.isOpen {
-                    Text(booking.waitingOn(me) ? "Your answer is needed." : "Waiting for \(booking.otherName(of: me)) to answer.")
-                        .font(.footnote).foregroundStyle(Color.textSecondary)
-                }
-            } header: {
-                Text(booking.otherName(of: me))
             }
 
             if !actions.isEmpty {
@@ -736,6 +730,97 @@ struct CounterForm: View {
             dismiss()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// The top of a booking, shaped like a ticket stub (branding/redesign/board.png): who it's with
+/// above the tear line, and the deal below it with the offer as the biggest thing on screen.
+struct BookingStub: View {
+    let booking: Booking
+    let me: String
+
+    private var statusColor: Color {
+        switch booking.status {
+        case .accepted: return .green
+        case .declined, .cancelled: return Color.textSecondary
+        default: return booking.waitingOn(me) ? .orange : Color.textSecondary
+        }
+    }
+
+    private var statusText: String {
+        booking.status.isOpen && booking.waitingOn(me) ? "Needs your answer" : booking.status.label
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Avatar(url: "", name: booking.otherName(of: me), size: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(booking.otherName(of: me)).font(.headline)
+                    Text(me == booking.venueId ? "You asked to book them" : (booking.byLabel ? "A label wants to book you" : "Wants to book you"))
+                        .font(.subheadline).foregroundStyle(Color.textSecondary)
+                }
+            }
+            .padding(18)
+
+            // The tear line, with a notch cut into each side.
+            ZStack {
+                Line().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [5, 5])).foregroundStyle(Color.border)
+                    .frame(height: 1).padding(.horizontal, 20)
+                HStack {
+                    Circle().fill(Color.black).frame(width: 22, height: 22).offset(x: -11)
+                    Spacer()
+                    Circle().fill(Color.black).frame(width: 22, height: 22).offset(x: 11)
+                }
+            }
+            .frame(height: 22)
+
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(booking.status == .countered ? "Counter offer" : "Offer").font(.caption).foregroundStyle(Color.textSecondary)
+                    Text(money(booking.offer)).font(.display(38, .black, relativeTo: .largeTitle)).foregroundStyle(Color.brand)
+                        .minimumScaleFactor(0.6).lineLimit(1)
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    fact("Set starts", booking.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))
+                    if booking.setMinutes > 0 { fact("Length", GigPlan.setLength(booking.setMinutes)) }
+                }
+                if booking.byLabel || !booking.whereName.isEmpty {
+                    fact("Where", [booking.whereName, booking.venueAddress].filter { !$0.isEmpty }.joined(separator: ", "))
+                }
+                Label(statusText, systemImage: "circle.fill")
+                    .labelStyle(StatusLabelStyle())
+                    .foregroundStyle(statusColor)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 18)
+        }
+        .background(Color.raised, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func fact(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(Color.textSecondary)
+            Text(value).font(.subheadline.weight(.semibold))
+        }
+    }
+
+    private struct Line: Shape {
+        func path(in r: CGRect) -> Path { Path { p in p.move(to: CGPoint(x: r.minX, y: r.midY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY)) } }
+    }
+
+    /// A small dot and the words, in an outlined capsule.
+    private struct StatusLabelStyle: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 6) {
+                configuration.icon.font(.system(size: 7))
+                configuration.title.font(.caption.weight(.bold))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .overlay(Capsule().strokeBorder(.foreground.opacity(0.5), lineWidth: 1.5))
         }
     }
 }

@@ -1,6 +1,7 @@
 // Profiles (Instagram-style pages), the profile editors, reviews, and an artist pitching a venue.
 // The web version of ui/Profiles.kt.
 
+import { stageBackground } from "../logic/stage";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import {
@@ -372,6 +373,10 @@ function ProfilePage(p: {
 
   return (
     <Screen title={p.title} actions={p.topActions}>
+      {/* A band across the top: their first photo of their work, or their stage-light art. */}
+      <div class="profile-cover" style={{ background: stageBackground(p.identity.name) }} aria-hidden="true">
+        {(() => { const ph = p.work.find((w) => w.kind === "photo"); return ph ? <img src={ph.url} alt="" loading="lazy" /> : null; })()}
+      </div>
       <div class="profile-head">
         <div class="profile-top">
           <Avatar url={p.identity.photoURL} name={p.identity.name} size={86} />

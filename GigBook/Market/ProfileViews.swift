@@ -5,33 +5,6 @@ import SwiftUI
 // MARK: Shared pieces
 
 /// A round profile photo, or an initial when there isn't one.
-struct Avatar: View {
-    let url: String
-    let name: String
-    var size: CGFloat = 56
-
-    var body: some View {
-        Group {
-            if let u = URL(string: url), !url.isEmpty {
-                AsyncImage(url: u) { img in
-                    img.resizable().scaledToFill()
-                } placeholder: {
-                    Color.brand.opacity(0.15)
-                }
-            } else {
-                ZStack {
-                    Color.brand.opacity(0.15)
-                    Text(String(name.trimmed.prefix(1)).uppercased())
-                        .font(.system(size: size * 0.42, weight: .bold))
-                        .foregroundStyle(Color.brand)
-                }
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-    }
-}
-
 /// Picks a photo and uploads it, then sets `url`.
 struct PhotoRow: View {
     @Binding var url: String
@@ -363,9 +336,9 @@ struct OwnProfileButtons: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Button(action: onEdit) { Text(editTitle).frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandOutline)
                 Button(action: onCompose) { Label("New post", systemImage: "plus").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandOutline)
             }
             Label(listed ? listedText.on : listedText.off, systemImage: listed ? "eye" : "eye.slash")
                 .font(.caption)
@@ -413,7 +386,7 @@ struct ArtistProfileView: View {
                     } label: {
                         Label("Request a booking", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brand)
                     .foregroundStyle(Color.onBrand)
                 }
             }
@@ -692,7 +665,7 @@ struct VenueProfileView: View {
                     } label: {
                         Label("Ask to play here", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brand)
                     .foregroundStyle(Color.onBrand)
                 }
             }

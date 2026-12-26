@@ -1,5 +1,7 @@
 package com.loganscott.gigbook.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -228,7 +230,7 @@ fun SearchField(text: String, onChange: (String) -> Unit, placeholder: String) {
 private fun VenueRow(v: VenueProfile, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Avatar(v.photoURL, v.name, 52.dp)
+        Thumb(v.photoURL, v.name)
         Column(Modifier.weight(1f)) {
             Text(v.name, fontWeight = FontWeight.Bold)
             Footnote(listOf(v.kind.label, v.city, if (v.unclaimed) "Not on Artist Sphere yet" else "").filter { it.isNotEmpty() }.joinToString(" · "))
@@ -245,7 +247,7 @@ private fun VenueRow(v: VenueProfile, onClick: () -> Unit) {
 private fun LabelRow(l: LabelProfile, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Avatar(l.photoURL, l.name, 52.dp)
+        Thumb(l.photoURL, l.name)
         Column(Modifier.weight(1f)) {
             Text(l.name, fontWeight = FontWeight.Bold)
             Footnote(listOf(l.kind.label, l.city).filter { it.isNotEmpty() }.joinToString(" · "))
@@ -259,7 +261,7 @@ private fun LabelRow(l: LabelProfile, onClick: () -> Unit) {
 private fun ArtistRow(a: ArtistProfile, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Avatar(a.photoURL, a.name, 52.dp)
+        Thumb(a.photoURL, a.name)
         Column(Modifier.weight(1f)) {
             Text(a.name, fontWeight = FontWeight.Bold)
             Footnote(listOf(a.kind.label, a.city).filter { it.isNotEmpty() }.joinToString(" · "))
@@ -452,17 +454,13 @@ private fun BookingDetail(id: String) {
     Screen(booking.status.label, actions = { ReportBlockMenu(booking.otherParty(me), "booking:${booking.id}", booking.otherName(me)) { nav.pop() } }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                SectionTitle(booking.otherName(me))
-                Card {
-                    LabeledRow("Status", booking.status.label, bold = true)
-                    if (booking.byLabel) LabeledRow("Where", listOf(booking.whereName, booking.venueAddress).filter { it.isNotEmpty() }.joinToString("\n"))
-                    LabeledRow("Set starts", booking.date.dateTime())
+                BookingStub(booking, me)
+                // The rest of the details (the stub has the offer, time, length, place and status).
+                if (booking.loadIn != null || booking.serviceName.isNotEmpty()) Card {
                     booking.loadIn?.let { LabeledRow("Load-in", it.time()) }
-                    if (booking.setMinutes > 0) LabeledRow("Set length", GigPlan.setLength(booking.setMinutes))
                     if (booking.serviceName.isNotEmpty()) LabeledRow("Service", booking.serviceName)
-                    LabeledRow(if (booking.status == BookingStatus.COUNTERED) "Counter offer" else "Offer", money(booking.offer))
-                    if (booking.status.isOpen) Footnote(if (booking.waitingOn(me)) "Your answer is needed." else "Waiting for ${booking.otherName(me)} to answer.")
                 }
+                if (booking.status.isOpen && !booking.waitingOn(me)) Footnote("Waiting for ${booking.otherName(me)} to answer.")
             }
             if (actions.isNotEmpty()) item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -796,5 +794,68 @@ fun ActivityScreen() {
                 }
             }
         }
+    }
+}
+
+/**
+ * The top of a booking, shaped like a ticket stub (branding/redesign/board.png): who it's with
+ * above the tear line, and the deal below it with the offer as the biggest thing on screen.
+ */
+@Composable
+private fun BookingStub(booking: Booking, me: String) {
+    val waiting = booking.status.isOpen && booking.waitingOn(me)
+    val statusColor = when {
+        booking.status == BookingStatus.ACCEPTED -> Color(0xFF30D158)
+        waiting -> Color(0xFFFF9F0A)
+        else -> TextSecondary
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Raised)) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Avatar("", booking.otherName(me), 48.dp)
+            Column {
+                Text(booking.otherName(me), fontWeight = FontWeight.Bold)
+                Footnote(when {
+                    me == booking.venueId -> "You asked to book them"
+                    booking.byLabel -> "A label wants to book you"
+                    else -> "Wants to book you"
+                })
+            }
+        }
+        // The tear line, with a notch cut into each side.
+        Box(Modifier.fillMaxWidth().height(22.dp)) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                drawLine(BorderLine, androidx.compose.ui.geometry.Offset(20.dp.toPx(), size.height / 2),
+                    androidx.compose.ui.geometry.Offset(size.width - 20.dp.toPx(), size.height / 2), strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())))
+                drawCircle(Color.Black, 11.dp.toPx(), androidx.compose.ui.geometry.Offset(0f, size.height / 2))
+                drawCircle(Color.Black, 11.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width, size.height / 2))
+            }
+        }
+        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column {
+                Footnote(if (booking.status == BookingStatus.COUNTERED) "Counter offer" else "Offer")
+                Text(money(booking.offer), color = Pink, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Black, fontSize = 36.sp, maxLines = 1)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                StubFact("Set starts", booking.date.dateTime())
+                if (booking.setMinutes > 0) StubFact("Length", GigPlan.setLength(booking.setMinutes))
+            }
+            if (booking.byLabel || booking.whereName.isNotEmpty()) {
+                StubFact("Where", listOf(booking.whereName, booking.venueAddress).filter { it.isNotEmpty() }.joinToString(", "))
+            }
+            Row(Modifier.border(1.5.dp, statusColor.copy(alpha = 0.5f), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor))
+                Text(if (waiting) "Needs your answer" else booking.status.label, color = statusColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StubFact(title: String, value: String) {
+    Column {
+        Footnote(title)
+        Text(value, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
     }
 }

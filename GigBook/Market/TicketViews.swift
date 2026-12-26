@@ -871,7 +871,7 @@ struct ScannerScreen: View {
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brand)
                     .foregroundStyle(Color.onBrand)
                 }
                 .foregroundStyle(.white)
@@ -901,7 +901,7 @@ struct ScannerScreen: View {
             }
             Spacer()
             Button("Done") { dismiss() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brand)
                 .foregroundStyle(Color.onBrand)
         }
         .foregroundStyle(.white)
@@ -1140,7 +1140,7 @@ struct EventCard: View {
             // Bought right here, in Stripe's payment sheet (a real-world event, so not Apple's
             // in-app purchase: App Review guideline 3.1.3(e)).
             Button("Tickets") { buying = true }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brand)
                 .foregroundStyle(Color.onBrand)
                 .controlSize(.small)
         } else {

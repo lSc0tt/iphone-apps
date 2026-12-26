@@ -87,7 +87,7 @@ struct AccountView: View {
                  : "Artists see this when you send a booking request. Your posts and the posts you're tagged in show here.")
         } actions: {
             Button("Set up") { editing = true }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brand)
                 .foregroundStyle(Color.onBrand)
         }
         .navigationTitle("Profile")

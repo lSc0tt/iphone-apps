@@ -1,6 +1,7 @@
 // Shared pieces: navigation, screens, forms, dialogs and the small parts every screen uses. The web
 // version of ui/Common.kt (Android) and the iPhone's SwiftUI building blocks.
 
+import { stageBackground } from "../logic/stage";
 import type { ComponentChildren, JSX } from "preact";
 import { createContext } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
@@ -129,13 +130,19 @@ export function Column({ children, gap }: { children?: ComponentChildren; gap?: 
 // MARK: Pieces
 
 /** A round profile photo, or an initial when there isn't one. */
-export function Avatar({ url, name, size = 56 }: { url: string; name: string; size?: number }) {
+/** A round profile picture: their photo, or their stage-light art (logic/stage.ts) with an initial. */
+export function Avatar({ url, name, size = 56, square }: { url: string; name: string; size?: number; square?: boolean }) {
   return (
-    <span class="avatar" style={{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.42)}px` }}>
+    <span class={"avatar" + (square ? " square" : "")}
+      style={{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.4)}px`, background: stageBackground(name) }}>
       {url ? <img src={url} alt="" loading="lazy" /> : (name.trim()[0] ?? "").toUpperCase()}
     </span>
   );
 }
+
+/** A rounded-square picture for list rows (venues, artists, labels). */
+export const Thumb = ({ url, name, size = 58 }: { url: string; name: string; size?: number }) =>
+  <Avatar url={url} name={name} size={size} square />;
 
 export const SectionTitle = ({ children }: { children: ComponentChildren }) => <h2 class="section-title">{children}</h2>;
 

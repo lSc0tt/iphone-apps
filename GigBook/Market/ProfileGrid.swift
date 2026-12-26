@@ -52,6 +52,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
 
     var body: some View {
         ScrollView {
+            cover
             VStack(alignment: .leading, spacing: 12) {
                 header
                 details
@@ -74,9 +75,29 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
 
     // MARK: Header
 
+    /// A band across the top: their first photo of their work, or their stage-light art, fading
+    /// into black so the avatar can sit over its lower edge.
+    private var cover: some View {
+        let photo = work.first { $0.kind == .photo }.flatMap { URL(string: $0.url) }
+        return Group {
+            if let photo {
+                AsyncImage(url: photo) { img in img.resizable().scaledToFill() } placeholder: { StageArt(seed: identity.name) }
+            } else {
+                StageArt(seed: identity.name)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 132)
+        .clipped()
+        .overlay(LinearGradient(colors: [.clear, .black], startPoint: .center, endPoint: .bottom))
+        .accessibilityHidden(true)
+    }
+
     private var header: some View {
-        HStack(spacing: 16) {
+        HStack(alignment: .bottom, spacing: 16) {
             Avatar(url: identity.photoURL, name: identity.name, size: 86)
+                .overlay(Circle().strokeBorder(Color.black, lineWidth: 4))
+                .padding(.top, -52)
             HStack(spacing: 0) {
                 count(stats.postCount, one: "post", many: "posts") { stats.tab = .posts }
                 count(stats.followers, one: "follower", many: "followers") { stats.showing = .followers }
@@ -100,7 +121,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(identity.name).font(.headline)
+            Text(identity.name).font(.display(24, .heavy, relativeTo: .title2))
             if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(Color.textSecondary) }
             let r = stats.rating
             if r.count > 0 {
@@ -394,7 +415,7 @@ struct FollowButtons: View {
                 } label: {
                     Label("Shows and tickets", systemImage: "ticket").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brand)
                 .foregroundStyle(Color.onBrand)
                 MessageButton(stats: stats)
             }
@@ -407,11 +428,11 @@ struct FollowButtons: View {
         HStack {
             if isFollowing {
                 Button { Task { await toggle() } } label: { Text("Following").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandOutline)
                     .disabled(working)
             } else {
                 Button { Task { await toggle() } } label: { Label("Follow", systemImage: "plus").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brand)
                     .foregroundStyle(Color.onBrand)
                     .disabled(working)
             }
