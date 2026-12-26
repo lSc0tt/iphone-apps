@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { Building2, ChevronDown, ChevronUp, ExternalLink, Globe, Phone, Star, X } from "lucide-preact";
+import { Building2, CalendarCheck, ChevronDown, ChevronUp, ExternalLink, Globe, Phone, Star, X } from "lucide-preact";
 import { type VenueProfile, venueKindLabel } from "../logic/market";
 import { gigStatus } from "../logic/gigs";
 import { type LatLon, mapIndex, milesBetween, wrapLon } from "../logic/maps";
@@ -18,7 +18,7 @@ import { BookingsModel } from "../data/market";
 import { GigStore } from "../data/gigstore";
 import { Session } from "../data/session";
 import { useStores } from "../data/store";
-import { Spinner, openURL } from "./kit";
+import { Spinner, confirmDialog, notice, openURL } from "./kit";
 
 const US: LatLon = [39.5, -98.35];
 
@@ -48,11 +48,13 @@ const nameKey = (s: string) => s.toLowerCase().replace(/^the /, "").replace(/[^\
 
 interface Pin { key: string; name: string; at: LatLon; booked: boolean; listed: boolean }
 
-export default function VenueMap({ venues, city, onOpenVenue }: {
+export default function VenueMap({ venues, city, onOpenVenue, onAskToBook }: {
   venues: VenueProfile[];
   /** The person's city, to start the map there. */
   city: string;
   onOpenVenue: (v: VenueProfile) => void;
+  /** An artist asking an Artist Sphere venue for a gig (the "Ask to play" form). */
+  onAskToBook?: (v: VenueProfile) => void;
 }) {
   useStores(BookingsModel.all, GigStore.gigs);
   const box = useRef<HTMLDivElement>(null);
@@ -248,7 +250,8 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
               ? <VenuePinCard key={venue!.id} title={venue!.name} subtitle={venueKindLabel(venue!.kind)} booked={pin?.booked ?? false}
                 googleID={venue!.googlePlaceId ?? undefined} lookupVenueID={venue!.googlePlaceId ? undefined : venue!.id} />
               : <VenuePinCard key={venue!.id} title={venue!.name} subtitle={venueKindLabel(venue!.kind)} booked={pin?.booked ?? false} venue={venue}
-              onOpenVenue={(v) => { setSelection(null); onOpenVenue(v); }} />}
+              onOpenVenue={(v) => { setSelection(null); onOpenVenue(v); }}
+              onAskToBook={onAskToBook && ((v) => { setSelection(null); onAskToBook(v); })} />}
         </div>
       )}
     </div>
@@ -262,11 +265,11 @@ export default function VenueMap({ venues, city, onOpenVenue }: {
  * hours (tap for the week), and Open in Google Maps / Call / Website. Artist Sphere venues show their
  * profile's photo, genres and details with View venue.
  */
-function VenuePinCard({ title, subtitle, booked, googleID, lookupVenueID, venue, onOpenVenue }: {
+function VenuePinCard({ title, subtitle, booked, googleID, lookupVenueID, venue, onOpenVenue, onAskToBook }: {
   title: string; subtitle: string; booked: boolean; googleID?: string;
   /** An unclaimed venue page whose Google place the server should find (when googleID is missing). */
   lookupVenueID?: string;
-  venue?: VenueProfile; onOpenVenue?: (v: VenueProfile) => void;
+  venue?: VenueProfile; onOpenVenue?: (v: VenueProfile) => void; onAskToBook?: (v: VenueProfile) => void;
 }) {
   // A card opened in the last half hour shows at once.
   const [details, setDetails] = useState<PlaceDetails | null>(() => Places.detailsSaved(googleID, lookupVenueID));
@@ -288,6 +291,18 @@ function VenuePinCard({ title, subtitle, booked, googleID, lookupVenueID, venue,
   const line = d?.address || (venue ? [venue.address, venue.city].filter(Boolean).join(", ") : "");
   const phone = venue?.phone ?? d?.phone ?? "";
   const website = venue?.website ?? d?.website ?? "";
+  const phoneLink = phone ? `tel:${phone.replace(/[^\d+]/g, "")}` : "";
+  const websiteLink = website ? (website.startsWith("http") ? website : `https://${website}`) : "";
+  // Artists get "Ask to book" on every venue card. An Artist Sphere venue opens the same form as
+  // "Ask to play here" on its page; a place that isn't on the app says so and offers its phone or site.
+  const canAsk = Session.role === "artist";
+  const askToBook = async () => {
+    if (venue) { onAskToBook?.(venue); return; }
+    const head = `${d?.name || title} isn't on Artist Sphere yet`;
+    if (phoneLink && await confirmDialog(head, "Booking requests open once the venue joins. Until then, ask them directly.", "Call", false)) window.location.href = phoneLink;
+    else if (!phoneLink && websiteLink && await confirmDialog(head, "Booking requests open once the venue joins. Until then, ask them directly.", "Website", false)) openURL(websiteLink);
+    else if (!phoneLink && !websiteLink) await notice("Booking requests open once the venue joins. Google doesn't list a phone number or website for it.", head);
+  };
   const chips = (items: string[], color: "cyan" | "pink") => (
     <div class={`pin-chips ${color}`}>{items.map((i) => <span><i />{i}</span>)}</div>
   );
@@ -364,14 +379,15 @@ function VenuePinCard({ title, subtitle, booked, googleID, lookupVenueID, venue,
       )}
 
       <div class="pin-buttons">
+        {canAsk && <button class="btn primary" onClick={() => void askToBook()}><CalendarCheck size={18} /> Ask to book</button>}
         {venue ? (
-          <button class="btn primary" onClick={() => onOpenVenue?.(venue)}><Building2 size={18} /> View venue</button>
+          <button class={"btn " + (canAsk ? "outline" : "primary")} onClick={() => onOpenVenue?.(venue)}><Building2 size={18} /> View venue</button>
         ) : d?.mapsURL && (
-          <button class="btn primary" onClick={() => openURL(d.mapsURL)}><ExternalLink size={18} /> Open in Google Maps</button>
+          <button class={"btn " + (canAsk ? "outline" : "primary")} onClick={() => openURL(d.mapsURL)}><ExternalLink size={18} /> Open in Google Maps</button>
         )}
         <div class="two">
-          {phone && <a class="btn outline" href={`tel:${phone.replace(/[^\d+]/g, "")}`}><Phone size={18} /> Call</a>}
-          {website && <button class="btn outline" onClick={() => openURL(website.startsWith("http") ? website : `https://${website}`)}><Globe size={18} /> Website</button>}
+          {phoneLink && <a class="btn outline" href={phoneLink}><Phone size={18} /> Call</a>}
+          {websiteLink && <button class="btn outline" onClick={() => openURL(websiteLink)}><Globe size={18} /> Website</button>}
         </div>
       </div>
       {fromGoogle && <small class="muted faint center">Place details and photos from Google</small>}

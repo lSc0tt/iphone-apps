@@ -387,13 +387,15 @@ fun VenueMap(venues: List<VenueProfile>, city: String, onOpenVenue: (VenueProfil
         val v = if (s.startsWith("as:")) pinned.firstOrNull { "as:${it.id}" == s } else null
         val match = v?.let(twin)
         val p = match ?: if (s.startsWith("g:")) google.firstOrNull { "g:${it.id}" == s } else null
+        val nav = LocalNav.current
         VenuePinSheet(onDismiss = { selection = null }) {
             if (p != null) VenuePinCard(p.name, p.type, pin?.booked ?: false, p.id, null)
             // An unclaimed page whose Google place isn't loaded (zoomed out): Google's card all the same,
             // found by the server from the page (and kept on it, so next time it's one step).
             else if (v != null && v.unclaimed) VenuePinCard(v.name, v.kind.label, pin?.booked ?: false, v.googlePlaceId, null,
                 lookupVenueID = if (v.googlePlaceId == null) v.id else null)
-            else if (v != null) VenuePinCard(v.name, v.kind.label, pin?.booked ?: false, null, v) { selection = null; onOpenVenue(it) }
+            else if (v != null) VenuePinCard(v.name, v.kind.label, pin?.booked ?: false, null, v,
+                onAskToBook = { selection = null; nav.push { PitchForm(it) } }) { selection = null; onOpenVenue(it) }
         }
     }
 }
@@ -427,9 +429,14 @@ fun VenuePinCard(
     title: String, subtitle: String, booked: Boolean, googleID: String?, venue: VenueProfile?,
     /** An unclaimed venue page whose Google place the server should find (when googleID is null). */
     lookupVenueID: String? = null,
+    /** An artist asking this Artist Sphere venue for a gig (the "Ask to play" form). */
+    onAskToBook: (VenueProfile) -> Unit = {},
     onOpenVenue: (VenueProfile) -> Unit = {},
 ) {
     val context = LocalContext.current
+    // Artists get "Ask to book" on every venue card. A place that isn't on Artist Sphere says so.
+    val canAsk = Session.role == Role.ARTIST
+    var notOnApp by remember { mutableStateOf(false) }
     // A card opened in the last half hour shows at once.
     var details by remember(googleID, lookupVenueID) { mutableStateOf(Places.detailsSaved(googleID, lookupVenueID)) }
     var problem by remember(googleID, lookupVenueID) { mutableStateOf<String?>(null) }
@@ -567,22 +574,28 @@ fun VenuePinCard(
         // Buttons.
         val phone = venue?.phone ?: d?.phone ?: ""
         val website = venue?.website ?: d?.website ?: ""
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (venue != null) {
-                Button({ onOpenVenue(venue) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Filled.Business, null); Spacer(Modifier.width(8.dp)); Text("View venue", fontWeight = FontWeight.Bold)
-                }
-            } else if (!d?.mapsURL.isNullOrEmpty()) {
-                Button({ open(context, d!!.mapsURL) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("Open in Google Maps", fontWeight = FontWeight.Bold)
-                }
+        val phoneLink = if (phone.isNotEmpty()) "tel:" + phone.filter { it.isDigit() || it == '+' } else null
+        val websiteLink = if (website.isNotEmpty()) (if (website.startsWith("http")) website else "https://$website") else null
+        // The main button is pink; with "Ask to book" on top, View venue / Google Maps become outlined.
+        @Composable fun mainButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, filled: Boolean, onClick: () -> Unit) {
+            if (filled) Button(onClick, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                Icon(icon, null); Spacer(Modifier.width(8.dp)); Text(text, fontWeight = FontWeight.Bold)
+            } else OutlinedButton(onClick, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, Pink)) {
+                Icon(icon, null, tint = Pink); Spacer(Modifier.width(8.dp)); Text(text, color = Pink, fontWeight = FontWeight.Bold)
             }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (canAsk) mainButton("Ask to book", Icons.Filled.EventAvailable, true) {
+                if (venue != null) onAskToBook(venue) else notOnApp = true
+            }
+            if (venue != null) mainButton("View venue", Icons.Filled.Business, !canAsk) { onOpenVenue(venue) }
+            else if (!d?.mapsURL.isNullOrEmpty()) mainButton("Open in Google Maps", Icons.AutoMirrored.Filled.OpenInNew, !canAsk) { open(context, d!!.mapsURL) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (phone.isNotEmpty()) OutlinedButton({ open(context, "tel:" + phone.filter { it.isDigit() || it == '+' }) }, Modifier.weight(1f).height(48.dp),
+                if (phoneLink != null) OutlinedButton({ open(context, phoneLink) }, Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, Pink)) {
                     Icon(Icons.Filled.Phone, null, tint = Pink); Spacer(Modifier.width(6.dp)); Text("Call", color = Pink, fontWeight = FontWeight.Bold)
                 }
-                if (website.isNotEmpty()) OutlinedButton({ open(context, if (website.startsWith("http")) website else "https://$website") }, Modifier.weight(1f).height(48.dp),
+                if (websiteLink != null) OutlinedButton({ open(context, websiteLink) }, Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, Pink)) {
                     Icon(Icons.Filled.Language, null, tint = Pink); Spacer(Modifier.width(6.dp)); Text("Website", color = Pink, fontWeight = FontWeight.Bold)
                 }
@@ -591,6 +604,23 @@ fun VenuePinCard(
         if (fromGoogle) {
             Text("Place details and photos from Google", color = TextSecondary.copy(alpha = 0.7f), fontSize = 11.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+
+        if (notOnApp) {
+            val name = d?.name?.takeIf { it.isNotEmpty() } ?: title
+            AlertDialog({ notOnApp = false },
+                title = { Text("$name isn't on Artist Sphere yet") },
+                text = {
+                    Text(if (phoneLink == null && websiteLink == null) "Booking requests open once the venue joins. Google doesn't list a phone number or website for it."
+                         else "Booking requests open once the venue joins. Until then, ask them directly.")
+                },
+                confirmButton = {
+                    Row {
+                        if (phoneLink != null) TextButton({ notOnApp = false; open(context, phoneLink) }) { Text("Call") }
+                        if (websiteLink != null) TextButton({ notOnApp = false; open(context, websiteLink) }) { Text("Website") }
+                        TextButton({ notOnApp = false }) { Text("OK") }
+                    }
+                })
         }
     }
 }

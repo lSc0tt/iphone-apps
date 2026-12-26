@@ -33,7 +33,7 @@ import {
   Avatar, Button, Card, DateTimeRow, Empty, Field, FormScreen, Footnote, LabeledRow, Loading, MinutesStepper, NumberField,
   Picker, Screen, SectionTitle, Segmented, Stars, Toggle, confirmDialog, fmt, share, useBusy, useNav, showError,
 } from "./kit";
-import { ArtistProfileView, ProfileScreen, ReportBlockMenu, ReviewForm, VenueProfileView } from "./profiles";
+import { ArtistProfileView, PitchForm, ProfileScreen, ReportBlockMenu, ReviewForm, VenueProfileView } from "./profiles";
 import { PostLoader } from "./feed";
 import { PayForm, PaymentDetail, PaymentRow } from "./pay";
 
@@ -103,7 +103,8 @@ export function DiscoverScreen() {
         {venuesTab && <Segmented options={[false, true]} selected={onMap} text={(m) => (m ? "Map" : "List")} onSelect={setOnMap} />}
       </div>
       {venuesTab && onMap ? (
-        MapView ? <MapView venues={shownVenues} city={city} onOpenVenue={(v) => nav.push(() => <VenueProfileView venue={v} />)} /> : <Loading />
+        MapView ? <MapView venues={shownVenues} city={city} onOpenVenue={(v) => nav.push(() => <VenueProfileView venue={v} />)}
+          onAskToBook={(v) => nav.push(() => <PitchForm venue={v} />)} /> : <Loading />
       ) : venuesTab ? (
         <>
           {shownVenues.length === 0 && (loading ? <Loading /> : <Empty title="No venues found" icon={<Building2 size={40} />} detail={error ?? "Try changing the filter or search. New venues join every week."} />)}

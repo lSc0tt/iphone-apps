@@ -138,9 +138,14 @@ struct VenuePinCard: View {
     var onOpenVenue: (VenueProfile) -> Void = { _ in }
 
     @Environment(\.openURL) private var openURL
+    @EnvironmentObject private var session: Session
     @State private var details: PlaceDetails?
     @State private var problem: String?
     @State private var showWeek = false
+    /// The "Ask to play" form, for an artist asking an Artist Sphere venue for a gig.
+    @State private var pitching = false
+    /// Asked to book a place that isn't on Artist Sphere: say so, and offer its phone or website.
+    @State private var notOnApp = false
 
     var body: some View {
         ScrollView {
@@ -172,7 +177,21 @@ struct VenuePinCard: View {
                 else if let lookupVenueID { details = try await PlaceDetails.load(venueId: lookupVenueID) }
             } catch { problem = error.localizedDescription }
         }
+        .sheet(isPresented: $pitching) {
+            if let venue { NavigationStack { PitchForm(venue: venue) } }
+        }
+        .confirmationDialog("\(displayName) isn't on Artist Sphere yet", isPresented: $notOnApp, titleVisibility: .visible) {
+            if let u = phoneURL { Button("Call") { openURL(u) } }
+            if let u = websiteURL { Button("Website") { openURL(u) } }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(phoneURL == nil && websiteURL == nil
+                 ? "Booking requests open once the venue joins. Google doesn't list a phone number or website for it."
+                 : "Booking requests open once the venue joins. Until then, ask them directly.")
+        }
     }
+
+    private var displayName: String { details?.name.isEmpty == false ? details!.name : title }
 
     // MARK: Photos
 
@@ -406,20 +425,30 @@ struct VenuePinCard: View {
     private var phone: String { venue?.phone ?? details?.phone ?? "" }
     private var website: String { venue?.website ?? details?.website ?? "" }
 
+    private var phoneURL: URL? { phone.isEmpty ? nil : URL(string: "tel:" + phone.filter { $0.isNumber || $0 == "+" }) }
+    private var websiteURL: URL? { website.isEmpty ? nil : URL(string: website.hasPrefix("http") ? website : "https://" + website) }
+
+    /// Artists get "Ask to book" on every venue card. An Artist Sphere venue opens the same form as
+    /// "Ask to play here" on its page; a place that isn't on the app says so and offers its phone or site.
+    private var canAsk: Bool { session.role == .artist }
+
     private var buttons: some View {
         VStack(spacing: 12) {
+            if canAsk {
+                primary("Ask to book", icon: "calendar.badge.plus") {
+                    if venue != nil { pitching = true } else { notOnApp = true }
+                }
+            }
             if let venue {
-                primary("View venue", icon: "building.2") { onOpenVenue(venue) }
+                if canAsk { outline("View venue", icon: "building.2") { onOpenVenue(venue) } }
+                else { primary("View venue", icon: "building.2") { onOpenVenue(venue) } }
             } else if let maps = details?.mapsURL, let u = URL(string: maps), !maps.isEmpty {
-                primary("Open in Google Maps", icon: "arrow.up.right.square") { openURL(u) }
+                if canAsk { outline("Open in Google Maps", icon: "arrow.up.right.square") { openURL(u) } }
+                else { primary("Open in Google Maps", icon: "arrow.up.right.square") { openURL(u) } }
             }
             HStack(spacing: 12) {
-                if !phone.isEmpty, let u = URL(string: "tel:" + phone.filter { $0.isNumber || $0 == "+" }) {
-                    outline("Call", icon: "phone") { openURL(u) }
-                }
-                if !website.isEmpty, let u = URL(string: website.hasPrefix("http") ? website : "https://" + website) {
-                    outline("Website", icon: "safari") { openURL(u) }
-                }
+                if let u = phoneURL { outline("Call", icon: "phone") { openURL(u) } }
+                if let u = websiteURL { outline("Website", icon: "safari") { openURL(u) } }
             }
         }
     }
