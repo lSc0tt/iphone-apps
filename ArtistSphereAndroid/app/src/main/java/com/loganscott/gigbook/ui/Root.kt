@@ -61,6 +61,7 @@ private class Tab(val label: String, val icon: ImageVector, val selectedIcon: Im
 /**
  * Artists: Home · Discover · Messages · Pay (Gigs & Pay on one page, with booking requests) · Profile.
  * Venues: Home · Messages · Requests · Pay · Profile (finding artists is behind Home's search button).
+ * Labels: Home · Discover · Messages · Bookings (with the payments they've sent) · Profile.
  * Fans: Home · Discover · Messages · Tickets · Profile.
  * Posting is on your own profile. The same as the iPhone app.
  */
@@ -93,6 +94,13 @@ private fun Tabs(role: Role) {
                 Tab("Requests", Icons.Outlined.Inbox, Icons.Filled.Inbox, waiting) { BookingsList(asTab = true) },
                 Tab("Pay", Icons.Outlined.Paid, Icons.Filled.Paid) { PayScreen() },
                 Tab("Profile", Icons.Outlined.Business, Icons.Filled.Business) { AccountScreen() },
+            )
+            Role.LABEL -> listOf(
+                Tab("Home", Icons.Outlined.Home, Icons.Filled.Home) { FeedScreen() },
+                discover,
+                messages,
+                Tab("Bookings", Icons.Outlined.Inbox, Icons.Filled.Inbox, waiting) { LabelBookingsScreen() },
+                Tab("Profile", Icons.Outlined.Album, Icons.Filled.Album) { AccountScreen() },
             )
         }
     }

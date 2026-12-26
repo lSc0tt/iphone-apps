@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -52,7 +53,7 @@ private fun WelcomeHome() {
             Spacer(Modifier.weight(1f))
             Image(painterResource(R.drawable.logo), "Artist Sphere logo", Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)))
             Text("Artist Sphere", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            Text("The network for artists, venues and the fans who go to their shows.",
+            Text("The network for artists, venues, labels and the fans who go to their shows.",
                 textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
             Text("I'm...", style = MaterialTheme.typography.titleMedium)
@@ -63,6 +64,10 @@ private fun WelcomeHome() {
             RoleCard(Role.VENUE, "A venue",
                 "Bar, club, restaurant or event space. Post gig openings, follow artists you like, and book them.") {
                 nav.push { SignIn(Role.VENUE) }
+            }
+            RoleCard(Role.LABEL, "A label",
+                "Record label, imprint or collective. Show your roster, take demos, and book artists for your nights.") {
+                nav.push { SignIn(Role.LABEL) }
             }
             RoleCard(Role.FAN, "A fan", "Find venues and artists near you, see what's on, and buy tickets to shows.") {
                 nav.push { SignIn(Role.FAN) }
@@ -76,7 +81,7 @@ private fun WelcomeHome() {
 private fun RoleCard(role: Role, title: String, detail: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PinkSoft).clickable(onClick = onClick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Icon(when (role) { Role.ARTIST -> Icons.Default.Headphones; Role.VENUE -> Icons.Default.Apartment; Role.FAN -> Icons.Default.ConfirmationNumber },
+        Icon(when (role) { Role.ARTIST -> Icons.Default.Headphones; Role.VENUE -> Icons.Default.Apartment; Role.LABEL -> Icons.Default.Album; Role.FAN -> Icons.Default.ConfirmationNumber },
             null, Modifier.size(32.dp), tint = Pink)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

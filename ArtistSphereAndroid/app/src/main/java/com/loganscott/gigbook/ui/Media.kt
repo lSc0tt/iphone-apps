@@ -208,7 +208,7 @@ fun PortfolioEditor(items: List<PortfolioItem>, onChange: (List<PortfolioItem>) 
             if (problems.isNotEmpty()) error = problems.joinToString("\n\n")
         }
     }
-    SectionTitle(if (role == Role.ARTIST) "Your work" else "Photos and videos")
+    SectionTitle(when (role) { Role.ARTIST -> "Your work"; Role.LABEL -> "Releases and nights"; else -> "Photos and videos" })
     items.forEachIndexed { i, item ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkThumb(item, 60.dp)
@@ -230,7 +230,7 @@ fun PortfolioEditor(items: List<PortfolioItem>, onChange: (List<PortfolioItem>) 
             Icon(Icons.Default.Add, null); Text(if (items.isEmpty()) " Add photos or videos" else " Add more")
         }
     }
-    Footnote("Up to ${Portfolio.MAX_ITEMS} photos and videos ${if (role == Role.ARTIST) "of you performing" else "of the room, stage, sound and a busy night"}. Videos can be up to ${Portfolio.MAX_VIDEO_SECONDS} seconds and are shrunk to 720p.")
+    Footnote("Up to ${Portfolio.MAX_ITEMS} photos and videos ${when (role) { Role.ARTIST -> "of you performing"; Role.LABEL -> "of releases, artwork, your artists and label nights"; else -> "of the room, stage, sound and a busy night" }}. Videos can be up to ${Portfolio.MAX_VIDEO_SECONDS} seconds and are shrunk to 720p.")
     Notice(error, "Couldn't add everything") { error = null }
 }
 
@@ -315,17 +315,19 @@ fun TagLine(tags: List<PostTag>, linked: Boolean = true) {
     }
 }
 
-/** Search artists and venues and pick who's in the post (up to Post.MAX_TAGS). */
+/** Search artists, venues and labels and pick who's in the post (up to Post.MAX_TAGS). */
 @Composable
 fun TagPicker(start: List<PostTag>, onChange: (List<PostTag>) -> Unit, onVenue: (VenueProfile) -> Unit) {
     var tags by remember { mutableStateOf(start) }
     var text by remember { mutableStateOf("") }
     var artists by remember { mutableStateOf(emptyList<ArtistProfile>()) }
     var venues by remember { mutableStateOf(emptyList<VenueProfile>()) }
+    var labels by remember { mutableStateOf(emptyList<LabelProfile>()) }
     var loading by remember { mutableStateOf(true) }
     var full by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         runCatching { artists = Market.artists(null); venues = Social.venues() }
+        labels = runCatching { Social.labels() }.getOrDefault(emptyList())
         loading = false
     }
     fun toggle(t: PostTag, on: Boolean) {
@@ -335,20 +337,20 @@ fun TagPicker(start: List<PostTag>, onChange: (List<PostTag>) -> Unit, onVenue: 
         onChange(next)
         if (!on && t.role == Role.VENUE) venues.firstOrNull { it.id == t.uid }?.let(onVenue)
     }
-    val found = Tagging.candidates(artists, venues, text, Session.me, Session.blocked).filter { t -> tags.none { it.uid == t.uid } }
+    val found = Tagging.candidates(artists, venues, text, Session.me, Session.blocked, labels = labels).filter { t -> tags.none { it.uid == t.uid } }
     Screen(if (tags.isEmpty()) "Tag people" else "Tagged ${tags.size}") { pad ->
         LazyColumn(Modifier.padding(pad)) {
             item {
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(12.dp), placeholder = { Text("Search artists and venues") },
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(12.dp), placeholder = { Text("Search artists, venues and labels") },
                     leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
             }
             if (tags.isNotEmpty()) item { SectionTitle("In this post", Modifier.padding(horizontal = 16.dp)) }
             items(tags, key = { "on" + it.uid }) { t ->
                 PersonRow(t.photoURL, t.name, t.role.label, { Icon(Icons.Default.CheckCircle, "Tagged", tint = Pink) }) { toggle(t, true) }
             }
-            item { SectionTitle(if (text.isEmpty()) "Artists and venues" else "Results", Modifier.padding(horizontal = 16.dp)) }
+            item { SectionTitle(if (text.isEmpty()) "Artists, venues and labels" else "Results", Modifier.padding(horizontal = 16.dp)) }
             if (loading) item { Loading() }
-            else if (found.isEmpty() && tags.isEmpty()) item { Empty(if (text.isEmpty()) "Nobody to tag yet" else "No one called \"$text\"", Icons.Outlined.AccountBox, "Only artists and venues on Artist Sphere can be tagged.") }
+            else if (found.isEmpty() && tags.isEmpty()) item { Empty(if (text.isEmpty()) "Nobody to tag yet" else "No one called \"$text\"", Icons.Outlined.AccountBox, "Only artists, venues and labels on Artist Sphere can be tagged.") }
             items(found, key = { it.uid }) { t ->
                 PersonRow(t.photoURL, t.name, t.role.label, { Icon(Icons.Outlined.AddCircleOutline, "Tag") }) { toggle(t, false) }
             }

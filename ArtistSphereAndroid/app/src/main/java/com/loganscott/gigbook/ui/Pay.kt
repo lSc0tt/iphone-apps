@@ -119,7 +119,7 @@ private fun LazyListScope.paySections(nav: Navigator, context: android.content.C
         val buys = TicketRules.canBuy(Session.role)
         Card {
             if (buys) LabeledRow("Your tickets", "") { nav.push { MyTicketsScreen() } }
-            LabeledRow("Sell tickets", "") { nav.push { EventsScreen() } }
+            if (TicketRules.canSell(Session.role)) LabeledRow("Sell tickets", "") { nav.push { EventsScreen() } }
         }
         Footnote(if (buys) "Your tickets: shows you've bought tickets to, ready to scan at the door. Sell tickets: people buy right in the app with a card or Google Pay, and you scan them in at the door."
             else "Sell tickets to your shows: fans buy from your ticket link with a card or Google Pay, and you scan them in at the door.")

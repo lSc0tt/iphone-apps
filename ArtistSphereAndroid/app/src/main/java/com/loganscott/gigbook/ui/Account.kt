@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.loganscott.gigbook.data.*
 import com.loganscott.gigbook.logic.ArtistProfile
+import com.loganscott.gigbook.logic.LabelProfile
 import com.loganscott.gigbook.logic.Role
 import com.loganscott.gigbook.logic.VenueProfile
 import kotlinx.coroutines.launch
@@ -25,12 +26,16 @@ fun AccountScreen() {
     val role = Session.role ?: Role.ARTIST
     var artist by remember { mutableStateOf<ArtistProfile?>(null) }
     var venue by remember { mutableStateOf<VenueProfile?>(null) }
+    var label by remember { mutableStateOf<LabelProfile?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun edit() = nav.push {
         if (role == Role.ARTIST) ArtistProfileEditor(uid, artist ?: ArtistProfile()) { a ->
             artist = a
+            Backend.scope.launchCatching { SocialModel.refresh() }
+        } else if (role == Role.LABEL) LabelProfileEditor(uid, label ?: LabelProfile()) { l ->
+            label = l
             Backend.scope.launchCatching { SocialModel.refresh() }
         } else VenueProfileEditor(uid, venue ?: VenueProfile()) { v ->
             venue = v
@@ -40,14 +45,18 @@ fun AccountScreen() {
 
     LaunchedEffect(uid) {
         try {
-            if (role == Role.ARTIST) artist = Market.artist(uid) else venue = Market.venue(uid)
+            when (role) {
+                Role.ARTIST -> artist = Market.artist(uid)
+                Role.LABEL -> label = Market.label(uid)
+                else -> venue = Market.venue(uid)
+            }
         } catch (e: Exception) {
             error = e.friendly
         }
         loaded = true
         // First time in: go straight to setting up the profile.
         val key = "askedForProfile.$uid"
-        if (artist == null && venue == null && !Backend.prefs.getBoolean(key, false)) {
+        if (artist == null && venue == null && label == null && !Backend.prefs.getBoolean(key, false)) {
             Backend.prefs.edit().putBoolean(key, true).apply()
             edit()
         }
@@ -60,11 +69,16 @@ fun AccountScreen() {
         !loaded -> Screen("Profile", actions = settings) { pad -> Box(Modifier.padding(pad)) { Loading() } }
         artist != null -> ArtistProfileView(artist!!, onEdit = ::edit, extraActions = settings)
         venue != null -> VenueProfileView(venue!!, onEdit = ::edit, extraActions = settings)
+        label != null -> LabelProfileView(label!!, onEdit = ::edit, extraActions = settings)
         else -> Screen("Profile", actions = settings) { pad ->
             Column(Modifier.padding(pad)) {
-                Empty(if (role == Role.ARTIST) "Set up your artist profile" else "Set up your venue profile", Icons.Default.PersonAdd,
-                    if (role == Role.ARTIST) "Your services and prices are what venues see when they search. Your posts and the posts you're tagged in show here."
-                    else "Artists see this when you send a booking request. Your posts and the posts you're tagged in show here.") {
+                Empty(when (role) { Role.ARTIST -> "Set up your artist profile"; Role.LABEL -> "Set up your label's page"; else -> "Set up your venue profile" },
+                    Icons.Default.PersonAdd,
+                    when (role) {
+                        Role.ARTIST -> "Your services and prices are what venues see when they search. Your posts and the posts you're tagged in show here."
+                        Role.LABEL -> "Your roster, your sound and whether you take demos. Artists see it in Discover and when you book them."
+                        else -> "Artists see this when you send a booking request. Your posts and the posts you're tagged in show here."
+                    }) {
                     Button(::edit) { Text("Set up") }
                 }
             }

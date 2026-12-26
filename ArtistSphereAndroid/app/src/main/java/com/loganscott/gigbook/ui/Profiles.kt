@@ -206,13 +206,13 @@ fun VenueProfileEditor(uid: String, start: VenueProfile, onSaved: (VenueProfile)
 
 // MARK: Profile pages
 
-/** An artist's profile. Venues see Request a booking. `onEdit` is set on your own profile in the Profile tab. */
+/** An artist's profile. Venues and labels see Request a booking. `onEdit` is set on your own profile in the Profile tab. */
 @Composable
 fun ArtistProfileView(artist: ArtistProfile, onEdit: (() -> Unit)? = null, extraActions: @Composable RowScope.() -> Unit = {}) {
     val nav = LocalNav.current
     val stats = remember(artist.id) { ProfileSocial(artist.id) }
     val isMine = Session.me == artist.id
-    val canBook = Session.role == Role.VENUE && !isMine
+    val canBook = Session.role?.books == true && !isMine
     ProfilePage(
         artist.identity, listOf(artist.kind.label, artist.city).filter { it.isNotEmpty() }.joinToString(" · "),
         if (artist.minPrice > 0) "From ${money(artist.minPrice)}" else "", artist.bio, artist.genres, artist.work, "Work", stats,
@@ -231,7 +231,7 @@ fun ArtistProfileView(artist: ArtistProfile, onEdit: (() -> Unit)? = null, extra
         services = {
             if (artist.services.isEmpty()) {
                 Empty(if (isMine) "List your services" else "No services listed", Icons.Outlined.Sell,
-                    if (isMine) "Add what you offer and your prices in Edit profile. Venues can tap one to book it."
+                    if (isMine) "Add what you offer and your prices in Edit profile. Venues and labels can tap one to book it."
                     else "${artist.name} hasn't listed services and prices yet.")
             } else AboutSection(if (canBook) "Tap one to book it" else "Services and prices") {
                 artist.services.forEach { s ->
@@ -557,14 +557,22 @@ fun PersonRow(photo: String, name: String, detail: String, trailing: @Composable
 fun ProfileScreen(uid: String, role: Role) {
     var artist by remember { mutableStateOf<ArtistProfile?>(null) }
     var venue by remember { mutableStateOf<VenueProfile?>(null) }
+    var label by remember { mutableStateOf<LabelProfile?>(null) }
     var loaded by remember { mutableStateOf(false) }
     LaunchedEffect(uid) {
-        runCatching { if (role == Role.ARTIST) artist = Market.artist(uid) else venue = Market.venue(uid) }
+        runCatching {
+            when (role) {
+                Role.ARTIST -> artist = Market.artist(uid)
+                Role.LABEL -> label = Market.label(uid)
+                else -> venue = Market.venue(uid)
+            }
+        }
         loaded = true
     }
     when {
         artist != null -> ArtistProfileView(artist!!)
         venue != null -> VenueProfileView(venue!!)
+        label != null -> LabelProfileView(label!!)
         else -> Screen("Profile") { pad ->
             Box(Modifier.padding(pad)) {
                 if (loaded) Empty("Profile not available", Icons.Outlined.PersonOff, "It may be hidden or deleted.") else Loading()
@@ -687,4 +695,168 @@ fun PitchForm(venue: VenueProfile, opening: Post? = null) {
         Footnote("Say who you are and why you'd fit the room; your profile links your mixes. ${venue.name} can book you, decline or send a counter offer.")
     }
     Notice(busy.error, "Couldn't send") { busy.error = null }
+}
+
+// MARK: Labels
+
+/** A record label's page: roster, demo policy and contact under About. Artists see Send a demo. */
+@Composable
+fun LabelProfileView(label: LabelProfile, onEdit: (() -> Unit)? = null, extraActions: @Composable RowScope.() -> Unit = {}) {
+    val nav = LocalNav.current
+    val stats = remember(label.id) { ProfileSocial(label.id) }
+    val isMine = Session.me == label.id
+    ProfilePage(
+        label.identity, listOf(label.kind.label, label.city).filter { it.isNotEmpty() }.joinToString(" · "),
+        when (label.roster.size) { 0 -> ""; 1 -> "1 artist"; else -> "${label.roster.size} artists" },
+        label.about, label.genres, label.work, "Releases and nights", stats,
+        actions = {
+            if (isMine) {
+                if (onEdit != null) OwnProfileButtons("Edit label", label.published, "Visible on Artist Sphere" to "Hidden from Artist Sphere", onEdit) {
+                    nav.push { ComposeScreen { stats.added(it); stats.tab = ProfileTab.POSTS } }
+                }
+            } else {
+                FollowButtons(stats, label.identity)
+                if (Session.role == Role.ARTIST && label.acceptingDemos) {
+                    PrimaryButton("Send a demo", icon = Icons.Default.LibraryMusic) { nav.push { DemoForm(label) } }
+                }
+            }
+        },
+        services = null,
+        about = {
+            AboutSection("Demos") {
+                Text(if (label.acceptingDemos) "Accepting demos" else "Not taking demos right now", fontWeight = FontWeight.Bold,
+                    color = if (label.acceptingDemos) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (label.acceptingDemos && label.demoNotes.isNotEmpty()) Text(label.demoNotes, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (label.roster.isNotEmpty()) AboutSection("Roster") { label.roster.forEach { Text(it) } }
+            AboutSection("Contact") {
+                if (label.contactName.isNotEmpty()) LabeledRow("Contact", label.contactName)
+                LinkRow(label.phone, Icons.Outlined.Phone, GigPlan.phoneURL(label.phone))
+                LinkRow(label.email, Icons.Outlined.Email, GigPlan.emailURL(label.email))
+                LinkRow("Instagram", Icons.Outlined.CameraAlt, Links.instagram(label.instagram))
+                LinkRow("SoundCloud", Icons.Outlined.GraphicEq, Links.url(label.soundcloud))
+                LinkRow("Spotify", Icons.Outlined.MusicNote, Links.url(label.spotify))
+                LinkRow("Website", Icons.Outlined.Language, Links.url(label.website))
+            }
+        },
+        title = label.name,
+        topActions = {
+            extraActions()
+            if (!isMine) ReportBlockMenu(label.id, "label", label.name) { nav.pop() }
+        },
+    )
+}
+
+@Composable
+fun LabelProfileEditor(uid: String, start: LabelProfile, onSaved: (LabelProfile) -> Unit) {
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    var p by remember { mutableStateOf(start) }
+    var newArtist by remember { mutableStateOf("") }
+    val savedWork = remember { start.work }
+    val uploaded = remember { mutableStateListOf<PortfolioItem>() }
+    var uploading by remember { mutableStateOf(false) }
+    val busy = rememberBusy()
+
+    fun addArtist() {
+        val name = newArtist.trim().take(80)
+        if (name.isEmpty() || p.roster.size >= LabelProfile.MAX_ROSTER) return
+        if (p.roster.none { it.searchKey == name.searchKey }) p = p.copy(roster = p.roster + name)
+        newArtist = ""
+    }
+
+    FormScreen("Your label", "Save", busy.working, !uploading, onCancel = {
+        val unsaved = uploaded.toList()
+        if (unsaved.isNotEmpty()) Backend.scope.launchCatching { Uploads.deleteFiles(unsaved, uid) }
+        nav.pop()
+    }, onConfirm = {
+        addArtist()
+        if (p.problems.isNotEmpty()) { busy.error = p.problems.joinToString("\n"); return@FormScreen }
+        scope.launch {
+            busy.run {
+                val saved = p.prepared(uid)
+                Market.save(p, uid)
+                Backend.scope.launchCatching { Uploads.deleteFiles(Portfolio.removed(savedWork + uploaded, saved.work), uid) }
+                onSaved(saved)
+                nav.pop()
+            }
+        }
+    }) {
+        PhotoRow(p.photoURL, p.name, uid) { p = p.copy(photoURL = it) }
+        Field(p.name, { p = p.copy(name = it) }, "Label name", max = 80)
+        Picker("Type", LabelKind.entries, p.kind, { it.label }) { p = p.copy(kind = it) }
+        Field(p.city, { p = p.copy(city = it) }, "City", max = 80)
+        GenrePicker(p.genres) { p = p.copy(genres = it) }
+        SectionTitle("About the label")
+        Field(p.about, { p = p.copy(about = it) }, "About", singleLine = false, minLines = 3, max = 2000)
+        SectionTitle("Roster")
+        p.roster.forEach { name ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f))
+                IconButton({ p = p.copy(roster = p.roster - name) }) { Icon(Icons.Default.Close, "Remove $name") }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) { Field(newArtist, { newArtist = it }, "Add an artist", max = 80) }
+            SecondaryButton("Add", enabled = newArtist.isNotBlank() && p.roster.size < LabelProfile.MAX_ROSTER) { addArtist() }
+        }
+        Footnote("Artists on the label, shown on your page.")
+        SectionTitle("Demos")
+        ToggleRow("Accepting demos", p.acceptingDemos, { p = p.copy(acceptingDemos = it) })
+        if (p.acceptingDemos) Field(p.demoNotes, { p = p.copy(demoNotes = it) }, "What to send (e.g. private SoundCloud links, up to 3 tracks)",
+            singleLine = false, max = LabelProfile.DEMO_NOTES_LENGTH)
+        Footnote(if (p.acceptingDemos) "Artists see a Send a demo button on your page. Demos arrive in Messages, so you can reply there."
+                 else "The Send a demo button is hidden. Artists can still message you.")
+        PortfolioEditor(p.work, { p = p.copy(portfolio = it) }, uid, Role.LABEL, { uploading = it }) { uploaded += it }
+        SectionTitle("Contact and links")
+        Field(p.contactName, { p = p.copy(contactName = it) }, "Contact name (A&R, booking)", max = 80)
+        Field(p.phone, { p = p.copy(phone = it) }, "Phone", keyboard = androidx.compose.ui.text.input.KeyboardType.Phone, max = 80)
+        Field(p.email, { p = p.copy(email = it) }, "Email", keyboard = androidx.compose.ui.text.input.KeyboardType.Email)
+        Field(p.website, { p = p.copy(website = it) }, "Website")
+        Field(p.instagram, { p = p.copy(instagram = it) }, "Instagram @handle")
+        Field(p.soundcloud, { p = p.copy(soundcloud = it) }, "SoundCloud link")
+        Field(p.spotify, { p = p.copy(spotify = it) }, "Spotify link")
+        Footnote("Shown on your page on Artist Sphere.")
+        ToggleRow("Show the label on Artist Sphere", p.published, { p = p.copy(published = it) })
+    }
+    Notice(busy.error, "Almost there") { busy.error = null }
+}
+
+/** An artist sends a label a track: a link and a note, delivered as a message in the label's Messages. */
+@Composable
+fun DemoForm(label: LabelProfile) {
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
+    var link by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var sent by remember { mutableStateOf(false) }
+    val busy = rememberBusy()
+    FormScreen("Send a demo", "Send", busy.working, link.isNotBlank(), onConfirm = {
+        val problem = Demo.problems(link).firstOrNull()
+        if (problem != null) { busy.error = problem; return@FormScreen }
+        scope.launch {
+            busy.run {
+                if (SocialModel.me == null) SocialModel.refresh()
+                val me = SocialModel.me ?: throw MarketError("Set up your artist profile first (Profile tab), so ${label.name} can see who you are and hear more of your stuff.")
+                val chat = Connect.open(label.identity, me)
+                Connect.send(Demo.message(title, link, note), chat.id, Session.me)
+                sent = true
+            }
+        }
+    }) {
+        if (label.demoNotes.isNotEmpty()) {
+            SectionTitle("What ${label.name} wants")
+            Text(label.demoNotes, style = MaterialTheme.typography.bodyMedium)
+        }
+        SectionTitle("The track")
+        Field(title, { title = it }, "Track title", max = Demo.TITLE_LENGTH)
+        Field(link, { link = it }, "Link (SoundCloud, Dropbox, Google Drive...)", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
+        Footnote("Use a private or unlisted link if it isn't out yet.")
+        SectionTitle("Message")
+        Field(note, { note = it }, "Message", singleLine = false, minLines = 4, max = Demo.NOTE_LENGTH)
+        Footnote("Who you are and why it fits the label. It arrives in ${label.name}'s Messages with your profile, so they can reply there.")
+    }
+    Notice(busy.error, "Couldn't send") { busy.error = null }
+    if (sent) Notice("It's in your messages with ${label.name}. Their reply shows up there.", "Demo sent") { sent = false; nav.pop() }
 }

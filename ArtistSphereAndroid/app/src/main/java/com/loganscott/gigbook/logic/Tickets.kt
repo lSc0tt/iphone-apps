@@ -44,7 +44,7 @@ object TicketRules {
      * Who buys tickets in the app (and has Your tickets). Fans, and venues buying to other shows.
      * Artists sell tickets to their own shows rather than buy them.
      */
-    fun canBuy(role: Role?) = role == Role.VENUE || role == Role.FAN
+    fun canBuy(role: Role?) = role == Role.VENUE || role == Role.LABEL || role == Role.FAN
 
     /** Who sells tickets (makes events): the artists and venues putting on the show. */
     fun canSell(role: Role?) = role == Role.ARTIST || role == Role.VENUE

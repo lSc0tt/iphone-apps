@@ -242,6 +242,13 @@ object Market {
     suspend fun venue(uid: String): VenueProfile? =
         db.collection("venues").document(uid).get().await().takeIf { it.exists() }?.fields()?.let(Codec::venue)
 
+    suspend fun label(uid: String): LabelProfile? =
+        db.collection("labels").document(uid).get().await().takeIf { it.exists() }?.fields()?.let(Codec::label)
+
+    suspend fun save(l: LabelProfile, uid: String) {
+        db.collection("labels").document(uid).set(Codec.labelMap(l.prepared(uid))).await()
+    }
+
     suspend fun save(a: ArtistProfile, uid: String) {
         db.collection("artists").document(uid).set(Codec.artistMap(a.prepared(uid))).await()
     }

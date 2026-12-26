@@ -17,6 +17,7 @@ data class Identity(val uid: String, val role: Role, val name: String, val photo
 
 val ArtistProfile.identity get() = Identity(id, Role.ARTIST, name, photoURL, city)
 val VenueProfile.identity get() = Identity(id, Role.VENUE, name, photoURL, city)
+val LabelProfile.identity get() = Identity(id, Role.LABEL, name, photoURL, city)
 
 enum class PostKind(val raw: String, val label: String) {
     /** Anything: a clip, a photo, how last night went. */
@@ -29,8 +30,12 @@ enum class PostKind(val raw: String, val label: String) {
     companion object {
         fun of(s: Any?) = entries.firstOrNull { it.raw == s } ?: UPDATE
 
-        /** Venues post openings; artists post open dates. Both can post updates. */
-        fun allowed(role: Role) = if (role == Role.VENUE) listOf(UPDATE, OPENING) else listOf(UPDATE, AVAILABLE)
+        /** Venues post openings; artists post open dates. Everyone can post updates (labels only those). */
+        fun allowed(role: Role) = when (role) {
+            Role.VENUE -> listOf(UPDATE, OPENING)
+            Role.ARTIST -> listOf(UPDATE, AVAILABLE)
+            Role.LABEL, Role.FAN -> listOf(UPDATE)
+        }
     }
 }
 
@@ -114,7 +119,11 @@ data class Post(
     /** What has to be fixed before posting. `hasPhoto`: media picked but not uploaded yet. */
     fun problems(hasPhoto: Boolean = false, now: Instant = Instant.now()): List<String> = buildList {
         if (kind !in PostKind.allowed(authorRole)) {
-            add(if (authorRole == Role.VENUE) "Venues post gig openings, not open dates." else "Artists post open dates, not gig openings.")
+            add(when (authorRole) {
+                Role.VENUE -> "Venues post gig openings, not open dates."
+                Role.ARTIST -> "Artists post open dates, not gig openings."
+                Role.LABEL, Role.FAN -> "Labels post updates, not gig openings or open dates."
+            })
         }
         if (kind == PostKind.UPDATE && text.trimmed.isEmpty() && link.trimmed.isEmpty() && mediaItems.isEmpty() && !hasPhoto) {
             add("Write something, or add a link, a photo or a video.")
@@ -188,7 +197,7 @@ data class Review(
             if (me != b.venueId && me != b.artistId) return null
             val venue = me == b.venueId
             return Review(
-                docId(b.id, me), b.id, me, if (venue) Role.VENUE else Role.ARTIST,
+                docId(b.id, me), b.id, me, if (venue) b.booker else Role.ARTIST,
                 if (venue) b.venueName else b.artistName, b.otherParty(me), stars.coerceIn(1, 5), text.clipped(1000),
             )
         }
@@ -234,7 +243,8 @@ class TrackRecord(reviews: List<Review>, private val subjectRole: Role) {
         if (gigs == 0) return ""
         val parts = mutableListOf(if (gigs == 1) "1 gig on Artist Sphere" else "$gigs gigs on Artist Sphere")
         if (repeatPartners > 0) {
-            val who = if (subjectRole == Role.VENUE) "artist" else "venue"
+            // On an artist's page the partners are venues (or labels); on a venue's or label's, artists.
+            val who = if (subjectRole == Role.ARTIST) "venue" else "artist"
             parts += if (repeatPartners == 1) "1 $who rebooked" else "$repeatPartners ${who}s rebooked"
         }
         return parts.joinToString(" · ")
@@ -285,10 +295,11 @@ object Feed {
 object Tagging {
     fun candidates(
         artists: List<ArtistProfile>, venues: List<VenueProfile>, text: String, me: String,
-        blocked: Set<String>, limit: Int = 50,
+        blocked: Set<String>, limit: Int = 50, labels: List<LabelProfile> = emptyList(),
     ): List<PostTag> {
         val words = text.searchKey.split(" ").filter { it.isNotEmpty() }
-        val people = artists.filter { it.published }.map { it.identity.tag } + venues.filter { it.published }.map { it.identity.tag }
+        val people = artists.filter { it.published }.map { it.identity.tag } + venues.filter { it.published }.map { it.identity.tag } +
+            labels.filter { it.published }.map { it.identity.tag }
         val seen = mutableSetOf<String>()
         val hits = people.filter { t ->
             if (t.uid == me || t.uid in blocked || t.name.trimmed.isEmpty() || !seen.add(t.uid)) return@filter false

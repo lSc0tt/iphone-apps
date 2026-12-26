@@ -30,6 +30,7 @@ object Social {
     suspend fun identity(uid: String, role: Role): Identity? = when (role) {
         Role.ARTIST -> Market.artist(uid)?.takeIf { it.name.isNotEmpty() }?.identity
         Role.VENUE -> Market.venue(uid)?.takeIf { it.name.isNotEmpty() }?.identity
+        Role.LABEL -> Market.label(uid)?.takeIf { it.name.isNotEmpty() }?.identity
         // No profile page; the name and photo on their fan card, for messages only.
         Role.FAN -> Connect.fanCard(uid)
     }
@@ -225,6 +226,11 @@ object Social {
 
     suspend fun venues() = run(db.collection("venues").whereEqualTo("published", true)
         .orderBy("updatedAt", Query.Direction.DESCENDING).limit(1000)).map(Codec::venue)
+
+    // MARK: Labels (Discover's Labels tab)
+
+    suspend fun labels() = run(db.collection("labels").whereEqualTo("published", true)
+        .orderBy("updatedAt", Query.Direction.DESCENDING).limit(500)).map(Codec::label)
 
     // MARK: Deleting an account
 

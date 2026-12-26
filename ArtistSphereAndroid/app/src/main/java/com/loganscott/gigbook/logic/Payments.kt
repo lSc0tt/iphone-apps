@@ -169,7 +169,7 @@ data class PayPerson(val uid: String, val name: String, val role: Role, val phot
  * buy tickets. firebase/functions/payments.js (paymentsCreate) checks the same.
  */
 object PayRules {
-    fun canPay(role: Role?) = role == Role.VENUE
+    fun canPay(role: Role?) = role?.books == true
     fun canBePaid(role: Role?) = role == Role.ARTIST
     /** Sets up payouts (a Stripe account) to receive booking payments or ticket money. */
     fun getsPaid(role: Role?) = role == Role.ARTIST || role == Role.VENUE

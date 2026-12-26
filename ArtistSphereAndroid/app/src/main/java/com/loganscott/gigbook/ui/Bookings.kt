@@ -30,12 +30,18 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
-// MARK: Discover (artists and fans): venues and artists, the ones in your city first
+// MARK: Discover (artists, labels and fans): venues, artists and labels, the ones in your city first
+
+private enum class DiscoverTab(val label: String) { VENUES("Venues"), ARTISTS("Artists"), LABELS("Labels") }
 
 @Composable
 fun DiscoverScreen() {
     val nav = LocalNav.current
-    var venuesTab by rememberSaveable { mutableStateOf(true) }
+    // Labels open on Artists (who they book and sign); everyone else on the venue map.
+    var tab by rememberSaveable { mutableStateOf(if (Session.role == Role.LABEL) DiscoverTab.ARTISTS else DiscoverTab.VENUES) }
+    val venuesTab = tab == DiscoverTab.VENUES
+    var demosOnly by rememberSaveable { mutableStateOf(false) }
+    var labels by remember { mutableStateOf(emptyList<LabelProfile>()) }
     var text by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(DiscoverFilter()) }
     // Average stars per profile, loaded the first time the filter needs them.
@@ -44,10 +50,14 @@ fun DiscoverScreen() {
     var artists by remember { mutableStateOf(emptyList<ArtistProfile>()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(venuesTab) {
+    LaunchedEffect(tab) {
         loading = true
         try {
-            if (venuesTab) venues = Social.venues() else artists = Market.artists(null)
+            when (tab) {
+                DiscoverTab.VENUES -> venues = Social.venues()
+                DiscoverTab.ARTISTS -> artists = Market.artists(null)
+                DiscoverTab.LABELS -> labels = Social.labels()
+            }
             error = null
         } catch (e: Exception) { error = e.friendly }
         loading = false
@@ -60,15 +70,21 @@ fun DiscoverScreen() {
     }
     val shownVenues = filter.applyVenues(VenueSearch.filter(venues, text, city, filter.venueKind, Session.blocked), ratings ?: emptyMap())
     val shownArtists = filter.apply(ArtistSearch.filter(artists, text, city, blocked = Session.blocked + Session.me), ratings ?: emptyMap())
+    val shownLabels = LabelSearch.filter(labels, text, city, demosOnly, Session.blocked + Session.me)
     val active = filter.activeCount(artists = !venuesTab)
     val openFilter = { nav.push { DiscoverFilterScreen(filter, artists = !venuesTab) { filter = it } } }
     // Discover opens on the venue map, like the iPhone app.
     var onMap by rememberSaveable { mutableStateOf(true) }
     val controls = @Composable {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SearchField(text, { text = it }, if (venuesTab) "Venue, city or genre" else "Name, genre or style")
-            Segmented(listOf(true, false), venuesTab, { if (it) "Venues" else "Artists" }) { venuesTab = it }
-            if (active > 0 || filter.sort != DiscoverFilter.Sort.RECOMMENDED) Row(verticalAlignment = Alignment.CenterVertically) {
+            SearchField(text, { text = it }, when (tab) {
+                DiscoverTab.VENUES -> "Venue, city or genre"
+                DiscoverTab.ARTISTS -> "Name, genre or style"
+                DiscoverTab.LABELS -> "Label, city, genre or artist"
+            })
+            Segmented(DiscoverTab.entries, tab, { it.label }) { tab = it }
+            if (tab == DiscoverTab.LABELS) ToggleRow("Taking demos", demosOnly, { demosOnly = it })
+            if (tab != DiscoverTab.LABELS && (active > 0 || filter.sort != DiscoverFilter.Sort.RECOMMENDED)) Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(openFilter) {
                     Icon(Icons.Filled.FilterList, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -81,7 +97,8 @@ fun DiscoverScreen() {
         }
     }
     Screen("Discover", navigation = {
-        IconButton(openFilter) {
+        // Labels are searched by name, city, genre and roster, with the Taking demos switch.
+        if (tab != DiscoverTab.LABELS) IconButton(openFilter) {
             BadgedBox({ if (active > 0) Badge { Text("$active") } }) { Icon(Icons.Filled.FilterList, "Filter") }
         }
     }) { pad ->
@@ -103,7 +120,11 @@ fun DiscoverScreen() {
                 }
             }
             item { controls() }
-            if (venuesTab) {
+            if (tab == DiscoverTab.LABELS) {
+                val shown = shownLabels
+                if (shown.isEmpty()) item { if (loading) Loading() else Empty("No labels found", Icons.Outlined.Album, error ?: "Try another search. Labels are new on Artist Sphere, and more join every week.") }
+                items(shown, key = { it.id }) { l -> LabelRow(l) { nav.push { LabelProfileView(l) } } }
+            } else if (venuesTab) {
                 val shown = shownVenues
                 if (shown.isEmpty()) item { if (loading) Loading() else Empty("No venues found", Icons.Outlined.Business, error ?: "Try changing the filter or search. New venues join every week.") }
                 items(shown, key = { it.id }) { v -> VenueRow(v) { nav.push { VenueProfileView(v) } } }
@@ -221,6 +242,20 @@ private fun VenueRow(v: VenueProfile, onClick: () -> Unit) {
 }
 
 @Composable
+private fun LabelRow(l: LabelProfile, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Avatar(l.photoURL, l.name, 52.dp)
+        Column(Modifier.weight(1f)) {
+            Text(l.name, fontWeight = FontWeight.Bold)
+            Footnote(listOf(l.kind.label, l.city).filter { it.isNotEmpty() }.joinToString(" · "))
+            if (l.genres.isNotEmpty()) Footnote(l.genres.take(3).joinToString(", "))
+        }
+        if (l.acceptingDemos) Text("Demos open", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+    }
+}
+
+@Composable
 private fun ArtistRow(a: ArtistProfile, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -239,11 +274,14 @@ private fun ArtistRow(a: ArtistProfile, onClick: () -> Unit) {
 
 // MARK: Requesting
 
-/** A venue asking an artist. `date`: the day from an artist's open-date post, if booking from one. */
+/** A venue (or label) asking an artist. `date`: the day from an artist's open-date post, if booking from one.
+ *  A label also picks where the show is. */
 @Composable
 fun BookingRequestForm(artist: ArtistProfile, service: Service?, date: Instant? = null) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
+    val isLabel = Session.role == Role.LABEL
+    var place by remember { mutableStateOf<PostPlace?>(null) }
     var serviceId by remember { mutableStateOf(service?.id ?: "") }
     var start by remember { mutableStateOf(date ?: Gig.nextShowTime()) }
     var loadIn by remember { mutableStateOf<Instant?>(null) }
@@ -255,9 +293,21 @@ fun BookingRequestForm(artist: ArtistProfile, service: Service?, date: Instant? 
         scope.launch {
             busy.run {
                 val uid = Session.me
+                val s = artist.services.firstOrNull { it.id == serviceId }
+                if (isLabel) {
+                    val pl = place ?: throw MarketError("Pick where the show is, so ${artist.name} knows where to go.")
+                    val l = Market.label(uid)
+                    if (l == null || l.problems.isNotEmpty()) throw MarketError("Set up your label's page first (Profile tab), so ${artist.name} knows who's asking.")
+                    Market.request(Booking(venueId = uid, artistId = artist.id, venueName = l.name, artistName = artist.name,
+                        venueAddress = pl.address.take(300), venueLatitude = pl.latitude, venueLongitude = pl.longitude,
+                        venueContactName = l.contactName, venuePhone = l.phone, venueEmail = l.email,
+                        serviceName = s?.name ?: "", date = start, loadIn = loadIn, setMinutes = setMinutes, offer = offer, lastBy = uid,
+                        bookerRole = Role.LABEL, placeName = pl.name.trim().take(120)), message)
+                    nav.pop()
+                    return@run
+                }
                 val v = Market.venue(uid)
                 if (v == null || v.problems.isNotEmpty()) throw MarketError("Set up your venue profile first (Profile tab), so ${artist.name} knows who's asking.")
-                val s = artist.services.firstOrNull { it.id == serviceId }
                 Market.request(Booking(venueId = uid, artistId = artist.id, venueName = v.name, artistName = artist.name,
                     venueAddress = v.address, venueLatitude = v.latitude, venueLongitude = v.longitude,
                     venueContactName = v.contactName, venuePhone = v.phone, venueEmail = v.email,
@@ -266,6 +316,13 @@ fun BookingRequestForm(artist: ArtistProfile, service: Service?, date: Instant? 
             }
         }
     }) {
+        if (isLabel) {
+            SectionTitle("Where's the show?")
+            LabeledRow(place?.name ?: "Find the venue on Google Maps", place?.address ?: "") {
+                nav.push { PlacePicker("Find the venue") { pl -> place = PostPlace(pl.name, pl.address, pl.city, pl.latitude, pl.longitude) } }
+            }
+            Footnote("Goes in ${artist.name}'s gig tracker with your contact details.")
+        }
         SectionTitle("Book ${artist.name}")
         if (artist.services.isNotEmpty()) Picker("Service", artist.services, artist.services.firstOrNull { it.id == serviceId } ?: artist.services.first(),
             { "${it.name} · ${priceText(it.price)}" }) { s ->
@@ -286,6 +343,15 @@ fun BookingRequestForm(artist: ArtistProfile, service: Service?, date: Instant? 
     Notice(busy.error, "Couldn't send") { busy.error = null }
 }
 
+/** The labels' Bookings tab: their requests, with the payments they've sent a tap away. */
+@Composable
+fun LabelBookingsScreen() {
+    val nav = LocalNav.current
+    BookingsList(asTab = true) {
+        IconButton({ nav.push { PayScreen() } }) { Icon(Icons.Outlined.Paid, "Payments") }
+    }
+}
+
 /** Set start, an optional load-in, and the set length. */
 @Composable
 private fun TimesFields(start: Instant, onStart: (Instant) -> Unit, loadIn: Instant?, onLoadIn: (Instant?) -> Unit, minutes: Int, onMinutes: (Int) -> Unit) {
@@ -299,7 +365,7 @@ private fun TimesFields(start: Instant, onStart: (Instant) -> Unit, loadIn: Inst
 
 /** Every booking, grouped by who has to answer. The venues' Requests tab; at the top of Gigs for artists. */
 @Composable
-fun BookingsList(asTab: Boolean = false) {
+fun BookingsList(asTab: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
     val nav = LocalNav.current
     val me = Session.me
     val list = BookingsModel.visible(me, Session.blocked)
@@ -308,12 +374,15 @@ fun BookingsList(asTab: Boolean = false) {
     val open = list.filter { it.status.isOpen && !it.waitingOn(me) }
     val booked = list.filter { it.status == BookingStatus.ACCEPTED && it.date >= today }
     val rest = list.filter { !it.status.isOpen && it !in booked }
-    Screen("Requests", back = !asTab) { pad ->
+    Screen("Requests", back = !asTab, actions = actions) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (BookingsModel.loaded && list.isEmpty()) item {
                 Empty("No booking requests yet", Icons.Outlined.Inbox,
-                    if (Session.role == Role.ARTIST) "Pitch a venue (Discover tab), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
-                    else "Find an artist and tap Request a booking, or post a gig opening and let artists come to you.")
+                    when (Session.role) {
+                        Role.ARTIST -> "Pitch a venue (Discover tab), answer a gig opening in your feed, or post your open dates. Venues and labels can also find you."
+                        Role.LABEL -> "Find an artist in Discover and tap Request a booking, or book one from an open date in your feed."
+                        else -> "Find an artist and tap Request a booking, or post a gig opening and let artists come to you."
+                    })
             }
             for ((title, items) in listOf("Waiting on you" to waiting, "Waiting on them" to open, "Booked" to booked, "Past and closed" to rest)) {
                 if (items.isEmpty()) continue
@@ -361,6 +430,7 @@ private fun BookingDetail(id: String) {
     var confirm by remember { mutableStateOf<BookingAction?>(null) }
     var artist by remember { mutableStateOf<ArtistProfile?>(null) }
     var venue by remember { mutableStateOf<VenueProfile?>(null) }
+    var label by remember { mutableStateOf<LabelProfile?>(null) }
     var myReview by remember { mutableStateOf<Review?>(null) }
     var reviewChecked by remember { mutableStateOf(false) }
     val busy = rememberBusy()
@@ -369,9 +439,10 @@ private fun BookingDetail(id: String) {
         onDispose { l.remove() }
     }
     LaunchedEffect(id) {
-        if (Session.role == Role.VENUE) artist = runCatching { Market.artist(booking.artistId) }.getOrNull()
-        // Both sides need the venue, for the agreement's stage and sound.
-        venue = runCatching { Market.venue(booking.venueId) }.getOrNull()
+        if (Session.role?.books == true) artist = runCatching { Market.artist(booking.artistId) }.getOrNull()
+        // Both sides need the venue, for the agreement's stage and sound. A label's booking has no room.
+        if (booking.byLabel) label = runCatching { Market.label(booking.venueId) }.getOrNull()
+        else venue = runCatching { Market.venue(booking.venueId) }.getOrNull()
         if (ReviewRules.canReview(booking, me)) {
             myReview = Social.review(booking.id, me)
             reviewChecked = true
@@ -384,6 +455,7 @@ private fun BookingDetail(id: String) {
                 SectionTitle(booking.otherName(me))
                 Card {
                     LabeledRow("Status", booking.status.label, bold = true)
+                    if (booking.byLabel) LabeledRow("Where", listOf(booking.whereName, booking.venueAddress).filter { it.isNotEmpty() }.joinToString("\n"))
                     LabeledRow("Set starts", booking.date.dateTime())
                     booking.loadIn?.let { LabeledRow("Load-in", it.time()) }
                     if (booking.setMinutes > 0) LabeledRow("Set length", GigPlan.setLength(booking.setMinutes))
@@ -419,7 +491,7 @@ private fun BookingDetail(id: String) {
                         Icon(Icons.Outlined.Description, null); Text(if (accepted) " Share agreement" else " Share draft agreement")
                     }
                 }
-                Footnote(if (accepted) "Pay, times, what the venue provides and how changes and cancelling work, all in one place. Save it or send it to your band."
+                Footnote(if (accepted) "Pay, times, where, what's provided and how changes and cancelling work, all in one place. Save it or send it to your band."
                     else "When this is accepted, these terms are what both sides agreed to. Anything else you need, ask for it in a message or a counter offer.")
             }
             if (booking.status == BookingStatus.ACCEPTED) item {
@@ -451,7 +523,8 @@ private fun BookingDetail(id: String) {
             }
             item {
                 artist?.let { a -> TextButton({ nav.push { ArtistProfileView(a) } }) { Text("View ${a.name}'s profile") } }
-                venue?.let { v -> if (Session.role != Role.VENUE) TextButton({ nav.push { VenueProfileView(v) } }) { Text("View ${v.name}") } }
+                venue?.let { v -> if (Session.role == Role.ARTIST) TextButton({ nav.push { VenueProfileView(v) } }) { Text("View ${v.name}") } }
+                label?.let { l -> if (Session.role == Role.ARTIST) TextButton({ nav.push { LabelProfileView(l) } }) { Text("View ${l.name}") } }
             }
             item { SectionTitle("Messages") }
             if (messages.isEmpty()) item { Footnote("No messages yet.") }
@@ -542,6 +615,7 @@ fun InboxScreen() {
                 Empty("No messages yet", Icons.AutoMirrored.Outlined.Send, when (Session.role) {
                     Role.ARTIST -> "Open any venue or artist and tap Message to say hi, ask about the room or plan a night together."
                     Role.VENUE -> "Open any artist and tap Message to ask about their sound, their dates or their price."
+                    Role.LABEL -> "Open any artist and tap Message to talk releases, dates or a booking. Demos artists send you land here too."
                     else -> "Tap + to message any artist or venue to ask about a show."
                 })
             }
@@ -578,7 +652,9 @@ fun NewMessageScreen() {
     var search by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         try {
-            val list = Market.artists(null).map { it.identity } + Social.venues().map { it.identity }
+            // Labels came later: if they can't load, everyone else still shows.
+            val list = Market.artists(null).map { it.identity } + Social.venues().map { it.identity } +
+                runCatching { Social.labels() }.getOrDefault(emptyList()).map { it.identity }
             people = list.sortedBy { it.name.lowercase() }
         } catch (e: Exception) { error = e.friendly; people = emptyList() }
     }
@@ -587,11 +663,11 @@ fun NewMessageScreen() {
     val shown = people.orEmpty().filter { it.uid !in hidden && (key.isEmpty() || (it.name + " " + it.city).searchKey.contains(key)) }
     Screen("New message") { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { SearchField(search, { search = it }, "Search artists and venues") } }
+            item { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { SearchField(search, { search = it }, "Search artists, venues and labels") } }
             if (people == null) item { Loading() }
             else if (shown.isEmpty()) item {
                 Empty(if (search.isEmpty()) "Nobody to show" else "No results", Icons.Outlined.Group,
-                    error ?: if (search.isEmpty()) "Artists and venues show up here once they publish a profile." else "Nothing matches \"$search\".")
+                    error ?: if (search.isEmpty()) "Artists, venues and labels show up here once they publish a profile." else "Nothing matches \"$search\".")
             }
             items(shown, key = { it.uid }) { p ->
                 Row(Modifier.fillMaxWidth().clickable { nav.pop(); nav.push { ChatOpener(p) } }.padding(horizontal = 16.dp, vertical = 10.dp),

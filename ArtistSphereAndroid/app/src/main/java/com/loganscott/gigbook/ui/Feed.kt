@@ -97,6 +97,7 @@ fun FeedScreen() {
                 }
                 if (SocialModel.me == null && !loading && !fan) item {
                     Text(if (role == Role.ARTIST) "Set up your artist profile in the Profile tab to post, comment and follow."
+                        else if (role == Role.LABEL) "Set up your label's page in the Profile tab to post, follow artists and book them."
                         else "Set up your venue profile in the Profile tab to post gig openings and follow artists.",
                         Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PinkSoft).padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium)
@@ -104,14 +105,15 @@ fun FeedScreen() {
                 if (posts.isEmpty()) item {
                     if (loading) Loading() else when (feedScope) {
                         FeedScope.FOLLOWING -> Empty("Nobody followed yet", Icons.Outlined.Group,
-                            if (role == Role.ARTIST) "Follow venues you'd like to play and artists you rate. Their posts and gig openings show up here."
+                            if (role == Role.ARTIST) "Follow venues you'd like to play, labels you'd like to sign with and artists you rate. Their posts and gig openings show up here."
                             else "Follow artists you like. Their new clips and open dates show up here.") {
                             TextButton({ feedScope = FeedScope.EVERYONE }) { Text("See everyone") }
                         }
                         FeedScope.EVERYONE -> Empty("No posts yet", Icons.Outlined.ChatBubbleOutline, error
                             ?: if (fan) "Artists and venues post their shows and clips here. Tap the magnifying glass to find some." else "Be the first: tap New post on your profile.")
                         FeedScope.GIGS -> Empty(if (role == Role.ARTIST) "No gig openings right now" else "No open dates right now", Icons.Outlined.Campaign,
-                            if (role == Role.ARTIST) "Venues post here when they need an act. You can also pitch any venue: tap the magnifying glass on Home."
+                            if (role == Role.ARTIST) "Venues post here when they need an act. You can also pitch any venue from Discover."
+                            else if (role == Role.LABEL) "Artists post the dates they're free. Tap one to book them for your night."
                             else "Artists post the dates they're free. Post a gig opening and artists can tell you they're interested.")
                     }
                 }
@@ -203,7 +205,7 @@ fun PostCard(post: Post, style: PostStyle = PostStyle.FEED, onGone: () -> Unit =
             Spacer(Modifier.weight(1f))
             // The next step for a gig post: an artist answers an opening, a venue books an open date.
             if (!mine && post.isCurrent()) {
-                val act = (post.kind == PostKind.OPENING && Session.role == Role.ARTIST) || (post.kind == PostKind.AVAILABLE && Session.role == Role.VENUE)
+                val act = (post.kind == PostKind.OPENING && Session.role == Role.ARTIST) || (post.kind == PostKind.AVAILABLE && Session.role?.books == true)
                 if (act) Button({
                     scope.launch {
                         opening = true
@@ -420,7 +422,7 @@ fun ComposeScreen(onPosted: (Post) -> Unit) {
     }
 
     val prompt = when (draft.kind) {
-        PostKind.UPDATE -> if (role == Role.ARTIST) "New mix, a clip, how last night went..." else "What's on, what the room's like, who killed it last weekend..."
+        PostKind.UPDATE -> if (role == Role.ARTIST) "New mix, a clip, how last night went..." else if (role == Role.LABEL) "A new release, a signing, your next label night..." else "What's on, what the room's like, who killed it last weekend..."
         PostKind.OPENING -> "What you're looking for: the night, the crowd, the sound."
         PostKind.AVAILABLE -> "Where you'll be, what kind of set, anything a venue should know."
     }
@@ -452,7 +454,8 @@ fun ComposeScreen(onPosted: (Post) -> Unit) {
             Text(it, style = MaterialTheme.typography.bodyMedium)
             progress?.let { f -> LinearProgressIndicator({ f }, Modifier.fillMaxWidth()) } ?: LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        Segmented(PostKind.allowed(role), draft.kind, { it.label }) { draft = draft.copy(kind = it) }
+        // Labels only post updates, so they get no choice to make.
+        if (PostKind.allowed(role).size > 1) Segmented(PostKind.allowed(role), draft.kind, { it.label }) { draft = draft.copy(kind = it) }
         Field(draft.text, { draft = draft.copy(text = it) }, prompt, singleLine = false, minLines = 4, max = Post.MAX_TEXT)
         Footnote(help)
 

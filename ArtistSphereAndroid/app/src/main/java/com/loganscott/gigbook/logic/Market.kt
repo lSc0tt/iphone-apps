@@ -22,20 +22,23 @@ import java.util.UUID
 //   reports/{id}           Report                                   write-only; reviewed in the console
 
 /**
- * Each account is one of these, chosen at sign-up and never changed. Artists and venues have public
- * profiles and do business together; fans browse artists and venues near them and buy tickets (no
- * public profile, so they don't post, comment, follow or message).
+ * Each account is one of these, chosen at sign-up and never changed. Artists, venues and record labels
+ * have public profiles and do business together (venues and labels book artists); fans browse them
+ * and buy tickets (no public profile, so they don't post, comment or follow).
  */
 enum class Role(val raw: String) {
-    ARTIST("artist"), VENUE("venue"), FAN("fan");
+    ARTIST("artist"), VENUE("venue"), LABEL("label"), FAN("fan");
 
-    val label get() = when (this) { ARTIST -> "Artist"; VENUE -> "Venue"; FAN -> "Fan" }
+    val label get() = when (this) { ARTIST -> "Artist"; VENUE -> "Venue"; LABEL -> "Label"; FAN -> "Fan" }
 
-    /** Has a public profile (artists/{uid} or venues/{uid}) and can post, comment, follow and message. */
+    /** Has a public profile (artists/, venues/ or labels/{uid}) and can post, comment, follow and message. */
     val hasProfile get() = this != FAN
 
-    /** Where the public profile lives, for artists and venues. */
-    val profileCollection get() = when (this) { ARTIST -> "artists"; VENUE -> "venues"; FAN -> null }
+    /** Venues and labels book artists (and pay them); artists are the ones booked. */
+    val books get() = this == VENUE || this == LABEL
+
+    /** Where the public profile lives, for artists, venues and labels. */
+    val profileCollection get() = when (this) { ARTIST -> "artists"; VENUE -> "venues"; LABEL -> "labels"; FAN -> null }
 
     companion object {
         fun of(s: Any?): Role? = entries.firstOrNull { it.raw == s }
@@ -81,6 +84,16 @@ enum class VenueKind(val raw: String, val label: String) {
 
     companion object {
         fun of(s: Any?) = entries.firstOrNull { it.raw == s } ?: BAR
+    }
+}
+
+/** What kind of record label. Keep in step with the iPhone Market.swift, the web market.ts and firestore.rules. */
+enum class LabelKind(val raw: String, val label: String) {
+    INDEPENDENT("independent", "Independent label"), IMPRINT("imprint", "Imprint"), MAJOR("major", "Major label"),
+    COLLECTIVE("collective", "Collective / crew"), OTHER("other", "Other");
+
+    companion object {
+        fun of(s: Any?) = entries.firstOrNull { it.raw == s } ?: OTHER
     }
 }
 
@@ -264,6 +277,77 @@ data class VenueProfile(
     )
 }
 
+/** A record label's page: who they are, the sound, the roster and whether they take demos. Labels book
+ *  artists for their own shows the same way venues do (Booking.bookerRole). */
+data class LabelProfile(
+    val id: String = "",
+    val name: String = "",
+    val kind: LabelKind = LabelKind.INDEPENDENT,
+    val about: String = "",
+    val city: String = "",
+    val genres: List<String> = emptyList(),
+    /** Names of artists on the label, in the order they're shown. */
+    val roster: List<String> = emptyList(),
+    /** Shows a Send a demo button to artists. */
+    val acceptingDemos: Boolean = true,
+    /** What to send and how ("Private SoundCloud links, 3 tracks max"). */
+    val demoNotes: String = "",
+    val photoURL: String = "",
+    val portfolio: List<PortfolioItem>? = null,
+    val contactName: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val website: String = "",
+    val instagram: String = "",
+    val soundcloud: String = "",
+    val spotify: String = "",
+    val published: Boolean = true,
+    val updatedAt: Instant = Instant.now(),
+) {
+    val work get() = portfolio ?: emptyList()
+
+    val problems: List<String>
+        get() = buildList {
+            if (name.trimmed.isEmpty()) add("Add the label's name.")
+            if (city.trimmed.isEmpty()) add("Add the city the label is based in.")
+            if (phone.trimmed.isEmpty() && email.trimmed.isEmpty()) add("Add a phone number or email so artists can reach you.")
+        }
+
+    fun prepared(uid: String): LabelProfile {
+        val seen = mutableSetOf<String>()
+        return copy(
+            id = uid, name = name.clipped(80), city = city.clipped(80), contactName = contactName.clipped(80),
+            phone = phone.clipped(80), email = email.clipped(300), website = website.clipped(300),
+            instagram = instagram.clipped(300), soundcloud = soundcloud.clipped(300), spotify = spotify.clipped(300),
+            photoURL = photoURL.clipped(300), about = about.clipped(2000), demoNotes = demoNotes.clipped(DEMO_NOTES_LENGTH),
+            genres = genres.take(8),
+            roster = roster.map { it.clipped(80) }.filter { it.isNotEmpty() && seen.add(it.searchKey) }.take(MAX_ROSTER),
+            portfolio = Portfolio.prepared(work),
+        )
+    }
+
+    companion object {
+        const val MAX_ROSTER = 50
+        const val DEMO_NOTES_LENGTH = 1000
+    }
+}
+
+/** An artist sending a label a demo: it arrives as a direct message, so the label can reply there. */
+object Demo {
+    const val TITLE_LENGTH = 120
+    const val NOTE_LENGTH = 1200
+
+    fun problems(link: String) = if (Links.url(link) == null) listOf("Add a link to the track (SoundCloud, Dropbox, Google Drive...).") else emptyList()
+
+    /** The message the label gets. */
+    fun message(title: String, link: String, note: String): String {
+        val url = Links.url(link) ?: link.trim()
+        val lines = mutableListOf("Demo" + (if (title.isBlank()) "" else ": ${title.clipped(TITLE_LENGTH)}"), url)
+        if (note.isNotBlank()) lines += listOf("", note.clipped(NOTE_LENGTH))
+        return lines.joinToString("\n").take(Message.MAX_LENGTH)
+    }
+}
+
 enum class BookingStatus(val raw: String, val label: String) {
     PENDING("pending", "Requested"), COUNTERED("countered", "Counter offer"), ACCEPTED("accepted", "Booked"),
     DECLINED("declined", "Declined"), CANCELLED("cancelled", "Cancelled");
@@ -276,7 +360,9 @@ enum class BookingStatus(val raw: String, val label: String) {
     }
 }
 
-/** A booking between a venue and an artist. The venue's details are copied in for the gig tracker. */
+/** A booking between a venue (or a label) and an artist. The booker's details are copied in for the gig
+ *  tracker. A label sits on the venue side with `bookerRole` LABEL; the address is wherever the show is
+ *  and `placeName` names the room. */
 data class Booking(
     val id: String = "",
     val venueId: String,
@@ -300,7 +386,17 @@ data class Booking(
     val lastBy: String,
     val createdAt: Instant = Instant.now(),
     val updatedAt: Instant = Instant.now(),
+    /** LABEL when a label books; null (a venue) on everything else. */
+    val bookerRole: Role? = null,
+    /** Where a label's show is ("Flash"). */
+    val placeName: String? = null,
 ) {
+    /** Who's on the venue side: a venue or a label. */
+    val booker get() = if (bookerRole == Role.LABEL) Role.LABEL else Role.VENUE
+    val byLabel get() = booker == Role.LABEL
+    /** The room's name: the venue, or where the label's show is. */
+    val whereName: String get() = placeName?.trim()?.takeIf { it.isNotEmpty() } ?: if (byLabel) "" else venueName
+
     fun otherParty(me: String) = if (me == venueId) artistId else venueId
     fun otherName(me: String) = if (me == venueId) artistName else venueName
 
@@ -377,6 +473,23 @@ object ArtistSearch {
     }
 }
 
+/** Discover's label search, done on the published labels. */
+object LabelSearch {
+    fun filter(
+        labels: List<LabelProfile>, text: String = "", city: String = "", demosOnly: Boolean = false,
+        blocked: Set<String> = emptySet(),
+    ): List<LabelProfile> {
+        val words = text.searchKey.split(" ").filter { it.isNotEmpty() }
+        val hits = labels.filter { l ->
+            if (!l.published || l.id in blocked) return@filter false
+            if (demosOnly && !l.acceptingDemos) return@filter false
+            val hay = (listOf(l.name, l.about, l.city, l.kind.label) + l.genres + l.roster).joinToString(" ").searchKey
+            words.all { hay.contains(it) }
+        }
+        return hits.byCityThenNewest(city.searchKey, { it.city }, { it.updatedAt })
+    }
+}
+
 /** Artist-side venue search, done on the published venues. */
 object VenueSearch {
     fun filter(
@@ -402,7 +515,10 @@ data class GigImport(
     val notes: String,
 ) {
     constructor(b: Booking) : this(
-        b.id, b.date, b.venueName, b.venueAddress, b.venueLatitude, b.venueLongitude, b.offer, b.loadIn,
+        b.id, b.date,
+        // A label's show: the room's name, and the label in brackets so the artist knows who booked it.
+        if (b.byLabel) (if (b.whereName.isEmpty()) b.venueName else "${b.whereName} (${b.venueName})") else b.venueName,
+        b.venueAddress, b.venueLatitude, b.venueLongitude, b.offer, b.loadIn,
         b.setMinutes, b.venueContactName, b.venuePhone, b.venueEmail,
         if (b.serviceName.isEmpty()) "Booked through Artist Sphere." else "Booked through Artist Sphere: ${b.serviceName}.",
     )
@@ -433,9 +549,12 @@ object GigAgreement {
         val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone)
         fun t(i: Instant) = time.format(i)
 
-        val lines = mutableListOf("GIG AGREEMENT", "${b.artistName} at ${b.venueName}", "")
+        val headline = if (b.byLabel) "${b.artistName} for ${b.venueName}" + (if (b.whereName.isEmpty()) "" else " at ${b.whereName}")
+                       else "${b.artistName} at ${b.venueName}"
+        val lines = mutableListOf("GIG AGREEMENT", headline, "")
         lines += "Date: ${day.format(b.date)}"
-        if (b.venueAddress.isNotBlank()) lines += "Where: ${b.venueAddress.trim()}"
+        val place = listOf(if (b.byLabel) b.whereName else "", b.venueAddress.trim()).filter { it.isNotEmpty() }.joinToString(", ")
+        if (place.isNotEmpty()) lines += "Where: $place"
         b.loadIn?.let { lines += "Load-in: ${t(it)}" }
         lines += if (b.setMinutes > 0) {
             "Set: ${t(b.date)}-${t(b.date.plusSeconds(b.setMinutes * 60L))} (${GigPlan.setLength(b.setMinutes)})"
@@ -443,13 +562,13 @@ object GigAgreement {
             "Set starts: ${t(b.date)}"
         }
         if (b.serviceName.isNotBlank()) lines += "Service: ${b.serviceName.trim()}"
-        lines += "Pay: ${money(b.offer)}, paid by ${b.venueName} through Artist Sphere. ${b.artistName} keeps the full amount; the venue covers the service fee."
+        lines += "Pay: ${money(b.offer)}, paid by ${b.venueName} through Artist Sphere. ${b.artistName} keeps the full amount; ${if (b.byLabel) "the label" else "the venue"} covers the service fee."
         if (room != null && room.lines.isNotEmpty()) {
             lines += listOf("", "The venue provides")
             lines += room.lines.map { "${it.first}: ${it.second}" }
         }
         val contact = listOf(b.venueContactName, b.venuePhone, b.venueEmail).map { it.trim() }.filter { it.isNotEmpty() }
-        if (contact.isNotEmpty()) lines += listOf("", "Venue contact: " + contact.joinToString(" · "))
+        if (contact.isNotEmpty()) lines += listOf("", (if (b.byLabel) "Label contact: " else "Venue contact: ") + contact.joinToString(" · "))
         lines += listOf(
             "", "Changes: only by a counter offer in Artist Sphere that the other side agrees to.",
             "Cancelling: either side can cancel in Artist Sphere before the show, and says why in a message.",

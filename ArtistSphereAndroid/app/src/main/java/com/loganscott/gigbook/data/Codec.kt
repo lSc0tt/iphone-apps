@@ -86,6 +86,22 @@ object Codec {
         put("instagram", v.instagram); put("published", v.published); put("updatedAt", FieldValue.serverTimestamp())
     }
 
+    fun label(m: Doc) = LabelProfile(
+        m.s("id"), m.s("name"), LabelKind.of(m["kind"]), m.s("about"), m.s("city"), m.strings("genres"),
+        m.strings("roster"), m.b("acceptingDemos", true), m.s("demoNotes"), m.s("photoURL"),
+        m["portfolio"]?.let { m.list("portfolio").map(::item) }, m.s("contactName"), m.s("phone"), m.s("email"),
+        m.s("website"), m.s("instagram"), m.s("soundcloud"), m.s("spotify"), m.b("published", true), m.now("updatedAt"),
+    )
+
+    fun labelMap(l: LabelProfile): Map<String, Any?> = buildMap {
+        put("id", l.id); put("name", l.name); put("kind", l.kind.raw); put("about", l.about); put("city", l.city)
+        put("genres", l.genres); put("roster", l.roster); put("acceptingDemos", l.acceptingDemos); put("demoNotes", l.demoNotes)
+        put("photoURL", l.photoURL); l.portfolio?.let { put("portfolio", it.map(::itemMap)) }
+        put("contactName", l.contactName); put("phone", l.phone); put("email", l.email); put("website", l.website)
+        put("instagram", l.instagram); put("soundcloud", l.soundcloud); put("spotify", l.spotify)
+        put("published", l.published); put("updatedAt", FieldValue.serverTimestamp())
+    }
+
     // MARK: Bookings
 
     fun booking(m: Doc) = Booking(
@@ -93,6 +109,7 @@ object Codec {
         m.dOrNull("venueLatitude"), m.dOrNull("venueLongitude"), m.s("venueContactName"), m.s("venuePhone"),
         m.s("venueEmail"), m.s("serviceName"), m.now("date"), m.t("loadIn"), m.i("setMinutes"), m.d("offer"),
         BookingStatus.of(m["status"]), m.s("lastBy"), m.now("createdAt"), m.now("updatedAt"),
+        if (m["bookerRole"] == "label") Role.LABEL else null, (m["placeName"] as? String)?.takeIf { it.isNotEmpty() },
     )
 
     /** A new booking: both dates are stamped by the server. */
@@ -104,6 +121,8 @@ object Codec {
         put("serviceName", b.serviceName); put("date", b.date.ts()); b.loadIn?.let { put("loadIn", it.ts()) }
         put("setMinutes", b.setMinutes); put("offer", b.offer); put("status", b.status.raw); put("lastBy", b.lastBy)
         put("createdAt", FieldValue.serverTimestamp()); put("updatedAt", FieldValue.serverTimestamp())
+        if (b.bookerRole == Role.LABEL) put("bookerRole", "label")
+        b.placeName?.let { put("placeName", it.clipped(120)) }
     }
 
     fun message(m: Doc) = Message(m.s("id"), m.s("from"), m.s("text"), m.now("at"))
