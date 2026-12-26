@@ -122,7 +122,7 @@ struct BrandButtonStyle: ButtonStyle {
         let small = controlSize == .small || controlSize == .mini
         let shape = RoundedRectangle(cornerRadius: small ? 12 : 16, style: .continuous)
         return configuration.label
-            .font(.display(small ? 14 : 16, .bold, relativeTo: small ? .subheadline : .headline))
+            .font(.display(small ? 13 : 16, .bold, relativeTo: small ? .subheadline : .headline))
             .foregroundStyle(outline ? Color.brand : Color.onBrand)
             .padding(.horizontal, small ? 14 : 20)
             .frame(minHeight: small ? 34 : 50)

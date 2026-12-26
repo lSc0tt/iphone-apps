@@ -56,7 +56,8 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
             VStack(alignment: .leading, spacing: 12) {
                 header
                 details
-                actions
+                // Compact buttons (Edit profile, New post, Follow, Message, Send a demo, Request a booking).
+                actions.controlSize(.small)
                 if !work.isEmpty { workStrip }
             }
             .padding(.horizontal)

@@ -348,7 +348,8 @@ struct MessageButton: View {
         } label: {
             Label("Message", systemImage: "paperplane").frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
+        // Same height and shape as Follow beside it.
+        .buttonStyle(.brandOutline)
     }
 }
 
