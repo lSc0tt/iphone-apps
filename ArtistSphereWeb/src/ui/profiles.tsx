@@ -8,16 +8,18 @@ import {
   Trash2, AudioLines, Music, CirclePlay, UserPlus, Users, UserX,
 } from "lucide-preact";
 import {
-  type ArtistProfile, type Booking, type PortfolioItem, type Role, type Service, type VenueProfile, ARTIST_KINDS, isPerformer, Links, MESSAGE_MAX,
+  type ArtistProfile, type Booking, type LabelProfile, type PortfolioItem, type Role, type Service, type VenueProfile, ARTIST_KINDS, isPerformer, Links, MESSAGE_MAX,
   Portfolio, otherName, VENUE_KINDS, artistKindLabel, artistProblems, newService, preparedArtist, preparedVenue,
-  venueKindLabel, venueProblems,
+  venueKindLabel, venueProblems, Demo, LABEL_DEMO_NOTES_LENGTH, LABEL_KINDS, LABEL_MAX_ROSTER, books, labelKindLabel, labelProblems,
+  preparedLabel, roleLabel, searchKey,
 } from "../logic/market";
 import { priceText, money } from "../logic/payments";
 import { GigPlan, nextShowTime } from "../logic/gigs";
 import {
   type Identity, type Post, type ProfileTab, type Review, artistIdentity, makeReview, placeOfVenue, ratingSummary, trackRecord,
-  shownTabs, venueIdentity,
+  labelIdentity, shownTabs, venueIdentity,
 } from "../logic/social";
+import { Connect } from "../data/connect";
 import { TicketMath } from "../logic/tickets";
 import { MarketError, quietly } from "../data/backend";
 import { Market } from "../data/market";
@@ -216,11 +218,11 @@ export function VenueProfileEditor({ uid, start, onSaved }: { uid: string; start
 
 // MARK: Profile pages
 
-/** An artist's profile. Venues see Request a booking. `onEdit` is set on your own profile in the Profile tab. */
+/** An artist's profile. Venues and labels see Request a booking. `onEdit` is set on your own profile in the Profile tab. */
 export function ArtistProfileView({ artist, onEdit, extraActions }: { artist: ArtistProfile; onEdit?: () => void; extraActions?: ComponentChildren }) {
   const nav = useNav();
   const isMine = Session.me === artist.id;
-  const canBook = Session.role === "venue" && !isMine;
+  const canBook = books(Session.role) && !isMine;
   const id = artistIdentity(artist);
   const links = [Links.instagram(artist.instagram), Links.url(artist.soundcloud), Links.url(artist.spotify), Links.url(artist.youtube), Links.url(artist.website)];
   return (
@@ -240,7 +242,7 @@ export function ArtistProfileView({ artist, onEdit, extraActions }: { artist: Ar
       )}
       services={artist.services.length === 0 ? (
         <Empty title={isMine ? "List your services" : "No services listed"} icon={<Tag size={40} />}
-          detail={isMine ? "Add what you offer and your prices in Edit profile. Venues can click one to book it." : `${artist.name} hasn't listed services and prices yet.`} />
+          detail={isMine ? "Add what you offer and your prices in Edit profile. Venues and labels can click one to book it." : `${artist.name} hasn't listed services and prices yet.`} />
       ) : (
         <AboutSection title={canBook ? "Click one to book it" : "Services and prices"}>
           {artist.services.map((s) => (
@@ -502,7 +504,7 @@ function FollowList({ uid, followers }: { uid: string; followers: boolean }) {
           const id = followers ? f.follower : f.target;
           const role = followers ? f.followerRole : f.targetRole;
           return <PersonRow photo={followers ? f.followerPhotoURL : f.targetPhotoURL} name={followers ? f.followerName : f.targetName}
-            detail={role === "artist" ? "Artist" : "Venue"} onClick={() => nav.push(() => <ProfileScreen uid={id} role={role} />)} />;
+            detail={roleLabel(role)} onClick={() => nav.push(() => <ProfileScreen uid={id} role={role} />)} />;
         })}
       </div>
     </Screen>
@@ -513,17 +515,20 @@ function FollowList({ uid, followers }: { uid: string; followers: boolean }) {
 export function ProfileScreen({ uid, role }: { uid: string; role: Role }) {
   const [artist, setArtist] = useState<ArtistProfile | null>(null);
   const [venue, setVenue] = useState<VenueProfile | null>(null);
+  const [label, setLabel] = useState<LabelProfile | null>(null);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     void (async () => {
       // Fans have no public profile, so there's nothing to load and it shows "not available".
       if (role === "artist") setArtist((await quietly(() => Market.artist(uid))) ?? null);
       else if (role === "venue") setVenue((await quietly(() => Market.venue(uid))) ?? null);
+      else if (role === "label") setLabel((await quietly(() => Market.label(uid))) ?? null);
       setLoaded(true);
     })();
   }, [uid]);
   if (artist) return <ArtistProfileView artist={artist} />;
   if (venue) return <VenueProfileView venue={venue} />;
+  if (label) return <LabelProfileView label={label} />;
   return (
     <Screen title="Profile">
       {loaded ? <Empty title="Profile not available" icon={<UserX size={40} />} detail="It may be hidden or deleted." /> : <Loading />}
@@ -639,3 +644,162 @@ export function PitchForm({ venue, opening }: { venue: VenueProfile; opening?: P
   );
 }
 
+
+// MARK: Labels
+
+/** A record label's page: roster, demo policy and contact under About. Artists see Send a demo. */
+export function LabelProfileView({ label, onEdit, extraActions }: { label: LabelProfile; onEdit?: () => void; extraActions?: ComponentChildren }) {
+  const nav = useNav();
+  const isMine = Session.me === label.id;
+  const id = labelIdentity(label);
+  return (
+    <ProfilePage
+      identity={id} title={label.name} subtitle={[labelKindLabel(label.kind), label.city].filter(Boolean).join(" · ")}
+      headline={label.roster.length === 0 ? "" : label.roster.length === 1 ? "1 artist" : `${label.roster.length} artists`}
+      bio={label.about} genres={label.genres} work={label.portfolio ?? []} workTitle="Releases and nights"
+      topActions={<>{extraActions}{!isMine && <ReportBlockMenu target={label.id} kind="label" name={label.name} onBlocked={() => nav.pop()} />}</>}
+      actions={(stats, setStats) => isMine ? (onEdit && (
+        <OwnProfileButtons edit="Edit label" listed={label.published} text={["Visible on Artist Sphere", "Hidden from Artist Sphere"]} onEdit={onEdit}
+          onCompose={() => nav.push(() => <ComposeScreen onPosted={(p) => setStats({ ...stats, posts: [p, ...stats.posts], postCount: stats.postCount + 1, tab: "posts" })} />)} />
+      )) : (
+        <>
+          <FollowButtons stats={stats} setStats={setStats} target={id} />
+          {Session.role === "artist" && label.acceptingDemos && (
+            <Button icon={<AudioLines size={18} />} onClick={() => nav.push(() => <DemoForm label={label} />)}>Send a demo</Button>
+          )}
+        </>
+      )}
+      services={null}
+      about={
+        <>
+          <AboutSection title="Demos">
+            <b class={label.acceptingDemos ? "ok" : "muted"}>{label.acceptingDemos ? "Accepting demos" : "Not taking demos right now"}</b>
+            {label.acceptingDemos && label.demoNotes && <p class="pre">{label.demoNotes}</p>}
+          </AboutSection>
+          {label.roster.length > 0 && <AboutSection title="Roster">{label.roster.map((r) => <div>{r}</div>)}</AboutSection>}
+          <AboutSection title="Contact">
+            {label.contactName && <LabeledRow label="Contact" value={label.contactName} />}
+            <LinkRow title={label.phone} icon={<Phone size={18} />} url={GigPlan.phoneURL(label.phone)} />
+            <LinkRow title={label.email} icon={<Mail size={18} />} url={GigPlan.emailURL(label.email)} />
+            <LinkRow title="Instagram" icon={<Camera size={18} />} url={Links.instagram(label.instagram)} />
+            <LinkRow title="SoundCloud" icon={<AudioLines size={18} />} url={Links.url(label.soundcloud)} />
+            <LinkRow title="Spotify" icon={<Music size={18} />} url={Links.url(label.spotify)} />
+            <LinkRow title="Website" icon={<Globe size={18} />} url={Links.url(label.website)} />
+          </AboutSection>
+        </>
+      }
+    />
+  );
+}
+
+export function LabelProfileEditor({ uid, start, onSaved }: { uid: string; start: LabelProfile; onSaved: (l: LabelProfile) => void }) {
+  const nav = useNav();
+  const [p, setP] = useState(start);
+  const [newArtist, setNewArtist] = useState("");
+  const [uploaded] = useState<PortfolioItem[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [busy, run] = useBusy();
+  const set = (x: Partial<LabelProfile>) => setP((v) => ({ ...v, ...x }));
+  const withArtist = (l: LabelProfile): LabelProfile => {
+    const name = newArtist.trim().slice(0, 80);
+    if (!name || l.roster.length >= LABEL_MAX_ROSTER || l.roster.some((r) => searchKey(r) === searchKey(name))) return l;
+    return { ...l, roster: [...l.roster, name] };
+  };
+  const addArtist = () => { setP(withArtist); setNewArtist(""); };
+  const save = async () => {
+    const full = withArtist(p);
+    setP(full);
+    setNewArtist("");
+    const problems = labelProblems(full);
+    if (problems.length) { await notice(problems.join("\n"), "Almost there"); return; }
+    await run(async () => {
+      const saved = preparedLabel(full, uid);
+      await Market.saveLabel(full, uid);
+      void Uploads.deleteFiles(Portfolio.removed([...(start.portfolio ?? []), ...uploaded], saved.portfolio ?? []), uid);
+      onSaved(saved);
+      nav.pop();
+    }, "Almost there");
+  };
+  return (
+    <FormScreen title="Your label" confirm="Save" busy={busy} confirmEnabled={!uploading} onConfirm={save}
+      onCancel={() => { if (uploaded.length) void Uploads.deleteFiles([...uploaded], uid); nav.pop(); }}>
+      <PhotoRow url={p.photoURL} name={p.name} uid={uid} onChange={(u) => set({ photoURL: u })} />
+      <Field value={p.name} onInput={(v) => set({ name: v })} label="Label name" max={80} />
+      <Picker label="Type" options={LABEL_KINDS.map((k) => k[0])} selected={p.kind} text={labelKindLabel} onSelect={(k) => set({ kind: k })} />
+      <Field value={p.city} onInput={(v) => set({ city: v })} label="City" max={80} />
+      <GenrePicker genres={p.genres} onChange={(g) => set({ genres: g })} />
+      <SectionTitle>About the label</SectionTitle>
+      <Field value={p.about} onInput={(v) => set({ about: v })} label="About" multiline rows={3} max={2000} />
+      <SectionTitle>Roster</SectionTitle>
+      {p.roster.map((r) => (
+        <div class="row">
+          <span class="grow">{r}</span>
+          <button class="icon-btn" aria-label={`Remove ${r}`} onClick={() => set({ roster: p.roster.filter((x) => x !== r) })}><Trash2 size={16} /></button>
+        </div>
+      ))}
+      <div class="row">
+        <span class="grow"><Field value={newArtist} onInput={setNewArtist} label="Add an artist" max={80} /></span>
+        <Button kind="secondary" disabled={!newArtist.trim() || p.roster.length >= LABEL_MAX_ROSTER} onClick={addArtist}>Add</Button>
+      </div>
+      <Footnote>Artists on the label, shown on your page.</Footnote>
+      <SectionTitle>Demos</SectionTitle>
+      <Toggle label="Accepting demos" checked={p.acceptingDemos} onChange={(v) => set({ acceptingDemos: v })} />
+      {p.acceptingDemos && (
+        <Field value={p.demoNotes} onInput={(v) => set({ demoNotes: v })} label="What to send (e.g. private SoundCloud links, up to 3 tracks)"
+          multiline rows={2} max={LABEL_DEMO_NOTES_LENGTH} />
+      )}
+      <Footnote>{p.acceptingDemos ? "Artists see a Send a demo button on your page. Demos arrive in Messages, so you can reply there."
+        : "The Send a demo button is hidden. Artists can still message you."}</Footnote>
+      <PortfolioEditor items={p.portfolio ?? []} onChange={(w) => set({ portfolio: w })} uid={uid} role="label" onBusy={setUploading} onUploaded={(i) => uploaded.push(i)} />
+      <SectionTitle>Contact and links</SectionTitle>
+      <Field value={p.contactName} onInput={(v) => set({ contactName: v })} label="Contact name (A&R, booking)" max={80} />
+      <Field value={p.phone} onInput={(v) => set({ phone: v })} label="Phone" type="tel" max={80} />
+      <Field value={p.email} onInput={(v) => set({ email: v })} label="Email" type="email" />
+      <Field value={p.website} onInput={(v) => set({ website: v })} label="Website" />
+      <Field value={p.instagram} onInput={(v) => set({ instagram: v })} label="Instagram @handle" />
+      <Field value={p.soundcloud} onInput={(v) => set({ soundcloud: v })} label="SoundCloud link" />
+      <Field value={p.spotify} onInput={(v) => set({ spotify: v })} label="Spotify link" />
+      <Footnote>Shown on your page on Artist Sphere.</Footnote>
+      <Toggle label="Show the label on Artist Sphere" checked={p.published} onChange={(v) => set({ published: v })} />
+    </FormScreen>
+  );
+}
+
+/** An artist sends a label a track: a link and a note, delivered as a message in the label's Messages. */
+export function DemoForm({ label }: { label: LabelProfile }) {
+  const nav = useNav();
+  const [title, setTitle] = useState("");
+  const [link, setLink] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, run] = useBusy();
+  const send = async () => {
+    const problem = Demo.problems(link)[0];
+    if (problem) { await notice(problem, "Couldn't send"); return; }
+    await run(async () => {
+      if (!SocialModel.me.get()) await SocialModel.refresh();
+      const me = SocialModel.me.get();
+      if (!me) throw new MarketError(`Set up your artist profile first (Profile tab), so ${label.name} can see who you are and hear more of your stuff.`);
+      const chat = await Connect.open(labelIdentity(label), me);
+      await Connect.send(Demo.message(title, link, note), chat.id, Session.me);
+      await notice(`It's in your messages with ${label.name}. Their reply shows up there.`, "Demo sent");
+      nav.pop();
+    }, "Couldn't send");
+  };
+  return (
+    <FormScreen title="Send a demo" confirm="Send" busy={busy} confirmEnabled={link.trim() !== ""} onConfirm={send}>
+      {label.demoNotes && (
+        <>
+          <SectionTitle>What {label.name} wants</SectionTitle>
+          <p class="pre">{label.demoNotes}</p>
+        </>
+      )}
+      <SectionTitle>The track</SectionTitle>
+      <Field value={title} onInput={setTitle} label="Track title" max={Demo.titleLength} />
+      <Field value={link} onInput={setLink} label="Link (SoundCloud, Dropbox, Google Drive...)" type="url" />
+      <Footnote>Use a private or unlisted link if it isn't out yet.</Footnote>
+      <SectionTitle>Message</SectionTitle>
+      <Field value={note} onInput={setNote} label="Message" multiline rows={4} max={Demo.noteLength} />
+      <Footnote>Who you are and why it fits the label. It arrives in {label.name}'s Messages with your profile, so they can reply there.</Footnote>
+    </FormScreen>
+  );
+}

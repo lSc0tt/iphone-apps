@@ -105,12 +105,13 @@ export function FeedScreen() {
       {!me && !loading && !fan && (
         <div class="callout">
           {role === "artist" ? "Set up your artist profile in the Profile tab to post, comment and follow."
+            : role === "label" ? "Set up your label's page in the Profile tab to post, follow artists and book them."
             : "Set up your venue profile in the Profile tab to post gig openings and follow artists."}
         </div>
       )}
       {posts.length === 0 && (loading ? <Loading /> : scope === "following" ? (
         <Empty title="Nobody followed yet" icon={<Users size={40} />}
-          detail={role === "artist" ? "Follow venues you'd like to play and artists you rate. Their posts and gig openings show up here."
+          detail={role === "artist" ? "Follow venues you'd like to play, labels you'd like to sign with and artists you rate. Their posts and gig openings show up here."
             : "Follow artists you like. Their new clips and open dates show up here."}>
           <Button kind="text" onClick={() => setScope("everyone")}>See everyone</Button>
         </Empty>
@@ -118,7 +119,8 @@ export function FeedScreen() {
         <Empty title="No posts yet" icon={<MessageCircle size={40} />} detail={error ?? (fan ? "Artists and venues post their shows and clips here. Click the magnifying glass to find some." : "Be the first: click New post on your profile.")} />
       ) : (
         <Empty title={role === "artist" ? "No gig openings right now" : "No open dates right now"} icon={<Megaphone size={40} />}
-          detail={error ?? (role === "artist" ? "Venues post here when they need an act. You can also pitch any venue: tap the magnifying glass on Home."
+          detail={error ?? (role === "artist" ? "Venues post here when they need an act. You can also pitch any venue from Discover."
+            : role === "label" ? "Artists post the dates they're free. Click one to book them for your night."
             : "Artists post the dates they're free. Post a gig opening and artists can tell you they're interested.")} />
       ))}
       {loading && posts.length > 0 && <Progress value={null} />}
@@ -141,7 +143,7 @@ export function PostCard({ post, detail, onGone = () => {} }: { post: Post; deta
   const media = mediaItems(post);
   const link = Links.url(post.link);
   const act = !mine && isCurrent(post) &&
-    ((post.kind === "opening" && Session.role === "artist") || (post.kind === "available" && Session.role === "venue"));
+    ((post.kind === "opening" && Session.role === "artist") || (post.kind === "available" && (Session.role === "venue" || Session.role === "label")));
 
   async function like() {
     try {
@@ -420,7 +422,8 @@ export function ComposeScreen({ onPosted }: { onPosted: (p: Post) => void }) {
   return (
     <FormScreen title="New post" confirm="Post" busy={posting} confirmEnabled={!loadingMedia} onConfirm={post}>
       {status && <><p>{status}</p><Progress value={progress} /></>}
-      <Segmented options={allowedKinds(role)} selected={draft.kind} text={(k) => postKindLabel[k]} onSelect={(k) => set({ kind: k })} />
+      {/* Labels only post updates, so they get no choice to make. */}
+      {allowedKinds(role).length > 1 && <Segmented options={allowedKinds(role)} selected={draft.kind} text={(k) => postKindLabel[k]} onSelect={(k) => set({ kind: k })} />}
       <Field value={draft.text} onInput={(v) => set({ text: v })} label={prompt[draft.kind]} multiline rows={4} max={POST_MAX_TEXT} />
       <Footnote>{help[draft.kind]}</Footnote>
 

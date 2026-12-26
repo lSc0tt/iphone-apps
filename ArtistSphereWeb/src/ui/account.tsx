@@ -3,8 +3,8 @@
 // ui/Onboarding.kt.
 
 import { useEffect, useState } from "preact/hooks";
-import { Building2, ChevronRight, CircleCheck, Download, Headphones, Settings, Ticket as TicketIcon, UserPlus } from "lucide-preact";
-import { type ArtistProfile, type Role, type VenueProfile, newArtist, newVenue, roleLabel } from "../logic/market";
+import { Building2, ChevronRight, CircleCheck, Disc3, Download, Headphones, Settings, Ticket as TicketIcon, UserPlus } from "lucide-preact";
+import { type ArtistProfile, type LabelProfile, type Role, type VenueProfile, newArtist, newLabel, newVenue, roleLabel } from "../logic/market";
 import { LEGAL } from "../config";
 import { friendly, prefs, quietly } from "../data/backend";
 import { Connect } from "../data/connect";
@@ -20,7 +20,7 @@ import {
   openURL, promptDialog, showError, useBusy, useNav,
 } from "./kit";
 import { CityRow } from "./media";
-import { ArtistProfileEditor, ArtistProfileView, PhotoRow, VenueProfileEditor, VenueProfileView } from "./profiles";
+import { ArtistProfileEditor, ArtistProfileView, LabelProfileEditor, LabelProfileView, PhotoRow, VenueProfileEditor, VenueProfileView } from "./profiles";
 
 // MARK: Installing (Chrome and Edge offer it; Safari has File → Add to Dock)
 
@@ -77,25 +77,29 @@ export function AccountScreen() {
   const role = Session.role;
   const [artist, setArtist] = useState<ArtistProfile | null>(null);
   const [venue, setVenue] = useState<VenueProfile | null>(null);
+  const [label, setLabel] = useState<LabelProfile | null>(null);
   const [loaded, setLoaded] = useState(false);
 
-  const edit = (a = artist, v = venue) => nav.push(() => (role === "artist"
+  const edit = (a = artist, v = venue, l = label) => nav.push(() => (role === "artist"
     ? <ArtistProfileEditor uid={uid} start={a ?? newArtist()} onSaved={(x) => { setArtist(x); void quietly(() => SocialModel.refresh()); }} />
+    : role === "label"
+    ? <LabelProfileEditor uid={uid} start={l ?? newLabel()} onSaved={(x) => { setLabel(x); void quietly(() => SocialModel.refresh()); }} />
     : <VenueProfileEditor uid={uid} start={v ?? newVenue()} onSaved={(x) => { setVenue(x); void quietly(() => SocialModel.refresh()); }} />));
 
   useEffect(() => {
     void (async () => {
-      let a: ArtistProfile | null = null, v: VenueProfile | null = null;
+      let a: ArtistProfile | null = null, v: VenueProfile | null = null, l: LabelProfile | null = null;
       try {
         if (role === "artist") setArtist((a = await Market.artist(uid)));
+        else if (role === "label") setLabel((l = await Market.label(uid)));
         else setVenue((v = await Market.venue(uid)));
       } catch (e) { await showError(e); }
       setLoaded(true);
       // First time in: go straight to setting up the profile.
       const key = `askedForProfile.${uid}`;
-      if (!a && !v && !prefs.get(key)) {
+      if (!a && !v && !l && !prefs.get(key)) {
         prefs.set(key, "1");
-        edit(a, v);
+        edit(a, v, l);
       }
     })();
   }, [uid]);
@@ -104,10 +108,12 @@ export function AccountScreen() {
   if (!loaded) return <Screen title="Profile" back={false} actions={gear}><Loading /></Screen>;
   if (artist) return <ArtistProfileView artist={artist} onEdit={() => edit()} extraActions={gear} />;
   if (venue) return <VenueProfileView venue={venue} onEdit={() => edit()} extraActions={gear} />;
+  if (label) return <LabelProfileView label={label} onEdit={() => edit()} extraActions={gear} />;
   return (
     <Screen title="Profile" back={false} actions={gear}>
-      <Empty title={role === "artist" ? "Set up your artist profile" : "Set up your venue profile"} icon={<UserPlus size={40} />}
+      <Empty title={role === "artist" ? "Set up your artist profile" : role === "label" ? "Set up your label's page" : "Set up your venue profile"} icon={<UserPlus size={40} />}
         detail={role === "artist" ? "Your services and prices are what venues see when they search. Your posts and the posts you're tagged in show here."
+          : role === "label" ? "Your roster, your sound and whether you take demos. Artists see it in Discover and when you book them."
           : "Artists see this when you send a booking request. Your posts and the posts you're tagged in show here."}>
         <Button full={false} onClick={() => edit()}>Set up</Button>
       </Empty>
@@ -244,7 +250,7 @@ function Blocked() {
     void (async () => {
       for (const id of blocked) {
         // Anyone can block anyone (from posts and comments), so try both kinds of profile.
-        const n = (await quietly(async () => (await Market.artist(id))?.name ?? (await Market.venue(id))?.name ?? (await Connect.fanCard(id))?.name))
+        const n = (await quietly(async () => (await Market.artist(id))?.name ?? (await Market.venue(id))?.name ?? (await Market.label(id))?.name ?? (await Connect.fanCard(id))?.name))
           ?? "Artist Sphere user";
         setNames((x) => ({ ...x, [id]: n }));
       }
@@ -304,12 +310,14 @@ function WelcomeHome() {
     <div class="welcome">
       <img src="/app/icons/icon-512.png" alt="Artist Sphere logo" width={96} height={96} class="welcome-logo" />
       <h1>Artist Sphere</h1>
-      <p class="muted">The network for artists, venues and the fans who go to their shows.</p>
+      <p class="muted">The network for artists, venues, labels and the fans who go to their shows.</p>
       <h2>I'm...</h2>
       <RoleCard role="artist" title="An artist" detail="DJ, band or solo act. Share your mixes, pitch venues, answer gig openings, and track every gig, payment and mile."
         onClick={() => nav.push(() => <SignIn role="artist" />)} />
       <RoleCard role="venue" title="A venue" detail="Bar, club, restaurant or event space. Post gig openings, follow artists you like, and book them."
         onClick={() => nav.push(() => <SignIn role="venue" />)} />
+      <RoleCard role="label" title="A label" detail="Record label, imprint or collective. Show your roster, take demos, and book artists for your nights."
+        onClick={() => nav.push(() => <SignIn role="label" />)} />
       <RoleCard role="fan" title="A fan" detail="Find venues and artists near you, see what's on, and buy tickets to shows."
         onClick={() => nav.push(() => <SignIn role="fan" />)} />
       <InstallButton small />
@@ -320,7 +328,7 @@ function WelcomeHome() {
 function RoleCard({ role, title, detail, onClick }: { role: Role; title: string; detail: string; onClick: () => void }) {
   return (
     <button class="role-card" onClick={onClick}>
-      {role === "artist" ? <Headphones size={32} /> : role === "venue" ? <Building2 size={32} /> : <TicketIcon size={32} />}
+      {role === "artist" ? <Headphones size={32} /> : role === "venue" ? <Building2 size={32} /> : role === "label" ? <Disc3 size={32} /> : <TicketIcon size={32} />}
       <span class="grow"><b>{title}</b><span class="muted block">{detail}</span></span>
       <ChevronRight size={20} class="muted" />
     </button>

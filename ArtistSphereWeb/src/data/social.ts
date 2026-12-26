@@ -11,7 +11,7 @@ import { clipped } from "../logic/market";
 import {
   type Comment, type FeedScope, type Follow, type Identity, type Post, type ProfileTab, type Review,
   COMMENT_MAX, Feed, POST_MAX_MEDIA, POST_MEDIA_FOLDER, artistIdentity, followDocId, gigKind, gridVisible, isTagged,
-  preparedPost, ratingSummary, reviewDocId, tagList, venueIdentity,
+  labelIdentity, preparedPost, ratingSummary, reviewDocId, tagList, venueIdentity,
 } from "../logic/social";
 import { activityDocId } from "../logic/connect";
 import type { EventListing } from "../logic/tickets";
@@ -36,6 +36,10 @@ export const Social = {
     if (role === "artist") {
       const a = await Market.artist(uid);
       return a && a.name ? artistIdentity(a) : null;
+    }
+    if (role === "label") {
+      const l = await Market.label(uid);
+      return l && l.name ? labelIdentity(l) : null;
     }
     const v = await Market.venue(uid);
     return v && v.name ? venueIdentity(v) : null;

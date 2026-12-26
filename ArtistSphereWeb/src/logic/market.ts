@@ -13,17 +13,21 @@ import { GENRE_FAMILIES as GENRE_FAMILIES_LIST } from "./genres";
 
 /** Each account is one or the other, chosen at sign-up and never changed. */
 /**
- * Each account is one of these, chosen at sign-up and never changed. Artists and venues have public
- * profiles and do business together; fans browse artists and venues near them and buy tickets (no
- * public profile, so they don't post, comment, follow or message).
+ * Each account is one of these, chosen at sign-up and never changed. Artists, venues and record labels
+ * have public profiles and do business together (venues and labels book artists); fans browse them and
+ * buy tickets (no public profile, so they don't post, comment or follow).
  */
-export type Role = "artist" | "venue" | "fan";
-export const roleLabel = (r: Role) => ({ artist: "Artist", venue: "Venue", fan: "Fan" })[r];
-export const roleOf = (s: unknown): Role | null => (s === "artist" || s === "venue" || s === "fan" ? s : null);
-/** Has a public profile (artists/{uid} or venues/{uid}) and can post, comment, follow and message. */
-export const hasProfile = (r: Role | null | undefined) => r === "artist" || r === "venue";
-/** Where the public profile lives, for artists and venues. */
-export const profileCollection = (r: Role) => (r === "artist" ? "artists" : r === "venue" ? "venues" : null);
+export type Role = "artist" | "venue" | "label" | "fan";
+export const roleLabel = (r: Role) => ({ artist: "Artist", venue: "Venue", label: "Label", fan: "Fan" })[r];
+export const roleOf = (s: unknown): Role | null =>
+  (s === "artist" || s === "venue" || s === "label" || s === "fan" ? s : null);
+/** Has a public profile (artists/, venues/ or labels/{uid}) and can post, comment, follow and message. */
+export const hasProfile = (r: Role | null | undefined) => r === "artist" || r === "venue" || r === "label";
+/** Venues and labels book artists (and pay them); artists are the ones booked. */
+export const books = (r: Role | null | undefined) => r === "venue" || r === "label";
+/** Where the public profile lives, for artists, venues and labels. */
+export const profileCollection = (r: Role) =>
+  (r === "artist" ? "artists" : r === "venue" ? "venues" : r === "label" ? "labels" : null);
 
 /** Every genre, grouped (the list itself is genres.ts, made by tools/genres.py). */
 export { GENRE_FAMILIES } from "./genres";
@@ -58,6 +62,15 @@ export const VENUE_KINDS = [
 export type VenueKind = (typeof VENUE_KINDS)[number][0];
 export const venueKindLabel = (k: VenueKind) => VENUE_KINDS.find((x) => x[0] === k)?.[1] ?? "Bar";
 export const venueKindOf = (s: unknown): VenueKind => (VENUE_KINDS.find((x) => x[0] === s)?.[0] ?? "bar");
+
+/** What kind of record label. Keep in step with the iPhone Market.swift, the Android Market.kt and firestore.rules. */
+export const LABEL_KINDS = [
+  ["independent", "Independent label"], ["imprint", "Imprint"], ["major", "Major label"],
+  ["collective", "Collective / crew"], ["other", "Other"],
+] as const;
+export type LabelKind = (typeof LABEL_KINDS)[number][0];
+export const labelKindLabel = (k: LabelKind) => LABEL_KINDS.find((x) => x[0] === k)?.[1] ?? "Other";
+export const labelKindOf = (s: unknown): LabelKind => (LABEL_KINDS.find((x) => x[0] === s)?.[0] ?? "other");
 
 /** A random ID like the apps make: uppercase UUID for services, hex for files and tiers. */
 export const uuid = () => crypto.randomUUID().toUpperCase();
@@ -249,6 +262,98 @@ export function preparedVenue(v: VenueProfile, uid: string): VenueProfile {
   };
 }
 
+/** A record label's page: who they are, the sound, the roster and whether they take demos. Labels book
+ * artists for their own shows the same way venues do (Booking.bookerRole). */
+export interface LabelProfile {
+  id: string;
+  name: string;
+  kind: LabelKind;
+  about: string;
+  city: string;
+  genres: string[];
+  /** Names of artists on the label, in the order they're shown. */
+  roster: string[];
+  /** Shows a Send a demo button to artists. */
+  acceptingDemos: boolean;
+  /** What to send and how ("Private SoundCloud links, 3 tracks max"). */
+  demoNotes: string;
+  photoURL: string;
+  portfolio: PortfolioItem[] | null;
+  contactName: string;
+  phone: string;
+  email: string;
+  website: string;
+  instagram: string;
+  soundcloud: string;
+  spotify: string;
+  published: boolean;
+  updatedAt: Date;
+}
+
+export const LABEL_MAX_ROSTER = 50;
+export const LABEL_DEMO_NOTES_LENGTH = 1000;
+
+export const newLabel = (): LabelProfile => ({
+  id: "", name: "", kind: "independent", about: "", city: "", genres: [], roster: [], acceptingDemos: true, demoNotes: "",
+  photoURL: "", portfolio: null, contactName: "", phone: "", email: "", website: "", instagram: "", soundcloud: "", spotify: "",
+  published: true, updatedAt: new Date(),
+});
+
+export function labelProblems(l: LabelProfile): string[] {
+  const out: string[] = [];
+  if (!l.name.trim()) out.push("Add the label's name.");
+  if (!l.city.trim()) out.push("Add the city the label is based in.");
+  if (!l.phone.trim() && !l.email.trim()) out.push("Add a phone number or email so artists can reach you.");
+  return out;
+}
+
+export function preparedLabel(l: LabelProfile, uid: string): LabelProfile {
+  const seen = new Set<string>();
+  return {
+    ...l, id: uid, name: clipped(l.name, 80), city: clipped(l.city, 80), contactName: clipped(l.contactName, 80),
+    phone: clipped(l.phone, 80), email: clipped(l.email, 300), website: clipped(l.website, 300), instagram: clipped(l.instagram, 300),
+    soundcloud: clipped(l.soundcloud, 300), spotify: clipped(l.spotify, 300), photoURL: clipped(l.photoURL, 300),
+    about: clipped(l.about, 2000), demoNotes: clipped(l.demoNotes, LABEL_DEMO_NOTES_LENGTH), genres: l.genres.slice(0, 8),
+    roster: l.roster.map((r) => clipped(r, 80)).filter((r) => {
+      const k = searchKey(r);
+      if (!r || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, LABEL_MAX_ROSTER),
+    portfolio: Portfolio.prepared(l.portfolio ?? []),
+  };
+}
+
+/** An artist sending a label a demo: it arrives as a direct message, so the label can reply there. */
+export const Demo = {
+  titleLength: 120,
+  noteLength: 1200,
+  problems: (link: string) => (Links.url(link) == null ? ["Add a link to the track (SoundCloud, Dropbox, Google Drive...)."] : []),
+  /** The message the label gets. */
+  message(title: string, link: string, note: string): string {
+    const url = Links.url(link) ?? link.trim();
+    const lines = ["Demo" + (title.trim() ? `: ${clipped(title, Demo.titleLength)}` : ""), url];
+    if (note.trim()) lines.push("", clipped(note, Demo.noteLength));
+    return lines.join("\n").slice(0, MESSAGE_MAX);
+  },
+};
+
+/** Discover's label search, done on the published labels. */
+export function filterLabels(
+  labels: LabelProfile[],
+  o: { text?: string; city?: string; demosOnly?: boolean; blocked?: Set<string> } = {},
+): LabelProfile[] {
+  const w = words(o.text ?? "");
+  const blocked = o.blocked ?? new Set();
+  const hits = labels.filter((l) => {
+    if (!l.published || blocked.has(l.id)) return false;
+    if (o.demosOnly && !l.acceptingDemos) return false;
+    const hay = searchKey([l.name, l.about, l.city, labelKindLabel(l.kind), ...l.genres, ...l.roster].join(" "));
+    return w.every((x) => hay.includes(x));
+  });
+  return byCityThenNewest(hits, searchKey(o.city ?? ""), (l) => l.city, (l) => l.updatedAt);
+}
+
 export type BookingStatus = "pending" | "countered" | "accepted" | "declined" | "cancelled";
 export const bookingStatusLabel: Record<BookingStatus, string> = {
   pending: "Requested", countered: "Counter offer", accepted: "Booked", declined: "Declined", cancelled: "Cancelled",
@@ -258,7 +363,9 @@ export const bookingStatusOf = (s: unknown): BookingStatus =>
 /** Still being worked out: someone has to answer. */
 export const isOpen = (s: BookingStatus) => s === "pending" || s === "countered";
 
-/** A booking between a venue and an artist. The venue's details are copied in for the gig tracker. */
+/** A booking between a venue (or a label) and an artist. The booker's details are copied in for the gig
+ * tracker. A label sits on the venue side with `bookerRole` "label"; the address is wherever the show is
+ * and `placeName` names the room. */
 export interface Booking {
   id: string;
   venueId: string;
@@ -282,7 +389,17 @@ export interface Booking {
   lastBy: string;
   createdAt: Date;
   updatedAt: Date;
+  /** "label" when a label books; missing (a venue) on everything else. */
+  bookerRole?: Role | null;
+  /** Where a label's show is ("Flash"). */
+  placeName?: string | null;
 }
+
+/** Who's on the venue side: a venue or a label. */
+export const booker = (b: Booking): Role => (b.bookerRole === "label" ? "label" : "venue");
+export const byLabel = (b: Booking) => booker(b) === "label";
+/** The room's name: the venue, or where the label's show is. */
+export const whereName = (b: Booking) => b.placeName?.trim() || (byLabel(b) ? "" : b.venueName);
 
 export const otherParty = (b: Booking, me: string) => (me === b.venueId ? b.artistId : b.venueId);
 export const otherName = (b: Booking, me: string) => (me === b.venueId ? b.artistName : b.venueName);

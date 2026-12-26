@@ -11,7 +11,7 @@ import {
   type Payment, type PayMethod, type PayPerson, PAYMENT_NOTE_LENGTH, PayMath, PayRules, PaymentList, payMethodLabel, payPeople,
   paymentOther, paymentOtherName, paymentStatusLabel,
 } from "../logic/payments";
-import { canBuyTickets } from "../logic/tickets";
+import { canBuyTickets, canSellTickets } from "../logic/tickets";
 import { quietly } from "../data/backend";
 import { ConnectModel } from "../data/connect";
 import { BookingsModel } from "../data/market";
@@ -128,7 +128,7 @@ function PaySections() {
         {/* Artists sell tickets to their shows; they don't buy them in the app (canBuyTickets). */}
         <Card>
           {canBuyTickets(Session.role) && <LabeledRow label="Your tickets" onClick={() => nav.push(() => <MyTicketsScreen />)} />}
-          <LabeledRow label="Sell tickets" onClick={() => nav.push(() => <EventsScreen />)} />
+          {canSellTickets(Session.role) && <LabeledRow label="Sell tickets" onClick={() => nav.push(() => <EventsScreen />)} />}
         </Card>
         <Footnote>{canBuyTickets(Session.role)
           ? "Your tickets: shows you've bought tickets to, ready to scan at the door. Sell tickets: people buy right in the app with a card, Apple Pay or Google Pay, and you scan them in at the door."

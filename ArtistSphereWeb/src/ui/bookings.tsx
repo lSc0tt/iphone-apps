@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  Bell, Building2, CircleArrowUp, SlidersHorizontal, CircleDollarSign, FileText, Heart, Inbox as InboxIcon, MessageCircle, Music, Plus, Search, Send, SquareUser, Star, UserPlus,
+  Bell, Building2, CircleArrowUp, Disc3, SlidersHorizontal, CircleDollarSign, FileText, Heart, Inbox as InboxIcon, MessageCircle, Music, Plus, Search, Send, SquareUser, Star, UserPlus,
 } from "lucide-preact";
 import {
   type ArtistKind, type ArtistProfile, type Booking, type BookingAction, type Message, type Service, type VenueProfile,
@@ -33,17 +33,30 @@ import {
   Avatar, Button, Card, DateTimeRow, Empty, Field, FormScreen, Footnote, LabeledRow, Loading, MinutesStepper, NumberField,
   Picker, Screen, SectionTitle, Segmented, Stars, Toggle, confirmDialog, fmt, share, useBusy, useNav, showError,
 } from "./kit";
-import { ArtistProfileView, PitchForm, ProfileScreen, ReportBlockMenu, ReviewForm, VenueProfileView } from "./profiles";
+import { ArtistProfileView, LabelProfileView, PitchForm, ProfileScreen, ReportBlockMenu, ReviewForm, VenueProfileView } from "./profiles";
+import { PlacePicker } from "./media";
+import type { Place } from "../data/places";
+import { type LabelProfile, books, byLabel, filterLabels, labelKindLabel, labelProblems, whereName } from "../logic/market";
+import { labelIdentity } from "../logic/social";
 import { PostLoader } from "./feed";
-import { PayForm, PaymentDetail, PaymentRow } from "./pay";
+import { PayForm, PayScreen, PaymentDetail, PaymentRow } from "./pay";
+import type { ComponentChildren } from "preact";
 
-// MARK: Discover (artists and fans): venues and artists, the ones in your city first
+// MARK: Discover (artists, labels and fans): venues, artists and labels, the ones in your city first
+
+type DiscoverTab = "venues" | "artists" | "labels";
+const DISCOVER_TABS: DiscoverTab[] = ["venues", "artists", "labels"];
+const discoverTabLabel = (t: DiscoverTab) => ({ venues: "Venues", artists: "Artists", labels: "Labels" })[t];
 
 export function DiscoverScreen() {
   const nav = useNav();
   const blocked = useStore(blockedStore);
   const me = useStore(SocialModel.me);
-  const [venuesTab, setVenuesTab] = useState(true);
+  // Labels open on Artists (who they book and sign); everyone else on the venue map.
+  const [tab, setTab] = useState<DiscoverTab>(Session.role === "label" ? "artists" : "venues");
+  const venuesTab = tab === "venues";
+  const [demosOnly, setDemosOnly] = useState(false);
+  const [labels, setLabels] = useState<LabelProfile[]>([]);
   const [text, setText] = useState("");
   const [filter, setFilter] = useState<DiscoverFilter>(newFilter);
   // Average stars per profile, loaded the first time the filter needs them.
@@ -56,13 +69,14 @@ export function DiscoverScreen() {
     setLoading(true);
     void (async () => {
       try {
-        if (venuesTab) setVenues(await Market.venues());
-        else setArtists(await Market.artists(null));
+        if (tab === "venues") setVenues(await Market.venues());
+        else if (tab === "artists") setArtists(await Market.artists(null));
+        else setLabels(await Market.labels());
         setError(null);
       } catch (e) { setError(friendly(e)); }
       setLoading(false);
     })();
-  }, [venuesTab]);
+  }, [tab]);
   // Fans have no profile, so their city is the private one on their account.
   const fan = Session.role === "fan";
   const fanCity = useStore(cityStore);
@@ -72,6 +86,7 @@ export function DiscoverScreen() {
   }, [needsRatings(filter)]);
   const shownVenues = applyToVenues(filter, filterVenues(venues, { text, city, kind: filter.venueKind, blocked }), ratings ?? {});
   const shownArtists = applyToArtists(filter, filterArtists(artists, { text, city, blocked: new Set([...blocked, Session.me]) }), ratings ?? {});
+  const shownLabels = filterLabels(labels, { text, city, demosOnly, blocked: new Set([...blocked, Session.me]) });
   const n = activeCount(filter, !venuesTab);
   const openFilter = () => nav.push(() => <DiscoverFilterScreen start={filter} artists={!venuesTab} onDone={setFilter} />);
   // Discover opens on the venue map (ui/map.tsx, with Leaflet), like the iPhone app; it loads on first use.
@@ -82,7 +97,7 @@ export function DiscoverScreen() {
   }, [onMap]);
   return (
     <Screen title="Discover" back={false}
-      left={<button class="text-btn" onClick={openFilter}><SlidersHorizontal size={18} /> {n > 0 ? `Filter (${n})` : "Filter"}</button>}>
+      left={tab !== "labels" ? <button class="text-btn" onClick={openFilter}><SlidersHorizontal size={18} /> {n > 0 ? `Filter (${n})` : "Filter"}</button> : undefined}>
       <div class="pad column">
         {fan && (
           <>
@@ -91,9 +106,11 @@ export function DiscoverScreen() {
             <Footnote>{city ? `Venues and artists in ${city} come first.` : "Add your city to see venues and artists there first."}</Footnote>
           </>
         )}
-        <SearchField text={text} onInput={setText} placeholder={venuesTab ? "Venue, city or genre" : "Name, genre or style"} />
-        <Segmented options={[true, false]} selected={venuesTab} text={(v) => (v ? "Venues" : "Artists")} onSelect={setVenuesTab} />
-        {(n > 0 || filter.sort !== "recommended") && (
+        <SearchField text={text} onInput={setText}
+          placeholder={tab === "venues" ? "Venue, city or genre" : tab === "labels" ? "Label, city, genre or artist" : "Name, genre or style"} />
+        <Segmented options={DISCOVER_TABS} selected={tab} text={discoverTabLabel} onSelect={setTab} />
+        {tab === "labels" && <Toggle label="Taking demos" checked={demosOnly} onChange={setDemosOnly} />}
+        {tab !== "labels" && (n > 0 || filter.sort !== "recommended") && (
           <div class="row">
             <button class="text-btn" onClick={openFilter}><SlidersHorizontal size={16} /> {n > 0 ? `${n} filter${n === 1 ? "" : "s"} on` : sortLabel(filter.sort, !venuesTab)}</button>
             <span class="grow" />
@@ -105,6 +122,11 @@ export function DiscoverScreen() {
       {venuesTab && onMap ? (
         MapView ? <MapView venues={shownVenues} city={city} onOpenVenue={(v) => nav.push(() => <VenueProfileView venue={v} />)}
           onAskToBook={(v) => nav.push(() => <PitchForm venue={v} />)} /> : <Loading />
+      ) : tab === "labels" ? (
+        <>
+          {shownLabels.length === 0 && (loading ? <Loading /> : <Empty title="No labels found" icon={<Disc3 size={40} />} detail={error ?? "Try another search. Labels are new on Artist Sphere, and more join every week."} />)}
+          <div class="list">{shownLabels.map((l) => <LabelRow l={l} onClick={() => nav.push(() => <LabelProfileView label={l} />)} />)}</div>
+        </>
       ) : venuesTab ? (
         <>
           {shownVenues.length === 0 && (loading ? <Loading /> : <Empty title="No venues found" icon={<Building2 size={40} />} detail={error ?? "Try changing the filter or search. New venues join every week."} />)}
@@ -234,6 +256,20 @@ function VenueRow({ v, onClick }: { v: VenueProfile; onClick: () => void }) {
   );
 }
 
+function LabelRow({ l, onClick }: { l: LabelProfile; onClick: () => void }) {
+  return (
+    <button class="list-row" onClick={onClick}>
+      <Avatar url={l.photoURL} name={l.name} size={52} />
+      <span class="grow">
+        <b>{l.name}</b>
+        <small class="muted block">{[labelKindLabel(l.kind), l.city].filter(Boolean).join(" · ")}</small>
+        {l.genres.length > 0 && <small class="muted block">{l.genres.slice(0, 3).join(", ")}</small>}
+      </span>
+      {l.acceptingDemos && <span class="end"><b class="small ok">Demos open</b></span>}
+    </button>
+  );
+}
+
 function ArtistRow({ a, onClick }: { a: ArtistProfile; onClick: () => void }) {
   return (
     <button class="list-row" onClick={onClick}>
@@ -250,9 +286,12 @@ function ArtistRow({ a, onClick }: { a: ArtistProfile; onClick: () => void }) {
 
 // MARK: Requesting
 
-/** A venue asking an artist. `date`: the day from an artist's open-date post, if booking from one. */
+/** A venue (or label) asking an artist. `date`: the day from an artist's open-date post, if booking from one.
+ * A label also picks where the show is. */
 export function BookingRequestForm({ artist, service, date }: { artist: ArtistProfile; service: Service | null; date?: Date | null }) {
   const nav = useNav();
+  const isLabel = Session.role === "label";
+  const [place, setPlace] = useState<Place | null>(null);
   const [serviceId, setServiceId] = useState(service?.id ?? "");
   const [start, setStart] = useState(date ?? nextShowTime());
   const [loadIn, setLoadIn] = useState<Date | null>(null);
@@ -262,6 +301,20 @@ export function BookingRequestForm({ artist, service, date }: { artist: ArtistPr
   const [busy, run] = useBusy();
   const send = () => run(async () => {
     const uid = Session.me;
+    if (isLabel) {
+      if (!place) throw new MarketError(`Pick where the show is, so ${artist.name} knows where to go.`);
+      const l = await Market.label(uid);
+      if (!l || labelProblems(l).length) throw new MarketError(`Set up your label's page first (Profile tab), so ${artist.name} knows who's asking.`);
+      const ls = artist.services.find((x) => x.id === serviceId);
+      await Market.request({
+        id: "", venueId: uid, artistId: artist.id, venueName: l.name, artistName: artist.name, venueAddress: place.address.slice(0, 300),
+        venueLatitude: place.latitude, venueLongitude: place.longitude, venueContactName: l.contactName, venuePhone: l.phone, venueEmail: l.email,
+        serviceName: ls?.name ?? "", date: start, loadIn, setMinutes, offer, status: "pending", lastBy: uid, createdAt: new Date(), updatedAt: new Date(),
+        bookerRole: "label", placeName: place.name.trim().slice(0, 120),
+      }, message);
+      nav.pop();
+      return;
+    }
     const v = await Market.venue(uid);
     if (!v || venueProblems(v).length) throw new MarketError(`Set up your venue profile first (Profile tab), so ${artist.name} knows who's asking.`);
     const s = artist.services.find((x) => x.id === serviceId);
@@ -275,6 +328,14 @@ export function BookingRequestForm({ artist, service, date }: { artist: ArtistPr
   const picked = artist.services.find((x) => x.id === serviceId) ?? artist.services[0];
   return (
     <FormScreen title="Booking request" confirm="Send" busy={busy} confirmEnabled={offer >= 0} onConfirm={send}>
+      {isLabel && (
+        <>
+          <SectionTitle>Where's the show?</SectionTitle>
+          <LabeledRow label={place?.name ?? "Find the venue on the map"} value={place?.address ?? ""}
+            onClick={() => nav.push(() => <PlacePicker prompt="Find the venue" picked={setPlace} />)} />
+          <Footnote>Goes in {artist.name}'s gig tracker with your contact details.</Footnote>
+        </>
+      )}
       <SectionTitle>Book {artist.name}</SectionTitle>
       {picked && (
         <Picker label="Service" options={artist.services} selected={picked} text={(s) => `${s.name} · ${priceText(s.price)}`} onSelect={(s) => {
@@ -298,6 +359,12 @@ export function BookingRequestForm({ artist, service, date }: { artist: ArtistPr
   );
 }
 
+/** The labels' Bookings tab: their requests, with the payments they've sent a click away. */
+export function LabelBookingsScreen() {
+  const nav = useNav();
+  return <BookingsList asTab actions={<button class="text-btn icon" onClick={() => nav.push(() => <PayScreen />)}><CircleDollarSign size={18} />Payments</button>} />;
+}
+
 /** Set start, an optional load-in, and the set length. */
 function TimesFields(p: { start: Date; onStart: (d: Date) => void; loadIn: Date | null; onLoadIn: (d: Date | null) => void; minutes: number; onMinutes: (m: number) => void }) {
   return (
@@ -313,7 +380,7 @@ function TimesFields(p: { start: Date; onStart: (d: Date) => void; loadIn: Date 
 // MARK: The list of requests
 
 /** Every booking, grouped by who has to answer. The venues' Requests tab; at the top of Gigs for artists. */
-export function BookingsList({ asTab }: { asTab?: boolean }) {
+export function BookingsList({ asTab, actions }: { asTab?: boolean; actions?: ComponentChildren }) {
   const nav = useNav();
   const all = useStore(BookingsModel.all);
   const loaded = useStore(BookingsModel.loaded);
@@ -327,10 +394,11 @@ export function BookingsList({ asTab }: { asTab?: boolean }) {
   const booked = list.filter((b) => b.status === "accepted" && b.date >= today);
   const rest = list.filter((b) => !isOpen(b.status) && !booked.includes(b));
   return (
-    <Screen title="Requests" back={!asTab}>
+    <Screen title="Requests" back={!asTab} actions={actions}>
       {loaded && list.length === 0 && (
         <Empty title="No booking requests yet" icon={<InboxIcon size={40} />}
-          detail={Session.role === "artist" ? "Pitch a venue (Discover tab), answer a gig opening in your feed, or post your open dates. Venues can also find you in their search."
+          detail={Session.role === "artist" ? "Pitch a venue (Discover tab), answer a gig opening in your feed, or post your open dates. Venues and labels can also find you."
+            : Session.role === "label" ? "Find an artist in Discover and click Request a booking, or book one from an open date in your feed."
             : "Find an artist and click Request a booking, or post a gig opening and let artists come to you."} />
       )}
       {!loaded && <Loading />}
@@ -370,6 +438,7 @@ function BookingDetail({ id }: { id: string }) {
   const [draft, setDraft] = useState("");
   const [artist, setArtist] = useState<ArtistProfile | null>(null);
   const [venue, setVenue] = useState<VenueProfile | null>(null);
+  const [label, setLabel] = useState<LabelProfile | null>(null);
   const [myReview, setMyReview] = useState<Review | null>(null);
   const [reviewChecked, setReviewChecked] = useState(false);
   const [busy, run] = useBusy();
@@ -377,9 +446,10 @@ function BookingDetail({ id }: { id: string }) {
   useEffect(() => {
     if (!booking) return;
     void (async () => {
-      if (Session.role === "venue") setArtist((await quietly(() => Market.artist(booking.artistId))) ?? null);
-      // Both sides need the venue, for the agreement's stage and sound.
-      setVenue((await quietly(() => Market.venue(booking.venueId))) ?? null);
+      if (books(Session.role)) setArtist((await quietly(() => Market.artist(booking.artistId))) ?? null);
+      // Both sides need the venue, for the agreement's stage and sound. A label's booking has no room.
+      if (byLabel(booking)) setLabel((await quietly(() => Market.label(booking.venueId))) ?? null);
+      else setVenue((await quietly(() => Market.venue(booking.venueId))) ?? null);
       if (canReview(booking, me)) {
         setMyReview(await Social.review(booking.id, me));
         setReviewChecked(true);
@@ -414,6 +484,7 @@ function BookingDetail({ id }: { id: string }) {
         <SectionTitle>{other}</SectionTitle>
         <Card>
           <LabeledRow label="Status" value={bookingStatusLabel[booking.status]} bold />
+          {byLabel(booking) && <LabeledRow label="Where" value={[whereName(booking), booking.venueAddress].filter(Boolean).join(", ")} />}
           <LabeledRow label="Set starts" value={fmt.dateTime(booking.date)} />
           {booking.loadIn && <LabeledRow label="Load-in" value={fmt.time(booking.loadIn)} />}
           {booking.setMinutes > 0 && <LabeledRow label="Set length" value={GigPlan.setLength(booking.setMinutes)} />}
@@ -480,7 +551,8 @@ function BookingDetail({ id }: { id: string }) {
             </div>
           ))}
         {artist && <button class="text-btn" onClick={() => nav.push(() => <ArtistProfileView artist={artist} />)}>View {artist.name}'s profile</button>}
-        {venue && Session.role !== "venue" && <button class="text-btn" onClick={() => nav.push(() => <VenueProfileView venue={venue} />)}>View {venue.name}</button>}
+        {venue && Session.role === "artist" && <button class="text-btn" onClick={() => nav.push(() => <VenueProfileView venue={venue} />)}>View {venue.name}</button>}
+        {label && Session.role === "artist" && <button class="text-btn" onClick={() => nav.push(() => <LabelProfileView label={label} />)}>View {label.name}</button>}
         <SectionTitle>Messages</SectionTitle>
         {messages.length === 0 && <Footnote>No messages yet.</Footnote>}
         <div class="messages">{messages.map((m) => <MessageBubble m={m} mine={m.from === me} />)}</div>
@@ -554,6 +626,7 @@ export function InboxScreen() {
         <Empty title="No messages yet" icon={<Send size={40} />}
           detail={Session.role === "artist" ? "Open any venue or artist and click Message to say hi, ask about the room or plan a night together."
             : Session.role === "venue" ? "Open any artist and click Message to ask about their sound, their dates or their price."
+            : Session.role === "label" ? "Open any artist and click Message to talk releases, dates or a booking. Demos artists send you land here too."
               : "Click + to message any artist or venue to ask about a show."} />
       )}
       <div class="list">
@@ -589,7 +662,9 @@ function NewMessageScreen() {
     void (async () => {
       try {
         const [artists, venues] = await Promise.all([Market.artists(null), Market.venues()]);
-        const list = [...artists.map(artistIdentity), ...venues.map(venueIdentity)];
+        // Labels came later: if they can't load, everyone else still shows.
+        const labels = (await quietly(() => Market.labels())) ?? [];
+        const list = [...artists.map(artistIdentity), ...venues.map(venueIdentity), ...labels.map(labelIdentity)];
         setPeople(list.sort((a, b) => a.name.localeCompare(b.name)));
       } catch (e) { setError(friendly(e)); setPeople([]); }
     })();
@@ -598,10 +673,10 @@ function NewMessageScreen() {
   const shown = (people ?? []).filter((p) => p.uid !== Session.me && !blocked.has(p.uid) && (!key || searchKey(`${p.name} ${p.city}`).includes(key)));
   return (
     <Screen title="New message">
-      <div class="pad"><SearchField text={search} onInput={setSearch} placeholder="Search artists and venues" /></div>
+      <div class="pad"><SearchField text={search} onInput={setSearch} placeholder="Search artists, venues and labels" /></div>
       {people === null ? <Loading /> : shown.length === 0 && (
         <Empty title={search ? "No results" : "Nobody to show"} icon={<UserPlus size={40} />}
-          detail={error ?? (search ? `Nothing matches "${search}".` : "Artists and venues show up here once they publish a profile.")} />
+          detail={error ?? (search ? `Nothing matches "${search}".` : "Artists, venues and labels show up here once they publish a profile.")} />
       )}
       <div class="list">
         {shown.map((p) => (

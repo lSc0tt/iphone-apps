@@ -5,7 +5,7 @@
 import { type DocumentData, type DocumentSnapshot, Timestamp, serverTimestamp } from "firebase/firestore";
 import {
   type ArtistProfile, type Booking, type Message, type PortfolioItem, type Service, type VenueProfile,
-  artistKindOf, bookingStatusOf, roleOf, venueKindOf,
+  type LabelProfile, artistKindOf, bookingStatusOf, labelKindOf, roleOf, venueKindOf,
 } from "../logic/market";
 import type { Comment, Follow, Post, PostPlace, PostTag, Review } from "../logic/social";
 import { postKindOf } from "../logic/social";
@@ -93,6 +93,26 @@ export function venueMap(v: VenueProfile): Doc {
   return out;
 }
 
+export const label = (m: Doc): LabelProfile => ({
+  id: s(m, "id"), name: s(m, "name"), kind: labelKindOf(m.kind), about: s(m, "about"), city: s(m, "city"),
+  genres: strings(m, "genres"), roster: strings(m, "roster"), acceptingDemos: b(m, "acceptingDemos", true),
+  demoNotes: s(m, "demoNotes"), photoURL: s(m, "photoURL"), portfolio: m.portfolio != null ? list(m, "portfolio").map(item) : null,
+  contactName: s(m, "contactName"), phone: s(m, "phone"), email: s(m, "email"), website: s(m, "website"),
+  instagram: s(m, "instagram"), soundcloud: s(m, "soundcloud"), spotify: s(m, "spotify"),
+  published: b(m, "published", true), updatedAt: now(m, "updatedAt"),
+});
+
+export function labelMap(l: LabelProfile): Doc {
+  const out: Doc = {
+    id: l.id, name: l.name, kind: l.kind, about: l.about, city: l.city, genres: l.genres, roster: l.roster,
+    acceptingDemos: l.acceptingDemos, demoNotes: l.demoNotes, photoURL: l.photoURL, contactName: l.contactName,
+    phone: l.phone, email: l.email, website: l.website, instagram: l.instagram, soundcloud: l.soundcloud, spotify: l.spotify,
+    published: l.published, updatedAt: serverTimestamp(),
+  };
+  if (l.portfolio) out.portfolio = l.portfolio.map(itemMap);
+  return out;
+}
+
 // MARK: Bookings
 
 export const booking = (m: Doc): Booking => ({
@@ -101,6 +121,7 @@ export const booking = (m: Doc): Booking => ({
   venueContactName: s(m, "venueContactName"), venuePhone: s(m, "venuePhone"), venueEmail: s(m, "venueEmail"),
   serviceName: s(m, "serviceName"), date: now(m, "date"), loadIn: t(m, "loadIn"), setMinutes: n(m, "setMinutes"), offer: n(m, "offer"),
   status: bookingStatusOf(m.status), lastBy: s(m, "lastBy"), createdAt: now(m, "createdAt"), updatedAt: now(m, "updatedAt"),
+  bookerRole: m.bookerRole === "label" ? "label" : null, placeName: s(m, "placeName") || null,
 });
 
 /** A new booking: both dates are stamped by the server. */
@@ -114,6 +135,8 @@ export function bookingMap(x: Booking): Doc {
   if (x.venueLatitude != null) out.venueLatitude = x.venueLatitude;
   if (x.venueLongitude != null) out.venueLongitude = x.venueLongitude;
   if (x.loadIn) out.loadIn = ts(x.loadIn);
+  if (x.bookerRole === "label") out.bookerRole = "label";
+  if (x.placeName) out.placeName = Array.from(x.placeName.trim()).slice(0, 120).join("");
   return out;
 }
 

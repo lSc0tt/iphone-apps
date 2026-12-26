@@ -6,9 +6,9 @@ import {
   Building2, CalendarCheck, ChevronLeft, ChevronRight, CircleCheck, CirclePlus, Images, ImagePlus, Map as MapIcon, MapPin, Megaphone,
   Play, Search, SquareUser, Trash2, ChevronUp, X,
 } from "lucide-preact";
-import { type ArtistProfile, type PortfolioItem, type Role, type VenueProfile, Portfolio, previewURL } from "../logic/market";
+import { type ArtistProfile, type LabelProfile, type PortfolioItem, type Role, type VenueProfile, Portfolio, previewURL, roleLabel } from "../logic/market";
 import { type Post, type PostPlace, type PostTag, POST_MAX_TAGS, Tagging, isDated, mapsURL, mediaItems, placeLabel, postKindLabel } from "../logic/social";
-import { friendly } from "../data/backend";
+import { friendly, quietly } from "../data/backend";
 import { Market } from "../data/market";
 import { type City, type Place, Places, searchCities } from "../data/places";
 import { Session } from "../data/session";
@@ -185,7 +185,7 @@ export function PortfolioEditor({ items, onChange, uid, role, onBusy, onUploaded
 
   return (
     <>
-      <SectionTitle>{role === "artist" ? "Your work" : "Photos and videos"}</SectionTitle>
+      <SectionTitle>{role === "artist" ? "Your work" : role === "label" ? "Releases and nights" : "Photos and videos"}</SectionTitle>
       {items.map((it, i) => (
         <div class="work-row">
           <WorkThumb item={it} size={60} />
@@ -200,7 +200,7 @@ export function PortfolioEditor({ items, onChange, uid, role, onBusy, onUploaded
       {status ? (<><p>{status}</p><Progress value={progress} /></>)
         : room > 0 && <button type="button" class="text-btn icon" onClick={add}><ImagePlus size={18} />{items.length ? "Add more" : "Add photos or videos"}</button>}
       <Footnote>
-        Up to {Portfolio.MAX_ITEMS} photos and videos {role === "artist" ? "of you performing" : "of the room, stage, sound and a busy night"}.
+        Up to {Portfolio.MAX_ITEMS} photos and videos {role === "artist" ? "of you performing" : role === "label" ? "of releases, artwork, your artists and label nights" : "of the room, stage, sound and a busy night"}.
         Videos can be up to {Portfolio.MAX_VIDEO_SECONDS} seconds and are shrunk to 720p.
       </Footnote>
     </>
@@ -340,12 +340,13 @@ export function TagLine({ tags }: { tags: PostTag[] }) {
   );
 }
 
-/** Search artists and venues and pick who's in the post (up to POST_MAX_TAGS). */
+/** Search artists, venues and labels and pick who's in the post (up to POST_MAX_TAGS). */
 export function TagPicker({ start, onChange, onVenue }: { start: PostTag[]; onChange: (t: PostTag[]) => void; onVenue: (v: VenueProfile) => void }) {
   const [tags, setTags] = useState(start);
   const [text, setText] = useState("");
   const [artists, setArtists] = useState<ArtistProfile[]>([]);
   const [venues, setVenues] = useState<VenueProfile[]>([]);
+  const [labels, setLabels] = useState<LabelProfile[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     void (async () => {
@@ -353,6 +354,7 @@ export function TagPicker({ start, onChange, onVenue }: { start: PostTag[]; onCh
         const [a, v] = await Promise.all([Market.artists(null), Market.venues()]);
         setArtists(a);
         setVenues(v);
+        setLabels((await quietly(() => Market.labels())) ?? []);
       } catch { /* shown as empty */ }
       setLoading(false);
     })();
@@ -364,21 +366,21 @@ export function TagPicker({ start, onChange, onVenue }: { start: PostTag[]; onCh
     onChange(next);
     if (!on && t.role === "venue") { const v = venues.find((x) => x.id === t.uid); if (v) onVenue(v); }
   };
-  const found = Tagging.candidates(artists, venues, text, Session.me, Session.blocked).filter((t) => !tags.some((x) => x.uid === t.uid));
+  const found = Tagging.candidates(artists, venues, text, Session.me, Session.blocked, 50, labels).filter((t) => !tags.some((x) => x.uid === t.uid));
   return (
     <Screen title={tags.length ? `Tagged ${tags.length}` : "Tag people"}>
       <div class="pad">
-        <label class="search"><Search size={18} /><input autoFocus value={text} placeholder="Search artists and venues" onInput={(e) => setText(e.currentTarget.value)} /></label>
+        <label class="search"><Search size={18} /><input autoFocus value={text} placeholder="Search artists, venues and labels" onInput={(e) => setText(e.currentTarget.value)} /></label>
       </div>
       {tags.length > 0 && <div class="pad-x"><SectionTitle>In this post</SectionTitle></div>}
       <div class="list">
-        {tags.map((t) => <PersonRow photo={t.photoURL} name={t.name} detail={t.role === "artist" ? "Artist" : "Venue"} trailing={<CircleCheck class="accent" size={20} />} onClick={() => toggle(t, true)} />)}
+        {tags.map((t) => <PersonRow photo={t.photoURL} name={t.name} detail={roleLabel(t.role)} trailing={<CircleCheck class="accent" size={20} />} onClick={() => toggle(t, true)} />)}
       </div>
-      <div class="pad-x"><SectionTitle>{text ? "Results" : "Artists and venues"}</SectionTitle></div>
+      <div class="pad-x"><SectionTitle>{text ? "Results" : "Artists, venues and labels"}</SectionTitle></div>
       {loading ? <Loading /> : found.length === 0 && tags.length === 0 &&
-        <Empty title={text ? `No one called "${text}"` : "Nobody to tag yet"} icon={<SquareUser size={40} />} detail="Only artists and venues on Artist Sphere can be tagged." />}
+        <Empty title={text ? `No one called "${text}"` : "Nobody to tag yet"} icon={<SquareUser size={40} />} detail="Only artists, venues and labels on Artist Sphere can be tagged." />}
       <div class="list">
-        {found.map((t) => <PersonRow photo={t.photoURL} name={t.name} detail={t.role === "artist" ? "Artist" : "Venue"} trailing={<CirclePlus size={20} class="muted" />} onClick={() => toggle(t, false)} />)}
+        {found.map((t) => <PersonRow photo={t.photoURL} name={t.name} detail={roleLabel(t.role)} trailing={<CirclePlus size={20} class="muted" />} onClick={() => toggle(t, false)} />)}
       </div>
       <div class="pad"><Footnote>They're told they were tagged, and the post shows on their profile under Tagged. They can remove themselves.</Footnote></div>
     </Screen>

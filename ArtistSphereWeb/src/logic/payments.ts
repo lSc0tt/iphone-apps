@@ -188,7 +188,7 @@ export interface PayPerson {
  * buy tickets. firebase/functions/payments.js (paymentsCreate) checks the same.
  */
 export const PayRules = {
-  canPay: (r: Role | null | undefined) => r === "venue",
+  canPay: (r: Role | null | undefined) => r === "venue" || r === "label",
   canBePaid: (r: Role | null | undefined) => r === "artist",
   /** Sets up payouts (a Stripe account) to receive booking payments or ticket money. */
   getsPaid: (r: Role | null | undefined) => r === "artist" || r === "venue",

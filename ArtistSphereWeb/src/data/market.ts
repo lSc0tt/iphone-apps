@@ -6,8 +6,8 @@ import {
   serverTimestamp, setDoc, updateDoc, where,
 } from "firebase/firestore";
 import {
-  type ArtistProfile, type Booking, type BookingAction, type Message, type Role, type VenueProfile,
-  BookingRules, MESSAGE_MAX, clipped, genresMatching, preparedArtist, preparedVenue,
+  type ArtistProfile, type Booking, type BookingAction, type LabelProfile, type Message, type Role, type VenueProfile,
+  BookingRules, MESSAGE_MAX, clipped, genresMatching, preparedArtist, preparedLabel, preparedVenue,
 } from "../logic/market";
 import { db } from "./backend";
 import * as C from "./codec";
@@ -25,6 +25,21 @@ export const Market = {
   async venue(uid: string): Promise<VenueProfile | null> {
     const d = C.fields(await getDoc(doc(db, "venues", uid)));
     return d ? C.venue(d) : null;
+  },
+
+  async label(uid: string): Promise<LabelProfile | null> {
+    const d = C.fields(await getDoc(doc(db, "labels", uid)));
+    return d ? C.label(d) : null;
+  },
+
+  async saveLabel(l: LabelProfile, uid: string) {
+    await setDoc(doc(db, "labels", uid), C.labelMap(preparedLabel(l, uid)));
+  },
+
+  /** Published labels, for Discover's Labels tab, tagging and New message. */
+  async labels(): Promise<LabelProfile[]> {
+    const snap = await getDocs(query(collection(db, "labels"), where("published", "==", true), orderBy("updatedAt", "desc"), limit(500)));
+    return snap.docs.map((d) => C.label(C.fields(d)!));
   },
 
   async saveArtist(a: ArtistProfile, uid: string) {

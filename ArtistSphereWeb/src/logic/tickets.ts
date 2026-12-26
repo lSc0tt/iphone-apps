@@ -12,7 +12,7 @@ import { PayMath } from "./payments";
  * Who buys tickets in the app (and has Your tickets). Fans, and venues buying to other shows.
  * Artists sell tickets to their own shows rather than buy them.
  */
-export const canBuyTickets = (role: Role | null | undefined) => role === "venue" || role === "fan";
+export const canBuyTickets = (role: Role | null | undefined) => role === "venue" || role === "label" || role === "fan";
 /** Who sells tickets (makes events): the artists and venues putting on the show. */
 export const canSellTickets = (role: Role | null | undefined) => role === "artist" || role === "venue";
 

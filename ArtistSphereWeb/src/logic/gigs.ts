@@ -2,7 +2,7 @@
 // Logic/GigMath.swift and Logic/GigPlan.swift (iPhone) and logic/Gigs.kt (Android).
 
 import type { Booking, VenueProfile } from "./market";
-import { bookingStatusLabel } from "./market";
+import { bookingStatusLabel, byLabel, whereName } from "./market";
 
 /** Whether a gig is happening. Only confirmed gigs count toward money totals and the tax export. */
 export type GigStatus = "HOLD" | "CONFIRMED" | "CANCELLED";
@@ -54,7 +54,10 @@ export const hasPlace = (g: Gig) => g.latitude != null && g.longitude != null;
 /** A gig filled in from an accepted booking. */
 export function gigFromBooking(b: Booking): Gig {
   return {
-    ...newGig(b.date.getTime()), bookingId: b.id, venueName: b.venueName, venueAddress: b.venueAddress,
+    ...newGig(b.date.getTime()), bookingId: b.id,
+    // A label's show: the room's name, and the label in brackets so the artist knows who booked it.
+    venueName: byLabel(b) ? (whereName(b) ? `${whereName(b)} (${b.venueName})` : b.venueName) : b.venueName,
+    venueAddress: b.venueAddress,
     latitude: b.venueLatitude, longitude: b.venueLongitude, pay: b.offer, loadIn: b.loadIn?.getTime() ?? null,
     setMinutes: b.setMinutes, contactName: b.venueContactName, contactPhone: b.venuePhone, contactEmail: b.venueEmail,
     notes: b.serviceName ? `Booked through Artist Sphere: ${b.serviceName}.` : "Booked through Artist Sphere.",
@@ -256,9 +259,12 @@ export function agreementText(b: Booking, room: Room | null, money: (v: number) 
   locale?: string, timeZone?: string): string {
   const day = (d: Date) => d.toLocaleDateString(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone });
   const t = (d: Date) => d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", timeZone });
-  const lines = ["GIG AGREEMENT", `${b.artistName} at ${b.venueName}`, ""];
+  const label = byLabel(b);
+  const headline = label ? `${b.artistName} for ${b.venueName}` + (whereName(b) ? ` at ${whereName(b)}` : "") : `${b.artistName} at ${b.venueName}`;
+  const lines = ["GIG AGREEMENT", headline, ""];
   lines.push(`Date: ${day(b.date)}`);
-  if (b.venueAddress.trim()) lines.push(`Where: ${b.venueAddress.trim()}`);
+  const place = [label ? whereName(b) : "", b.venueAddress.trim()].filter(Boolean).join(", ");
+  if (place) lines.push(`Where: ${place}`);
   if (b.loadIn) lines.push(`Load-in: ${t(b.loadIn)}`);
   if (b.setMinutes > 0) {
     const end = new Date(b.date.getTime() + b.setMinutes * 60_000);
@@ -267,11 +273,11 @@ export function agreementText(b: Booking, room: Room | null, money: (v: number) 
     lines.push(`Set starts: ${t(b.date)}`);
   }
   if (b.serviceName.trim()) lines.push(`Service: ${b.serviceName.trim()}`);
-  lines.push(`Pay: ${money(b.offer)}, paid by ${b.venueName} through Artist Sphere. ${b.artistName} keeps the full amount; the venue covers the service fee.`);
+  lines.push(`Pay: ${money(b.offer)}, paid by ${b.venueName} through Artist Sphere. ${b.artistName} keeps the full amount; ${label ? "the label" : "the venue"} covers the service fee.`);
   const rl = room ? roomLines(room) : [];
   if (rl.length) lines.push("", "The venue provides", ...rl.map(([k, v]) => `${k}: ${v}`));
   const contact = [b.venueContactName, b.venuePhone, b.venueEmail].map((s) => s.trim()).filter(Boolean);
-  if (contact.length) lines.push("", "Venue contact: " + contact.join(" · "));
+  if (contact.length) lines.push("", (label ? "Label contact: " : "Venue contact: ") + contact.join(" · "));
   lines.push("", "Changes: only by a counter offer in Artist Sphere that the other side agrees to.",
     "Cancelling: either side can cancel in Artist Sphere before the show, and says why in a message.",
     "", `Status: ${bookingStatusLabel[b.status]}, last updated ${day(b.updatedAt)}.`);

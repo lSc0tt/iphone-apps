@@ -4,7 +4,7 @@
 
 import type { JSX } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Bell, Building2, CircleDollarSign, CircleUser, House, Inbox, Search, Send, Ticket as TicketIcon } from "lucide-preact";
+import { Bell, Building2, CircleDollarSign, CircleUser, Disc3, House, Inbox, Search, Send, Ticket as TicketIcon } from "lucide-preact";
 import type { Role } from "../logic/market";
 import { hasProfile, otherParty, waitingOn } from "../logic/market";
 import { ConnectModel } from "../data/connect";
@@ -18,7 +18,7 @@ import { useStore, useStores } from "../data/store";
 import { Badge, Dialogs, Loading, NavHost, Navigator, navHistory, notice } from "./kit";
 import { AccountScreen, FanAccountScreen, InstallButton, Welcome } from "./account";
 import { MyTicketsScreen } from "./tickets";
-import { ActivityScreen, BookingsList, DiscoverScreen, InboxScreen } from "./bookings";
+import { ActivityScreen, BookingsList, DiscoverScreen, InboxScreen, LabelBookingsScreen } from "./bookings";
 import { FeedScreen } from "./feed";
 import { PayScreen, PayTabScreen, StripeDialog } from "./pay";
 
@@ -94,6 +94,12 @@ function Tabs({ role }: { role: Role }) {
     messages,
     { id: "pay", label: "Pay", icon: <CircleDollarSign />, badge: waiting, root: () => <PayTabScreen /> },
     { id: "profile", label: "Profile", icon: <CircleUser />, badge: () => 0, root: () => <AccountScreen /> },
+  ] : role === "label" ? [
+    home,
+    discover,
+    messages,
+    { id: "requests", label: "Bookings", icon: <Inbox />, badge: waiting, root: () => <LabelBookingsScreen /> },
+    { id: "profile", label: "Profile", icon: <Disc3 />, badge: () => 0, root: () => <AccountScreen /> },
   ] : [
     home,
     messages,

@@ -7,8 +7,8 @@
 //   reviews/{bookingId}_{uid}     Review     only after a booked gig's date has passed
 
 import {
-  type ArtistProfile, type Booking, type PortfolioItem, type Role, type VenueProfile,
-  Links, Portfolio, clamp, clipped, otherParty, previewURL, searchKey,
+  type ArtistProfile, type Booking, type LabelProfile, type PortfolioItem, type Role, type VenueProfile,
+  Links, Portfolio, booker, clamp, clipped, otherParty, previewURL, searchKey,
 } from "./market";
 
 /** How someone appears on posts, comments and follows: copied in like a byline. */
@@ -22,12 +22,15 @@ export interface Identity {
 export const tagOf = (i: Identity): PostTag => ({ uid: i.uid, role: i.role, name: i.name, photoURL: i.photoURL });
 export const artistIdentity = (a: ArtistProfile): Identity => ({ uid: a.id, role: "artist", name: a.name, photoURL: a.photoURL, city: a.city });
 export const venueIdentity = (v: VenueProfile): Identity => ({ uid: v.id, role: "venue", name: v.name, photoURL: v.photoURL, city: v.city });
+export const labelIdentity = (l: LabelProfile): Identity => ({ uid: l.id, role: "label", name: l.name, photoURL: l.photoURL, city: l.city });
 
 export type PostKind = "update" | "opening" | "available";
 export const postKindLabel: Record<PostKind, string> = { update: "Post", opening: "Gig opening", available: "Open date" };
 export const postKindOf = (s: unknown): PostKind => (s === "opening" || s === "available" ? s : "update");
 /** Venues post openings; artists post open dates. Both can post updates. */
-export const allowedKinds = (r: Role): PostKind[] => (r === "venue" ? ["update", "opening"] : ["update", "available"]);
+/** Venues post openings; artists post open dates. Everyone can post updates (labels only those). */
+export const allowedKinds = (r: Role): PostKind[] =>
+  (r === "venue" ? ["update", "opening"] : r === "artist" ? ["update", "available"] : ["update"]);
 
 /** Where a post happened, picked on the map (no GPS: the poster chooses the place). */
 export interface PostPlace {
@@ -125,7 +128,9 @@ export const isTagged = (p: Post, uid: string) => (p.tagged ?? []).includes(uid)
 export function postProblems(p: Post, hasPhoto = false, now = new Date()): string[] {
   const out: string[] = [];
   if (!allowedKinds(p.authorRole).includes(p.kind)) {
-    out.push(p.authorRole === "venue" ? "Venues post gig openings, not open dates." : "Artists post open dates, not gig openings.");
+    out.push(p.authorRole === "venue" ? "Venues post gig openings, not open dates."
+      : p.authorRole === "artist" ? "Artists post open dates, not gig openings."
+      : "Labels post updates, not gig openings or open dates.");
   }
   if (p.kind === "update" && !p.text.trim() && !p.link.trim() && mediaItems(p).length === 0 && !hasPhoto) {
     out.push("Write something, or add a link, a photo or a video.");
@@ -214,7 +219,7 @@ export function makeReview(b: Booking, me: string, stars: number, text: string):
   if (me !== b.venueId && me !== b.artistId) return null;
   const venue = me === b.venueId;
   return {
-    id: reviewDocId(b.id, me), bookingId: b.id, reviewer: me, reviewerRole: venue ? "venue" : "artist",
+    id: reviewDocId(b.id, me), bookingId: b.id, reviewer: me, reviewerRole: venue ? booker(b) : "artist",
     reviewerName: venue ? b.venueName : b.artistName, subject: otherParty(b, me), stars: clamp(Math.round(stars), 1, 5),
     text: clipped(text, 1000), at: new Date(),
   };
@@ -252,7 +257,8 @@ export function trackRecord(reviews: Review[], subjectRole: Role) {
   if (gigs > 0) {
     const parts = [gigs === 1 ? "1 gig on Artist Sphere" : `${gigs} gigs on Artist Sphere`];
     if (repeatPartners > 0) {
-      const who = subjectRole === "venue" ? "artist" : "venue";
+      // On an artist's page the partners are venues (or labels); on a venue's or label's, artists.
+      const who = subjectRole === "artist" ? "venue" : "artist";
       parts.push(repeatPartners === 1 ? `1 ${who} rebooked` : `${repeatPartners} ${who}s rebooked`);
     }
     label = parts.join(" · ");
@@ -303,13 +309,15 @@ export const Feed = {
   },
 };
 
-/** Finding people to tag in a post: published artists and venues whose name matches. */
+/** Finding people to tag in a post: published artists, venues and labels whose name matches. */
 export const Tagging = {
-  candidates(artists: ArtistProfile[], venues: VenueProfile[], text: string, me: string, blocked: Set<string>, limit = 50): PostTag[] {
+  candidates(artists: ArtistProfile[], venues: VenueProfile[], text: string, me: string, blocked: Set<string>, limit = 50,
+    labels: LabelProfile[] = []): PostTag[] {
     const w = searchKey(text).split(" ").filter(Boolean);
     const people = [
       ...artists.filter((a) => a.published).map((a) => tagOf(artistIdentity(a))),
       ...venues.filter((v) => v.published).map((v) => tagOf(venueIdentity(v))),
+      ...labels.filter((l) => l.published).map((l) => tagOf(labelIdentity(l))),
     ];
     const seen = new Set<string>();
     const hits = people.filter((t) => {
