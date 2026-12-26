@@ -29,6 +29,20 @@ struct GigBookApp: App {
         }
         UITabBar.appearance().standardAppearance = tabs
         UITabBar.appearance().scrollEdgeAppearance = tabs
+        // Screen titles in the wide headline face (Font.display in Brand.swift).
+        let large = UIFont.display(32, .heavy, relativeTo: .largeTitle)
+        let inline = UIFont.display(17, .bold, relativeTo: .headline)
+        let solid = UINavigationBarAppearance()
+        solid.configureWithDefaultBackground()
+        let clear = UINavigationBarAppearance()
+        clear.configureWithTransparentBackground()
+        for bar in [solid, clear] {
+            bar.largeTitleTextAttributes = [.font: large, .foregroundColor: UIColor.white]
+            bar.titleTextAttributes = [.font: inline, .foregroundColor: UIColor.white]
+        }
+        UINavigationBar.appearance().standardAppearance = solid
+        UINavigationBar.appearance().compactAppearance = solid
+        UINavigationBar.appearance().scrollEdgeAppearance = clear
         _session = StateObject(wrappedValue: Session())
     }
 

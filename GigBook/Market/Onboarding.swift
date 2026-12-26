@@ -29,7 +29,7 @@ struct WelcomeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .accessibilityLabel("Artist Sphere logo")
                 VStack(spacing: 8) {
-                    Text("Artist Sphere").font(.largeTitle.bold())
+                    Text("Artist Sphere").font(.display(34, .heavy, relativeTo: .largeTitle))
                     Text("The network for artists, venues, labels and the fans who go to their shows.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color.textSecondary)

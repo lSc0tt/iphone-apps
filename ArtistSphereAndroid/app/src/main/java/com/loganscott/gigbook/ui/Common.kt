@@ -108,6 +108,27 @@ val TextSecondary = Color(0xFFF0BFD8)
 /** The edge of a selected or featured card: primary pink at 45%. */
 val GlowRing = Color(0x73FF2E93)
 
+/** Archivo Expanded (res/font, OFL licence): the wide headline face from the redesign
+ *  (branding/redesign/board.png). Body text stays in the system font. */
+val ArchivoExpanded = androidx.compose.ui.text.font.FontFamily(
+    androidx.compose.ui.text.font.Font(com.loganscott.gigbook.R.font.archivo_expanded_bold, androidx.compose.ui.text.font.FontWeight.Bold),
+    androidx.compose.ui.text.font.Font(com.loganscott.gigbook.R.font.archivo_expanded_extrabold, androidx.compose.ui.text.font.FontWeight.ExtraBold),
+    androidx.compose.ui.text.font.Font(com.loganscott.gigbook.R.font.archivo_expanded_black, androidx.compose.ui.text.font.FontWeight.Black),
+)
+
+private val BaseType = androidx.compose.material3.Typography()
+
+/** Headlines and screen titles in Archivo Expanded; everything else as Material's defaults. */
+val ArtistSphereType = BaseType.copy(
+    displayLarge = BaseType.displayLarge.copy(fontFamily = ArchivoExpanded, fontWeight = androidx.compose.ui.text.font.FontWeight.Black),
+    displayMedium = BaseType.displayMedium.copy(fontFamily = ArchivoExpanded, fontWeight = androidx.compose.ui.text.font.FontWeight.Black),
+    displaySmall = BaseType.displaySmall.copy(fontFamily = ArchivoExpanded, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold),
+    headlineLarge = BaseType.headlineLarge.copy(fontFamily = ArchivoExpanded, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold),
+    headlineMedium = BaseType.headlineMedium.copy(fontFamily = ArchivoExpanded, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold),
+    headlineSmall = BaseType.headlineSmall.copy(fontFamily = ArchivoExpanded, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold),
+    titleLarge = BaseType.titleLarge.copy(fontFamily = ArchivoExpanded, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold),
+)
+
 @Composable
 fun ArtistSphereTheme(content: @Composable () -> Unit) {
     // Always the black-and-pink dark look, whatever the phone's setting, like the iPhone app.
@@ -123,7 +144,7 @@ fun ArtistSphereTheme(content: @Composable () -> Unit) {
         primaryContainer = PinkSoft, onPrimaryContainer = Pink,
         secondaryContainer = Raised, onSecondaryContainer = Color(0xFFF4F4F4),
     )
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = scheme, typography = ArtistSphereType, content = content)
 }
 
 /**

@@ -6,8 +6,8 @@
 //  3. Opens the app when a notification is clicked.
 // No Firebase code is loaded here: FCM's web push payload is read directly.
 
-const CACHE = "artistsphere-app-v1";
-const SHELL = ["/app", "/app/manifest.webmanifest", "/app/icons/icon-512.png", "/app/mark.svg", "/app/fredoka-latin.woff2"];
+const CACHE = "artistsphere-app-v2";
+const SHELL = ["/app", "/app/manifest.webmanifest", "/app/icons/icon-512.png", "/app/mark.svg", "/app/archivo-latin.woff2"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

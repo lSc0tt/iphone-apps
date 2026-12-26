@@ -45,3 +45,26 @@ extension LinearGradient {
     /// The fade: primary pink to magenta.
     static let brandFade = LinearGradient(colors: [Color.brand, Color.neonMagenta], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
+
+/// Headlines in Archivo Expanded (GigBook/Fonts, OFL licence): the wide, poster-like face from the
+/// redesign (branding/redesign/board.png). Body text stays in the system font. Sizes scale with the
+/// user's text size, relative to `style`.
+extension Font {
+    enum DisplayWeight: String {
+        case bold = "ArchivoExpanded-Bold"
+        case heavy = "ArchivoExpanded-ExtraBold"
+        case black = "ArchivoExpanded-Black"
+    }
+
+    static func display(_ size: CGFloat, _ weight: DisplayWeight = .heavy, relativeTo style: Font.TextStyle = .title) -> Font {
+        .custom(weight.rawValue, size: size, relativeTo: style)
+    }
+}
+
+extension UIFont {
+    /// The same headline face for UIKit (navigation bar titles), scaled for the user's text size.
+    static func display(_ size: CGFloat, _ weight: Font.DisplayWeight = .heavy, relativeTo style: UIFont.TextStyle = .title1) -> UIFont {
+        let base = UIFont(name: weight.rawValue, size: size) ?? .systemFont(ofSize: size, weight: .heavy)
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: base)
+    }
+}

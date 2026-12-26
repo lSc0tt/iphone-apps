@@ -146,6 +146,8 @@ targets:
           UIImageRespectsSafeAreaInsets: true
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Archivo Expanded for headlines (GigBook/Fonts, OFL licence; Font.display in Brand.swift).
+        UIAppFonts: [ArchivoExpanded-Bold.ttf, ArchivoExpanded-ExtraBold.ttf, ArchivoExpanded-Black.ttf]
         # Always dark (black and pink), whatever the phone's light/dark setting.
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false

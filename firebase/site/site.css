@@ -1,12 +1,14 @@
 /* Artist Sphere website. One stylesheet for every page. */
 
-/* Fredoka, hosted here (Latin letters only) so pages make no request to Google. */
+/* Archivo (OFL), hosted here (Latin letters only) so pages make no request to Google. Variable
+   width and weight; headlines use its widest cut, like the apps. */
 @font-face {
-  font-family: "Fredoka";
+  font-family: "Archivo";
   font-style: normal;
-  font-weight: 500 700;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
   font-display: swap;
-  src: url("/fonts/fredoka-latin.woff2") format("woff2");
+  src: url("/fonts/archivo-latin.woff2") format("woff2");
 }
 
 :root {
@@ -17,7 +19,7 @@
   --line: #2c2c2e;
   --hover: #1c1c1e;
   --side: 248px;
-  --round: "Fredoka", -apple-system, system-ui, sans-serif;
+  --round: "Archivo", -apple-system, system-ui, sans-serif;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -27,7 +29,7 @@ body {
   font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-h1, h2, h3, summary, .brand { font-family: var(--round); font-synthesis: none; }
+h1, h2, h3, summary, .brand { font-family: var(--round); font-stretch: 125%; font-synthesis: none; }
 a { color: var(--pink); }
 img, svg { display: block; }
 a:focus-visible, button:focus-visible, summary:focus-visible {

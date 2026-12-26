@@ -2,12 +2,15 @@
    Brand.swift (branding/Neon Afterhours Theme Design Board.png). Hot pink on black, black text on
    pink, a magenta flash for likes and badges, laser cyan for unread dots and map pins. */
 
+/* Archivo (OFL), variable width and weight, Latin letters only: the redesign's headline face
+   (branding/redesign/board.png), used at its widest for headlines. */
 @font-face {
-  font-family: "Fredoka";
+  font-family: "Archivo";
   font-style: normal;
-  font-weight: 500 700;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
   font-display: swap;
-  src: url("/app/fredoka-latin.woff2") format("woff2");
+  src: url("/app/archivo-latin.woff2") format("woff2");
 }
 
 :root {
@@ -37,7 +40,7 @@
   --bad: #ff453a;
   --info: #64a8ff;
   --gold: #ffc107;
-  --round: "Fredoka", -apple-system, system-ui, sans-serif;
+  --round: "Archivo", -apple-system, system-ui, sans-serif;
   --side: 244px;
   color-scheme: dark;
 }
@@ -60,7 +63,7 @@ img { display: block; }
 p { margin: 0; }
 hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 8px 0; }
 :focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; border-radius: 8px; }
-h1, h2, h3, .brand, .title { font-family: var(--round); font-synthesis: none; }
+h1, h2, h3, .brand, .title { font-family: var(--round); font-stretch: 125%; font-weight: 800; letter-spacing: -0.01em; font-synthesis: none; }
 
 /* Helpers */
 .grow { flex: 1; min-width: 0; }
