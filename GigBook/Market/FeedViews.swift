@@ -59,7 +59,7 @@ struct FeedView: View {
                     Task { await load() }
                 }
             }
-            .navigationTitle("Artist Sphere")
+            .homeLogoTitle()
             .appRoutes()
             // Activity on the left; finding artists and venues (what the Discover tab was) on the
             // right. Posting is on your own profile; messages are their own tab.

@@ -635,6 +635,10 @@ struct VenueProfileView: View {
     @StateObject private var stats: ProfileSocial
     @State private var pitching = false
     @State private var composing = false
+    /// A venue page made from public listings, with no picture of its own: the main photo on its
+    /// Google listing (the same one its map card shows), loaded when the page opens. Google's photo
+    /// links expire and can't be stored, so it's fetched each time rather than saved on the page.
+    @State private var googlePhoto = ""
 
     init(venue: VenueProfile, onEdit: (() -> Void)? = nil) {
         self.venue = venue
@@ -644,8 +648,14 @@ struct VenueProfileView: View {
 
     private var isMine: Bool { session.uid == venue.id }
 
+    private var identity: Identity {
+        var i = venue.identity
+        if i.photoURL.isEmpty { i.photoURL = googlePhoto }
+        return i
+    }
+
     var body: some View {
-        ProfilePage(identity: venue.identity,
+        ProfilePage(identity: identity,
                     subtitle: [venue.kind.label, venue.city].filter { !$0.isEmpty }.joined(separator: " · "),
                     headline: venue.capacity > 0 ? "Capacity \(venue.capacity)" : "",
                     bio: venue.about, genres: venue.genres, work: venue.work, workTitle: "The room", stats: stats) {
@@ -680,6 +690,11 @@ struct VenueProfileView: View {
         // Once, not again each time you come back from a post or event (that reload redrew the
         // grid under you and could jump the page). Pull down to refresh.
         .task { if !stats.loaded { await stats.load(blocked: session.blocked) } }
+        .task(id: venue.id) {
+            guard venue.isUnclaimed, venue.photoURL.isEmpty, googlePhoto.isEmpty else { return }
+            if let hit = PlaceDetails.cached(id: nil, venueId: venue.id) { googlePhoto = hit.photos.first?.url.absoluteString ?? ""; return }
+            googlePhoto = (try? await PlaceDetails.load(venueId: venue.id))?.photos.first?.url.absoluteString ?? ""
+        }
         .refreshable { await stats.load(blocked: session.blocked) }
         .navigationDestination(item: $stats.showing) { mode in
             FollowList(uid: venue.id, mode: mode)

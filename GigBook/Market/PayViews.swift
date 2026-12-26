@@ -103,7 +103,7 @@ struct PayView: View {
             List { Group { paySections }
                 .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
-            .navigationTitle("Pay")
+            .tabRootTitle("Pay", hidden: !embedded)
             .refreshable { await refresh() }
             // The form opens once the picker has gone (two sheets can't overlap).
             .sheet(isPresented: $choosing, onDismiss: {

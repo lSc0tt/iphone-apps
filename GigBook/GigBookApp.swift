@@ -257,7 +257,7 @@ struct LabelTabs: View {
                 .tabItem { Label("Discover", systemImage: "magnifyingglass") }
             MessagesTab()
             NavigationStack {
-                BookingsList()
+                BookingsList(isTab: true)
                     .toolbar {
                         ToolbarItem(placement: .primaryAction) {
                             NavigationLink {
@@ -313,7 +313,7 @@ struct MoneyTab: View {
                 }
                 .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
-            .navigationTitle("Gigs & Pay")
+            .tabRootTitle("Gigs & Pay")
             .refreshable { _ = try? await Pay.refreshPayouts() }
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 if let g = gigs.first(where: { $0.persistentModelID == id }) { GigEditor(gig: g, isNew: false) }

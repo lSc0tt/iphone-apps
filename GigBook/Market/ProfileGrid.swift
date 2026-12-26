@@ -79,7 +79,10 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
     /// A band across the top: their first photo of their work, or their stage-light art, fading
     /// into black so the avatar can sit over its lower edge.
     private var cover: some View {
-        let photo = work.first { $0.kind == .photo }.flatMap { URL(string: $0.url) }
+        // Their first work photo; for a venue with none, its profile picture (for venues made from
+        // public listings, the Google photo).
+        let link = work.first { $0.kind == .photo }?.url ?? (identity.role == .venue ? identity.photoURL : "")
+        let photo = link.isEmpty ? nil : URL(string: link)
         return Group {
             if let photo {
                 AsyncImage(url: photo) { img in img.resizable().scaledToFill() } placeholder: { StageArt(seed: identity.name) }

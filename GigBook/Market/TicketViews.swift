@@ -210,7 +210,7 @@ struct MyTicketsView: View {
             .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
         .overlay { if !model.loaded { ProgressView() } }
-        .navigationTitle("Your tickets")
+        .tabRootTitle("Your tickets")
         // Once, not again each time you come back from a ticket (pull down to refresh).
         .task { if !model.loaded { await model.load() } }
         .refreshable { await model.load() }

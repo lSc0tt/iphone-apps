@@ -79,7 +79,7 @@ struct GigsView: View {
             List { Group { gigSections }
                 .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
             }
-            .navigationTitle(embedded ? "Gigs" : "Artist Sphere")
+            .tabRootTitle(embedded ? "Gigs" : "Artist Sphere", hidden: !embedded)
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 if let g = gigs.first(where: { $0.persistentModelID == id }) { GigEditor(gig: g, isNew: false) }
             }

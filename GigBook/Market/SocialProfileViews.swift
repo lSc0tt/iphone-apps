@@ -381,7 +381,7 @@ struct DiscoverView: View {
                     }
                     if let top = shown.first {
                         // The first result as a big picture card (branding/redesign/board.png).
-                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.capacity > 0 ? "\(top.capacity) cap" : ""].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: "Featured")
+                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.capacity > 0 ? "\(top.capacity) cap" : ""].filter { !$0.isEmpty }.joined(separator: " · "), url: top.shownPhotoURL, tag: "Featured")
                             .background(NavigationLink("", destination: VenueProfileView(venue: top)).opacity(0))
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                             .listRowBackground(Color.clear)
@@ -414,7 +414,7 @@ struct DiscoverView: View {
           }
         }
             .searchable(text: $text, prompt: Text(tab == .venues ? "Venue, city or genre" : tab == .labels ? "Label, city, genre or artist" : "Name, genre or style"))
-            .navigationTitle("Discover")
+            .tabRootTitle("Discover", hidden: !embedded)
             .toolbar {
                 // Labels are searched by name, city, genre and roster, with the Taking demos switch.
                 if tab != .labels {
@@ -511,7 +511,7 @@ struct VenueRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Thumb(url: venue.photoURL, name: venue.name)
+            Thumb(url: venue.shownPhotoURL, name: venue.name)
             VStack(alignment: .leading, spacing: 2) {
                 Text(venue.name).font(.headline)
                 Text([venue.kind.label, venue.city, venue.isUnclaimed ? "Not on Artist Sphere yet" : ""]

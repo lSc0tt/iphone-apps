@@ -323,7 +323,7 @@ struct BookingRequestForm: View {
 /// The venues' Requests tab.
 struct BookingsInbox: View {
     var body: some View {
-        NavigationStack { BookingsList().appRoutes() }
+        NavigationStack { BookingsList(isTab: true).appRoutes() }
     }
 }
 
@@ -332,6 +332,8 @@ struct BookingsInbox: View {
 struct BookingsList: View {
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var model: BookingsModel
+    /// Its own tab (no title across the top), rather than pushed inside another tab.
+    var isTab = false
 
     var body: some View {
         let me = session.uid ?? ""
@@ -356,7 +358,7 @@ struct BookingsList: View {
             }
             .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
         }
-        .navigationTitle("Requests")
+        .tabRootTitle("Requests", hidden: isTab)
         .navigationDestination(for: BookingLink.self) { link in
             if let b = model.all.first(where: { $0.id == link.id }) { BookingDetail(booking: b) }
         }

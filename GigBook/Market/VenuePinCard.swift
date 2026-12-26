@@ -504,3 +504,12 @@ private struct FlowRow: Layout {
         }
     }
 }
+
+extension VenueProfile {
+    /// Their own picture; for a page made from public listings with none, its Google photo if this
+    /// session already loaded it (from its map card or page). Never asks Google itself.
+    @MainActor var shownPhotoURL: String {
+        if !photoURL.isEmpty || !isUnclaimed { return photoURL }
+        return PlaceDetails.cached(id: nil, venueId: id)?.photos.first?.url.absoluteString ?? ""
+    }
+}

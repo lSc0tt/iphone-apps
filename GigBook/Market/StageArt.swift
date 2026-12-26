@@ -185,3 +185,30 @@ struct FeatureCard: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+extension View {
+    /// A main tab's page: no title across the top (the tab bar already says where you are). The
+    /// title is still set, so pages opened from it say it on their back button. `hidden: false`
+    /// shows it as usual, for the same screen pushed inside another tab.
+    func tabRootTitle(_ title: String, hidden: Bool = true) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(hidden ? .inline : .automatic)
+            .toolbar {
+                if hidden {
+                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                }
+            }
+    }
+
+    /// Home's top bar: the Artist Sphere logo in the middle instead of a title.
+    func homeLogoTitle() -> some View {
+        navigationTitle("Artist Sphere")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Image("Logo").resizable().scaledToFit().frame(height: 36)
+                        .accessibilityLabel("Artist Sphere")
+                }
+            }
+    }
+}

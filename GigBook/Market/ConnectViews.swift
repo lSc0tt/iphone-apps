@@ -65,7 +65,7 @@ struct InboxView: View {
                 ContentUnavailableView.search(text: search)
             }
         }
-        .navigationTitle("Messages")
+        .tabRootTitle("Messages")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { composing = true } label: { Image(systemName: "plus") }
