@@ -506,31 +506,25 @@ struct DiscoverView: View {
     }
 }
 
-/// Discover's first venue as a big picture card, with its Google photo for a page made from public
-/// listings (loaded as for VenueRow).
+/// Discover's first venue as a big picture card.
 struct VenueFeatureCard: View {
     let venue: VenueProfile
-    @State private var googlePhoto = ""
 
     var body: some View {
         FeatureCard(title: venue.name,
                     subtitle: [venue.kind.label, venue.city, venue.capacity > 0 ? "\(venue.capacity) cap" : ""].filter { !$0.isEmpty }.joined(separator: " · "),
-                    url: googlePhoto.isEmpty ? venue.shownPhotoURL : googlePhoto, tag: "Featured")
-            .task(id: venue.id) { googlePhoto = await venue.loadGooglePhoto() }
+                    url: venue.photoURL, tag: "Featured")
     }
 }
 
 struct VenueRow: View {
     let venue: VenueProfile
-    /// For a page made from public listings with no picture: its Google photo, loaded when the row
-    /// scrolls into view (the list only builds rows on screen). Shared with its page and map card,
-    /// so opening it afterwards doesn't ask Google again.
-    @State private var googlePhoto = ""
 
     var body: some View {
         HStack(spacing: 12) {
-            Thumb(url: googlePhoto.isEmpty ? venue.shownPhotoURL : googlePhoto, name: venue.name)
-                .task(id: venue.id) { googlePhoto = await venue.loadGooglePhoto() }
+            // Their own picture; venues made from public listings got one saved from their website
+            // (tools/venue-photos.mjs).
+            Thumb(url: venue.photoURL, name: venue.name)
             VStack(alignment: .leading, spacing: 2) {
                 Text(venue.name).font(.headline)
                 Text([venue.kind.label, venue.city, venue.isUnclaimed ? "Not on Artist Sphere yet" : ""]
