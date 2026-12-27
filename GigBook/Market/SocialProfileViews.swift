@@ -381,7 +381,7 @@ struct DiscoverView: View {
                     }
                     if let top = shown.first {
                         // The first result as a big picture card (branding/redesign/board.png).
-                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.capacity > 0 ? "\(top.capacity) cap" : ""].filter { !$0.isEmpty }.joined(separator: " · "), url: top.shownPhotoURL, tag: "Featured")
+                        VenueFeatureCard(venue: top)
                             .background(NavigationLink("", destination: VenueProfileView(venue: top)).opacity(0))
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                             .listRowBackground(Color.clear)
@@ -506,12 +506,31 @@ struct DiscoverView: View {
     }
 }
 
+/// Discover's first venue as a big picture card, with its Google photo for a page made from public
+/// listings (loaded as for VenueRow).
+struct VenueFeatureCard: View {
+    let venue: VenueProfile
+    @State private var googlePhoto = ""
+
+    var body: some View {
+        FeatureCard(title: venue.name,
+                    subtitle: [venue.kind.label, venue.city, venue.capacity > 0 ? "\(venue.capacity) cap" : ""].filter { !$0.isEmpty }.joined(separator: " · "),
+                    url: googlePhoto.isEmpty ? venue.shownPhotoURL : googlePhoto, tag: "Featured")
+            .task(id: venue.id) { googlePhoto = await venue.loadGooglePhoto() }
+    }
+}
+
 struct VenueRow: View {
     let venue: VenueProfile
+    /// For a page made from public listings with no picture: its Google photo, loaded when the row
+    /// scrolls into view (the list only builds rows on screen). Shared with its page and map card,
+    /// so opening it afterwards doesn't ask Google again.
+    @State private var googlePhoto = ""
 
     var body: some View {
         HStack(spacing: 12) {
-            Thumb(url: venue.shownPhotoURL, name: venue.name)
+            Thumb(url: googlePhoto.isEmpty ? venue.shownPhotoURL : googlePhoto, name: venue.name)
+                .task(id: venue.id) { googlePhoto = await venue.loadGooglePhoto() }
             VStack(alignment: .leading, spacing: 2) {
                 Text(venue.name).font(.headline)
                 Text([venue.kind.label, venue.city, venue.isUnclaimed ? "Not on Artist Sphere yet" : ""]

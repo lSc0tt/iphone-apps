@@ -512,4 +512,12 @@ extension VenueProfile {
         if !photoURL.isEmpty || !isUnclaimed { return photoURL }
         return PlaceDetails.cached(id: nil, venueId: id)?.photos.first?.url.absoluteString ?? ""
     }
+
+    /// The Google photo for a page made from public listings with no picture of its own (loading
+    /// its Google details if this session hasn't yet); "" for everyone else or if there's none.
+    @MainActor func loadGooglePhoto() async -> String {
+        guard isUnclaimed, photoURL.isEmpty else { return "" }
+        if let hit = PlaceDetails.cached(id: nil, venueId: id) { return hit.photos.first?.url.absoluteString ?? "" }
+        return (try? await PlaceDetails.load(venueId: id))?.photos.first?.url.absoluteString ?? ""
+    }
 }
