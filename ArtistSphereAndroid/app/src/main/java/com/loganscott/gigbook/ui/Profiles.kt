@@ -474,11 +474,11 @@ private fun Count(n: Int, one: String, many: String, loaded: Boolean, modifier: 
 /** Shown on a venue page we made from public listings, in place of the follow, message and request
  *  buttons, until the venue claims it. */
 @Composable
-private fun UnclaimedVenueNote() {
+private fun UnclaimedVenueNote(who: String = "venue", opens: String = "Requests and messages open") {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Not on Artist Sphere yet", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-        Footnote("We made this page from public listings. Requests and messages open once the venue claims it. Until then, reach them with the contact details below.")
+        Footnote("We made this page from public listings. $opens once the $who claims it. Until then, reach them with the contact details below.")
     }
 }
 
@@ -734,6 +734,8 @@ fun LabelProfileView(label: LabelProfile, onEdit: (() -> Unit)? = null, extraAct
                 if (onEdit != null) OwnProfileButtons("Edit label", label.published, "Visible on Artist Sphere" to "Hidden from Artist Sphere", onEdit) {
                     nav.push { ComposeScreen { stats.added(it); stats.tab = ProfileTab.POSTS } }
                 }
+            } else if (label.unclaimed) {
+                UnclaimedVenueNote("label", "Messages and demos open")
             } else {
                 FollowButtons(stats, label.identity)
                 if (Session.role == Role.ARTIST && label.acceptingDemos) {

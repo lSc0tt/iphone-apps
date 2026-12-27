@@ -262,10 +262,10 @@ private fun LabelRow(l: LabelProfile, onClick: () -> Unit) {
         Thumb(l.photoURL, l.name)
         Column(Modifier.weight(1f)) {
             Text(l.name, fontWeight = FontWeight.Bold)
-            Footnote(listOf(l.kind.label, l.city).filter { it.isNotEmpty() }.joinToString(" · "))
+            Footnote(listOf(l.kind.label, l.city, if (l.unclaimed) "Not on Artist Sphere yet" else "").filter { it.isNotEmpty() }.joinToString(" · "))
             if (l.genres.isNotEmpty()) Footnote(l.genres.take(3).joinToString(", "))
         }
-        if (l.acceptingDemos) Text("Demos open", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+        if (l.acceptingDemos && !l.unclaimed) Text("Demos open", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
     }
 }
 

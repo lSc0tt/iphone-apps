@@ -271,11 +271,11 @@ export function ArtistProfileView({ artist, onEdit, extraActions }: { artist: Ar
 /** A venue's page, with its contact details and location under About. */
 /** Shown on a venue page we made from public listings, in place of the follow, message and request
  * buttons, until the venue claims it. */
-function UnclaimedVenueNote() {
+function UnclaimedVenueNote({ who = "venue", opens = "Requests and messages open" }: { who?: string; opens?: string }) {
   return (
     <div class="callout unclaimed">
       <span class="grow"><b class="block">Not on Artist Sphere yet</b>
-        <small class="muted">We made this page from public listings. Requests and messages open once the venue claims it. Until then, reach them with the contact details below.</small></span>
+        <small class="muted">We made this page from public listings. {opens} once the {who} claims it. Until then, reach them with the contact details below.</small></span>
     </div>
   );
 }
@@ -666,7 +666,9 @@ export function LabelProfileView({ label, onEdit, extraActions }: { label: Label
       actions={(stats, setStats) => isMine ? (onEdit && (
         <OwnProfileButtons edit="Edit label" listed={label.published} text={["Visible on Artist Sphere", "Hidden from Artist Sphere"]} onEdit={onEdit}
           onCompose={() => nav.push(() => <ComposeScreen onPosted={(p) => setStats({ ...stats, posts: [p, ...stats.posts], postCount: stats.postCount + 1, tab: "posts" })} />)} />
-      )) : (
+      )) : label.unclaimed ? (
+        <UnclaimedVenueNote who="label" opens="Messages and demos open" />
+      ) : (
         <>
           <FollowButtons stats={stats} setStats={setStats} target={id} />
           {Session.role === "artist" && label.acceptingDemos && (

@@ -268,10 +268,10 @@ function LabelRow({ l, onClick }: { l: LabelProfile; onClick: () => void }) {
       <Thumb url={l.photoURL} name={l.name} />
       <span class="grow">
         <b>{l.name}</b>
-        <small class="muted block">{[labelKindLabel(l.kind), l.city].filter(Boolean).join(" · ")}</small>
+        <small class="muted block">{[labelKindLabel(l.kind), l.city, l.unclaimed ? "Not on Artist Sphere yet" : ""].filter(Boolean).join(" · ")}</small>
         {l.genres.length > 0 && <small class="muted block">{l.genres.slice(0, 3).join(", ")}</small>}
       </span>
-      {l.acceptingDemos && <span class="end"><b class="small ok">Demos open</b></span>}
+      {l.acceptingDemos && !l.unclaimed && <span class="end"><b class="small ok">Demos open</b></span>}
     </button>
   );
 }

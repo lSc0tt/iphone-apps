@@ -91,6 +91,7 @@ object Codec {
         m.strings("roster"), m.b("acceptingDemos", true), m.s("demoNotes"), m.s("photoURL"),
         m["portfolio"]?.let { m.list("portfolio").map(::item) }, m.s("contactName"), m.s("phone"), m.s("email"),
         m.s("website"), m.s("instagram"), m.s("soundcloud"), m.s("spotify"), m.b("published", true), m.now("updatedAt"),
+        m["unclaimed"] == true,
     )
 
     fun labelMap(l: LabelProfile): Map<String, Any?> = buildMap {

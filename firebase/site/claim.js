@@ -58,7 +58,7 @@
     }).catch(function (e2) {
       show(e2.message);
       button.disabled = false;
-      button.textContent = "Claim venue";
+      button.textContent = "Claim page";
     });
   });
 })();

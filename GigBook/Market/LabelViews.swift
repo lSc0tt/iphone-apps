@@ -184,6 +184,8 @@ struct LabelProfileView: View {
                                       listedText: ("Visible on Artist Sphere", "Hidden from Artist Sphere"),
                                       onEdit: onEdit, onCompose: { composing = true })
                 }
+            } else if label.isUnclaimed {
+                UnclaimedVenueNote(who: "label", opens: "Messages and demos open")
             } else {
                 FollowButtons(stats: stats, target: label.identity)
                 if session.role == .artist && label.acceptingDemos {
@@ -349,14 +351,14 @@ struct LabelRow: View {
             Thumb(url: label.photoURL, name: label.name)
             VStack(alignment: .leading, spacing: 2) {
                 Text(label.name).font(.headline)
-                Text([label.kind.label, label.city].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([label.kind.label, label.city, label.isUnclaimed ? "Not on Artist Sphere yet" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Color.textSecondary)
                 if !label.genres.isEmpty {
                     Text(label.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(Color.textSecondary)
                 }
             }
             Spacer()
-            if label.acceptingDemos {
+            if label.acceptingDemos && !label.isUnclaimed {
                 Text("Demos open")
                     .font(.caption2.bold())
                     .foregroundStyle(Color.green)

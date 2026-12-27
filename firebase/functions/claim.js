@@ -8,7 +8,8 @@
 // they sign in to the app like anyone else.
 //
 // Firestore (no app access, see firestore.rules):
-//   venueClaims/{sha256 of the code}  { uid, name, createdAt, claimingAt? }
+//   venueClaims/{sha256 of the code}  { uid, name, kind?, createdAt, claimingAt? }
+// `kind: "label"` for label pages (tools/seed-labels.mjs), which live in labels/{uid}; otherwise a venue.
 //
 // Routes, through the artistsphere.app/api/claim/** rewrite (same origin, so the site's CSP allows it):
 //   POST /api/claim/check  { code }                    -> { name }
@@ -46,7 +47,7 @@ module.exports = ({ db }) => {
     if (normalizeCode(code).length !== CODE_LENGTH) throw bad("Claim codes are 10 letters and numbers, like ABCDE-FGH23.");
     const ref = db.doc(`venueClaims/${hashCode(code)}`);
     const snap = await ref.get();
-    if (!snap.exists) throw new HttpsError("not-found", "That code doesn't match a venue. Check it and try again.");
+    if (!snap.exists) throw new HttpsError("not-found", "That code doesn't match a venue or label. Check it and try again.");
     return { ref, claim: snap.data() };
   }
 
@@ -68,7 +69,7 @@ module.exports = ({ db }) => {
       const snap = await t.get(ref);
       if (!snap.exists) throw new HttpsError("not-found", "That code was just used.");
       const at = snap.get("claimingAt");
-      if (at && at.toMillis() > Date.now() - 60 * 1000) throw new HttpsError("aborted", "Someone is claiming this venue right now. Try again in a minute.");
+      if (at && at.toMillis() > Date.now() - 60 * 1000) throw new HttpsError("aborted", "Someone is claiming this page right now. Try again in a minute.");
       t.update(ref, { claimingAt: FieldValue.serverTimestamp() });
       return snap.data();
     });
@@ -79,7 +80,7 @@ module.exports = ({ db }) => {
       await ref.update({ claimingAt: FieldValue.delete() }).catch(() => {});
       if (e.code === "auth/email-already-exists") {
         throw new HttpsError("already-exists",
-          "That email already has an Artist Sphere account. Use a different email, or write to contact@artistsphere.app and we'll move the venue to your account.");
+          "That email already has an Artist Sphere account. Use a different email, or write to contact@artistsphere.app and we'll move the page to your account.");
       }
       if (e.code === "auth/invalid-email") throw bad("Enter a valid email address.");
       if (e.code === "auth/invalid-password") throw bad("Use a password of at least 8 characters.");
@@ -87,10 +88,11 @@ module.exports = ({ db }) => {
     }
 
     const batch = db.batch();
-    batch.update(db.doc(`venues/${held.uid}`), { unclaimed: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
+    const collection = held.kind === "label" ? "labels" : "venues";
+    batch.update(db.doc(`${collection}/${held.uid}`), { unclaimed: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() });
     batch.delete(ref);
     await batch.commit();
-    logger.info("venue claimed", { uid: held.uid, name: held.name });
+    logger.info(`${held.kind === "label" ? "label" : "venue"} claimed`, { uid: held.uid, name: held.name });
     return { ok: true, name: held.name, email };
   }
 

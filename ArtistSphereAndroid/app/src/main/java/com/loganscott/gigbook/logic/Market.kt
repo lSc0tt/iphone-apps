@@ -303,6 +303,12 @@ data class LabelProfile(
     val spotify: String = "",
     val published: Boolean = true,
     val updatedAt: Instant = Instant.now(),
+    /**
+     * Set on label pages we made from public listings (tools/seed-labels.mjs) before the label joined.
+     * Nobody can sign in to them until the label claims it at artistsphere.app/claim; messages and
+     * demos to it are off until then. The app never writes it.
+     */
+    val unclaimed: Boolean = false,
 ) {
     val work get() = portfolio ?: emptyList()
 

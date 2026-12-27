@@ -288,6 +288,10 @@ export interface LabelProfile {
   spotify: string;
   published: boolean;
   updatedAt: Date;
+  /** Set on label pages we made from public listings (tools/seed-labels.mjs) before the label joined.
+   * Nobody can sign in to them until the label claims it; messages and demos are off until then.
+   * The app never writes it. */
+  unclaimed?: boolean;
 }
 
 export const LABEL_MAX_ROSTER = 50;

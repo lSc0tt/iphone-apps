@@ -614,10 +614,14 @@ struct VenueProfileEditor: View {
 /// Shown on a venue page we made from public listings, in place of the follow, message and
 /// request buttons, until the venue claims it.
 struct UnclaimedVenueNote: View {
+    /// "venue" or "label".
+    var who = "venue"
+    var opens = "Requests and messages open"
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Not on Artist Sphere yet", systemImage: "clock").font(.subheadline.bold())
-            Text("We made this page from public listings. Requests and messages open once the venue claims it. Until then, reach them with the contact details below.")
+            Text("We made this page from public listings. \(opens) once the \(who) claims it. Until then, reach them with the contact details below.")
                 .font(.caption).foregroundStyle(Color.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

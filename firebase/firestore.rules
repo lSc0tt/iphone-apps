@@ -15,6 +15,11 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/venues/$(uid))
         && get(/databases/$(database)/documents/venues/$(uid)).data.get('unclaimed', false) == true;
     }
+    // The same for label pages (tools/seed-labels.mjs): no messages (so no demos) until claimed.
+    function unclaimedLabel(uid) {
+      return exists(/databases/$(database)/documents/labels/$(uid))
+        && get(/databases/$(database)/documents/labels/$(uid)).data.get('unclaimed', false) == true;
+    }
     function hasBlocked(uid, other) {
       return exists(userPath(uid)) && get(userPath(uid)).data.get('blocked', []).hasAny([other]);
     }
@@ -534,7 +539,7 @@ service cloud.firestore {
           && roleOf(otherOf(d)) in ['artist', 'venue', 'label', 'fan']
           && !(roleOf(me()) == 'fan' && roleOf(otherOf(d)) == 'fan')
           && !hasBlocked(otherOf(d), me()) && !hasBlocked(me(), otherOf(d))
-          && !unclaimedVenue(otherOf(d))
+          && !unclaimedVenue(otherOf(d)) && !unclaimedLabel(otherOf(d))
           && d.names is map && d.names.keys().hasOnly(d.members)
           && d.photos is map && d.photos.keys().hasOnly(d.members)
           && d.roles is map && d.roles.keys().hasOnly(d.members)

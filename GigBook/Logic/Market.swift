@@ -423,6 +423,12 @@ struct LabelProfile: Codable, Equatable, Identifiable {
     var spotify: String = ""
     var published: Bool = true
     var updatedAt: Date = Date()
+    /// Set on label pages we made from public listings (tools/seed-labels.mjs) before the label
+    /// joined. Nobody can sign in to them until the label claims it at artistsphere.app/claim;
+    /// messages and demos to it are off until then. The app never writes it.
+    var unclaimed: Bool?
+
+    var isUnclaimed: Bool { unclaimed == true }
 
     static let maxRoster = 50
     static let demoNotesLength = 1000
@@ -443,6 +449,7 @@ struct LabelProfile: Codable, Equatable, Identifiable {
     func prepared(uid: String) -> LabelProfile {
         var l = self
         l.id = uid
+        l.unclaimed = nil
         let short: [WritableKeyPath<LabelProfile, String>] = [\.name, \.city, \.contactName, \.phone]
         for k in short {
             l[keyPath: k] = l[keyPath: k].clipped(80)

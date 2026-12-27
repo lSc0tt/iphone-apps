@@ -99,7 +99,7 @@ export const label = (m: Doc): LabelProfile => ({
   demoNotes: s(m, "demoNotes"), photoURL: s(m, "photoURL"), portfolio: m.portfolio != null ? list(m, "portfolio").map(item) : null,
   contactName: s(m, "contactName"), phone: s(m, "phone"), email: s(m, "email"), website: s(m, "website"),
   instagram: s(m, "instagram"), soundcloud: s(m, "soundcloud"), spotify: s(m, "spotify"),
-  published: b(m, "published", true), updatedAt: now(m, "updatedAt"),
+  published: b(m, "published", true), updatedAt: now(m, "updatedAt"), unclaimed: m.unclaimed === true,
 });
 
 export function labelMap(l: LabelProfile): Doc {
