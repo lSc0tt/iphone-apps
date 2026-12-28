@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Stripe, StripeElements } from "@stripe/stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import {
-  ArrowDownLeft, ArrowUpRight, BadgeCheck, CircleAlert, CreditCard, ExternalLink, Landmark, Send, Users,
+  ArrowDownLeft, ArrowUpRight, BadgeCheck, ChevronRight, CircleAlert, CreditCard, ExternalLink, Inbox, Landmark, Send, Users,
 } from "lucide-preact";
 import {
   type Payment, type PayMethod, type PayPerson, PAYMENT_NOTE_LENGTH, PayMath, PayRules, PaymentList, payMethodLabel, payPeople,
@@ -19,12 +19,14 @@ import { Pay, PayModel, type StripeRequest, type StripeResult, stripeDialog } fr
 import { Session, blockedStore } from "../data/session";
 import { useStore, useStores } from "../data/store";
 import {
-  Button, Card, Empty, Field, Footnote, LabeledRow, NumberField, Progress, Screen, SectionTitle, Spinner, fmt, notice,
+  Badge, Button, Card, Empty, Field, Footnote, LabeledRow, NumberField, Progress, Screen, SectionTitle, Spinner, fmt, notice,
   openURL, useBusy, useNav,
 } from "./kit";
 import { PersonRow } from "./media";
 import { EventsScreen, MyTicketsScreen } from "./tickets";
 import { GigButtons, GigSections } from "./gigs";
+import { BookingsList } from "./bookings";
+import { otherParty, waitingOn } from "../logic/market";
 
 /**
  * The artists' Pay tab: one page you scroll, the gig tracker (with booking requests) first and
@@ -44,11 +46,27 @@ export function PayTabScreen() {
   );
 }
 
-/** The Pay tab: set up payouts (to get paid), pay someone you've booked or messaged, tickets, and every payment. */
-export function PayScreen() {
+/**
+ * The Pay tab: set up payouts (to get paid), pay someone you've booked or messaged, tickets, and every
+ * payment. Venues' has their booking requests at the top (`showsRequests`), as artists have on Gigs & Pay.
+ */
+export function PayScreen({ showsRequests = false }: { showsRequests?: boolean }) {
+  const nav = useNav();
+  const blocked = useStore(blockedStore);
+  const bookings = useStore(BookingsModel.all);
+  const waiting = bookings.filter((b) => !blocked.has(otherParty(b, Session.me)) && waitingOn(b, Session.me)).length;
   return (
     <Screen title="Pay" back={false}>
-      <div class="pad column"><PaySections /></div>
+      <div class="pad column">
+        {showsRequests && (
+          <Card>
+            <button class="row tappable" onClick={() => nav.push(() => <BookingsList />)}>
+              <Inbox size={18} /><span class="row-label">Booking requests</span><Badge count={waiting} /><ChevronRight size={18} />
+            </button>
+          </Card>
+        )}
+        <PaySections />
+      </div>
     </Screen>
   );
 }

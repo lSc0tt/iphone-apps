@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -51,7 +52,7 @@ fun PayTabScreen() {
 
 /** The Pay tab: set up payouts (to get paid), pay someone you've booked or messaged, tickets, and every payment. */
 @Composable
-fun PayScreen() {
+fun PayScreen(showsRequests: Boolean = false) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -63,6 +64,18 @@ fun PayScreen() {
 
     Screen("Pay", back = false) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Venues: their booking requests, the way artists have them on Gigs & Pay.
+            if (showsRequests) item {
+                val waiting = BookingsModel.waitingCount(Session.me, Session.blocked)
+                Card {
+                    Row(Modifier.fillMaxWidth().clickable { nav.push { BookingsList() } }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Inbox, null)
+                        Text("  Booking requests", Modifier.weight(1f))
+                        if (waiting > 0) Badge { Text("$waiting") }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    }
+                }
+            }
             paySections(nav, context, scope, busy)
         }
     }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import {
   ArrowUpRight, AudioLines, Bell, Camera, CircleArrowUp, CirclePlay, Disc3, Heart, ImagePlus, Link as LinkIcon, MapPin,
-  Megaphone, MessageCircle, Music, Search, Share2, Users, X,
+  Megaphone, MessageCircle, Music, Share2, Users, X,
 } from "lucide-preact";
 import { Links, Portfolio, hasProfile } from "../logic/market";
 import { money } from "../logic/payments";
@@ -28,7 +28,7 @@ import {
 } from "./kit";
 import { PlaceCard, PlaceLine, PlacePicker, PostMediaView, TagLine, TagPicker, placeFrom } from "./media";
 import { ProfileScreen, PitchForm } from "./profiles";
-import { BookingRequestForm, ActivityScreen, FindArtistsScreen } from "./bookings";
+import { BookingRequestForm, ActivityScreen } from "./bookings";
 import { prefs } from "../data/backend";
 
 // MARK: The feed (Home tab)
@@ -83,12 +83,8 @@ export function FeedScreen() {
           </button>
         </div>
       )}
-      // Artists and fans have a Discover tab; venues find artists from here. Posting is on your own
-      // profile; messages are their own tab.
-      actions={role === "venue" ? (
-        <button class="icon-btn" aria-label="Find artists" title="Find artists"
-          onClick={() => nav.push(() => <FindArtistsScreen />)}><Search size={22} /></button>
-      ) : undefined}
+      // Everyone has a Discover tab, so there's no separate search button here. Posting is on your
+      // own profile; messages are their own tab.
     >
       {!fan && (
         <div class="pad">

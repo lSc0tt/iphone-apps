@@ -82,11 +82,8 @@ fun FeedScreen() {
             }
         }
     }), actions = {
-        // Artists and fans have a Discover tab; venues find artists from here. Posting is on your
-        // own profile; messages are their own tab.
-        if (role == Role.VENUE) IconButton({ nav.push { FindArtistsScreen() } }) {
-            Icon(Icons.Default.Search, "Find artists")
-        }
+        // Everyone has a Discover tab, so there's no separate search button here. Posting is on
+        // your own profile; messages are their own tab.
     }) { pad ->
         PullToRefreshBox(loading && posts.isNotEmpty(), { scope.launch { load() } }, Modifier.padding(pad)) {
             LazyColumn(Modifier.fillMaxSize()) {

@@ -88,11 +88,13 @@ private fun Tabs(role: Role) {
                 Tab("Pay", Icons.Outlined.Paid, Icons.Filled.Paid, waiting) { PayTabScreen() },
                 Tab("Profile", Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle) { AccountScreen() },
             )
+            // The same tabs as artists: Discover is the same page for everyone, and booking
+            // requests are at the top of Pay (the waiting count is on the Pay tab).
             Role.VENUE -> listOf(
                 Tab("Home", Icons.Outlined.Home, Icons.Filled.Home) { FeedScreen() },
+                discover,
                 messages,
-                Tab("Requests", Icons.Outlined.Inbox, Icons.Filled.Inbox, waiting) { BookingsList(asTab = true) },
-                Tab("Pay", Icons.Outlined.Paid, Icons.Filled.Paid) { PayScreen() },
+                Tab("Pay", Icons.Outlined.Paid, Icons.Filled.Paid, waiting) { PayScreen(showsRequests = true) },
                 Tab("Profile", Icons.Outlined.Business, Icons.Filled.Business) { AccountScreen() },
             )
             Role.LABEL -> listOf(

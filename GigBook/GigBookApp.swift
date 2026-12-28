@@ -243,16 +243,18 @@ struct VenueTabs: View {
     @EnvironmentObject private var bookings: BookingsModel
 
     var body: some View {
+        // The same tabs as artists: Home, Discover (venues, artists and labels, the same page
+        // everyone sees), Messages, Pay (booking requests at the top, with the waiting count on the
+        // tab) and Profile.
         TabView {
-            // Find artists is behind Home's search button.
             FeedView()
                 .tabItem { Label("Home", systemImage: "house") }
+            DiscoverView()
+                .tabItem { Label("Discover", systemImage: "magnifyingglass") }
             MessagesTab()
-            BookingsInbox()
-                .tabItem { Label("Requests", systemImage: "tray") }
-                .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
-            PayView()
+            PayView(showsRequests: true)
                 .tabItem { Label("Pay", systemImage: "dollarsign.circle") }
+                .badge(bookings.waitingCount(me: session.uid ?? "", blocked: session.blocked))
             AccountView()
                 .tabItem { Label("Profile", systemImage: "building.2") }
         }

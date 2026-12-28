@@ -18,7 +18,7 @@ import { useStore, useStores } from "../data/store";
 import { Badge, Dialogs, Loading, NavHost, Navigator, navHistory, notice } from "./kit";
 import { AccountScreen, FanAccountScreen, InstallButton, Welcome } from "./account";
 import { MyTicketsScreen } from "./tickets";
-import { ActivityScreen, BookingsList, DiscoverScreen, InboxScreen, LabelBookingsScreen } from "./bookings";
+import { ActivityScreen, DiscoverScreen, InboxScreen, LabelBookingsScreen } from "./bookings";
 import { FeedScreen } from "./feed";
 import { PayScreen, PayTabScreen, StripeDialog } from "./pay";
 
@@ -70,7 +70,7 @@ interface Tab {
 
 /**
  * Artists: Home · Discover · Messages · Pay (Gigs & Pay on one page, with booking requests) · Profile.
- * Venues: Home · Messages · Requests · Pay · Profile (finding artists is behind Home's search button).
+ * Venues: Home · Discover · Messages · Pay (with booking requests) · Profile, the same as artists.
  * Fans: Home · Discover · Messages · Tickets · Profile.
  * Posting is on your own profile. The same as the phones.
  */
@@ -102,9 +102,9 @@ function Tabs({ role }: { role: Role }) {
     { id: "profile", label: "Profile", icon: <Disc3 />, badge: () => 0, root: () => <AccountScreen /> },
   ] : [
     home,
+    discover,
     messages,
-    { id: "requests", label: "Requests", icon: <Inbox />, badge: waiting, root: () => <BookingsList asTab /> },
-    { id: "pay", label: "Pay", icon: <CircleDollarSign />, badge: () => 0, root: () => <PayScreen /> },
+    { id: "pay", label: "Pay", icon: <CircleDollarSign />, badge: waiting, root: () => <PayScreen showsRequests /> },
     { id: "profile", label: "Profile", icon: <Building2 />, badge: () => 0, root: () => <AccountScreen /> },
   ], [role]);
   const navs = useMemo(() => tabs.map((t) => new Navigator(t.root)), [tabs]);

@@ -25,6 +25,9 @@ struct PayView: View {
     /// Just the sections, for the artists' Gigs & Pay page (MoneyTab), under the gig sections.
     var sectionsOnly = false
 
+    /// Booking requests at the top (venues' Pay tab), the way artists have them on Gigs & Pay.
+    var showsRequests = false
+
     var body: some View {
         if sectionsOnly {
             paySections
@@ -39,6 +42,16 @@ struct PayView: View {
         let list = pay.visible(blocked: session.blocked)
         let year = Calendar.current.component(.year, from: Date())
         let t = PaymentList.totals(pay.payments, me: me, year: year)
+                if showsRequests {
+                    Section {
+                        NavigationLink(value: AppRoute.bookings) {
+                            Label("Booking requests", systemImage: "tray")
+                        }
+                        .badge(bookings.waitingCount(me: me, blocked: session.blocked))
+                    } header: {
+                        Text("Bookings").font(.ui(.headline)).foregroundStyle(.white).textCase(nil)
+                    }
+                }
                 payoutsSection
                     // Stripe may have finished checking someone's details since the last visit. Once
                     // per account, not every time you come back from a screen (pull down to check again).
