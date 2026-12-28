@@ -19,16 +19,19 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
     /// The Services tab's content. Venue pages have none, so they don't show the tab.
     let services: Services?
     let about: About
+    /// Live status for the cyan ring and tag ("Taking bookings", "Taking demos"), or nil for none.
+    var live: String? = nil
     @EnvironmentObject private var session: Session
     @State private var bioExpanded = false
 
     init(identity: Identity, subtitle: String, headline: String = "", bio: String, genres: [String],
-         work: [PortfolioItem], workTitle: String, stats: ProfileSocial,
+         work: [PortfolioItem], workTitle: String, stats: ProfileSocial, live: String? = nil,
          @ViewBuilder actions: () -> Actions, @ViewBuilder services: () -> Services,
          @ViewBuilder about: () -> About) {
         self.init(identity: identity, subtitle: subtitle, headline: headline, bio: bio, genres: genres,
                   work: work, workTitle: workTitle, stats: stats, actions: actions(),
                   services: services(), about: about())
+        self.live = live
     }
 
     fileprivate init(identity: Identity, subtitle: String, headline: String, bio: String, genres: [String],
@@ -72,74 +75,85 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                 }
             }
         }
+        .background(Afterglow())
     }
 
     // MARK: Header
 
-    /// A band across the top: their first photo of their work, or their stage-light art, fading
-    /// into black so the avatar can sit over its lower edge.
+    /// The header (v2 design boards, board 6): a lit-up wash of magenta, pink and cyan with the name
+    /// in huge faded Unbounded across it, or their first work photo under the same wash, fading into
+    /// the page so the avatar can sit over its lower edge.
     private var cover: some View {
-        // Their first work photo; for a venue with none, its profile picture (for venues made from
-        // public listings, the Google photo).
+        // Their first work photo; for a venue with none, its profile picture.
         let link = work.first { $0.kind == .photo }?.url ?? (identity.role == .venue ? identity.photoURL : "")
         let photo = link.isEmpty ? nil : URL(string: link)
-        return Group {
+        return ZStack(alignment: .bottomLeading) {
+            LinearGradient(colors: [Color.neonMagenta.opacity(0.75), Color.brand.opacity(0.45), Color.laserCyan.opacity(0.35)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
             if let photo {
-                AsyncImage(url: photo) { img in img.resizable().scaledToFill() } placeholder: { StageArt(seed: identity.name) }
-            } else {
-                StageArt(seed: identity.name)
+                AsyncImage(url: photo) { img in img.resizable().scaledToFill().opacity(0.6) } placeholder: { Color.clear }
             }
+            Text(identity.name.uppercased())
+                .font(.display(96, .black, relativeTo: .largeTitle))
+                .foregroundStyle(.white.opacity(0.12))
+                .lineLimit(1)
+                .fixedSize()
+                .offset(x: -8, y: 18)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 132)
+        .frame(height: 170)
         .clipped()
-        .overlay(LinearGradient(colors: [.clear, .black], startPoint: .center, endPoint: .bottom))
+        .overlay(LinearGradient(colors: [.clear, Color.afterhours], startPoint: .center, endPoint: .bottom))
         .accessibilityHidden(true)
     }
 
     private var header: some View {
         HStack(alignment: .bottom, spacing: 16) {
-            Avatar(url: identity.photoURL, name: identity.name, size: 86)
-                .overlay(Circle().strokeBorder(Color.black, lineWidth: 4))
-                .padding(.top, -52)
-            HStack(spacing: 0) {
-                count(stats.postCount, one: "post", many: "posts") { stats.tab = .posts }
-                count(stats.followers, one: "follower", many: "followers") { stats.showing = .followers }
-                count(stats.followingCount, one: "following", many: "following") { stats.showing = .following }
-            }
-            .buttonStyle(.plain)
+            Avatar(url: identity.photoURL, name: identity.name, size: 92, live: live != nil)
+                .background(Circle().fill(Color.afterhours).padding(-4))
+                .padding(.top, -56)
+            Spacer(minLength: 0)
         }
+    }
+
+    /// Short mono readouts instead of a paragraph (posts, followers, following, rating), each one
+    /// tappable.
+    private var readouts: some View {
+        HStack(spacing: 16) {
+            count(stats.postCount, one: "post", many: "posts") { stats.tab = .posts }
+            count(stats.followers, one: "follower", many: "followers") { stats.showing = .followers }
+            count(stats.followingCount, one: "following", many: "following") { stats.showing = .following }
+            let r = stats.rating
+            if r.count > 0 {
+                Button { stats.tab = .reviews } label: {
+                    Text("\(r.short) RATING").foregroundStyle(Color.laserCyan)
+                }
+                .accessibilityLabel("\(r.short) stars from \(r.count) reviews")
+            }
+        }
+        .font(.mono(13, .semibold, relativeTo: .footnote))
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .buttonStyle(.plain)
     }
 
     private func count(_ n: Int, one: String, many: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 2) {
-                Text(stats.loaded ? "\(n)" : "–").font(.ui(.headline)).monospacedDigit()
-                Text(n == 1 ? one : many).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+            Text("\(stats.loaded ? "\(n)" : "–") \((n == 1 ? one : many).uppercased())")
+                .foregroundStyle(.white)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("\(n) \(n == 1 ? one : many)")
     }
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(identity.name).font(.display(24, .heavy, relativeTo: .title2))
-            if !subtitle.isEmpty { Text(subtitle).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary) }
-            let r = stats.rating
-            if r.count > 0 {
-                Button {
-                    stats.tab = .reviews
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "star.fill").foregroundStyle(.yellow)
-                        Text("\(r.short) · \(r.count == 1 ? "1 review" : "\(r.count) reviews")")
-                    }
-                    .font(.ui(.subheadline))
-                }
-                .buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Text(identity.name).font(.display(26, .heavy, relativeTo: .title2)).lineLimit(2).minimumScaleFactor(0.7)
+                if let live { StatusTag(text: live, color: .laserCyan, glow: true) }
             }
+            if !subtitle.isEmpty { Text(subtitle).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary) }
+            readouts.padding(.vertical, 2)
             let record = TrackRecord(stats.reviews, subjectRole: identity.role).label(subjectRole: identity.role)
             if !record.isEmpty {
                 Label(record, systemImage: "checkmark.seal.fill")
@@ -147,7 +161,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                     .foregroundStyle(Color.textSecondary)
                     .accessibilityLabel("Track record: \(record)")
             }
-            if !headline.isEmpty { Text(headline).font(.ui(.subheadline).bold()) }
+            if !headline.isEmpty { Text(headline).font(.mono(14, .semibold, relativeTo: .subheadline)).foregroundStyle(Color.brandSecondary) }
             if !bio.isEmpty {
                 Text(bio)
                     .font(.ui(.subheadline))
@@ -168,32 +182,37 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
 
     // MARK: Tabs
 
+    /// Profile tabs with labels (v2 design boards, board 6), the chosen one white with a pink
+    /// underline.
     private var tabBar: some View {
-        HStack(spacing: 0) {
-            ForEach(tabs, id: \.self) { t in
-                let on = stats.tab == t
-                Button {
-                    stats.tab = t
-                } label: {
-                    VStack(spacing: 0) {
-                        Image(systemName: on ? "\(t.icon).fill" : t.icon)
-                            .font(.ui(.title3))
-                            .foregroundStyle(on ? Color.primary : Color.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                        Rectangle()
-                            .fill(on ? Color.primary : Color.clear)
-                            .frame(height: 1.5)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 22) {
+                ForEach(tabs, id: \.self) { t in
+                    let on = stats.tab == t
+                    Button {
+                        stats.tab = t
+                    } label: {
+                        VStack(spacing: 8) {
+                            Text(t.label)
+                                .font(.ui(.subheadline).weight(on ? .bold : .medium))
+                                .foregroundStyle(on ? Color.white : Color.textSecondary)
+                            Capsule()
+                                .fill(on ? Color.brand : Color.clear)
+                                .frame(height: 2.5)
+                                .shadow(color: on ? Color.brand : .clear, radius: 4)
+                        }
+                        .fixedSize()
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(t.label)
-                .accessibilityAddTraits(on ? .isSelected : [])
             }
+            .padding(.horizontal)
+            .padding(.top, 10)
         }
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
+        .background(Color.afterhours)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.border).frame(height: 1) }
     }
 
     @ViewBuilder private var content: some View {
@@ -265,11 +284,12 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
 extension ProfilePage where Services == EmptyView {
     /// A page without a Services tab (venues).
     init(identity: Identity, subtitle: String, headline: String = "", bio: String, genres: [String],
-         work: [PortfolioItem], workTitle: String, stats: ProfileSocial,
+         work: [PortfolioItem], workTitle: String, stats: ProfileSocial, live: String? = nil,
          @ViewBuilder actions: () -> Actions, @ViewBuilder about: () -> About) {
         self.init(identity: identity, subtitle: subtitle, headline: headline, bio: bio, genres: genres,
                   work: work, workTitle: workTitle, stats: stats, actions: actions(),
                   services: nil, about: about())
+        self.live = live
     }
 }
 
@@ -473,11 +493,11 @@ struct AboutSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.ui(.subheadline).bold()).foregroundStyle(Color.textSecondary)
+            Text(title.uppercased()).font(.mono(11, .semibold, relativeTo: .caption)).tracking(1.5).foregroundStyle(Color.brandSecondary)
             VStack(alignment: .leading, spacing: 12) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(Color.textSecondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                .padding(14)
+                .plainCard(cornerRadius: 20)
         }
     }
 }

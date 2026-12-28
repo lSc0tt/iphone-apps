@@ -84,25 +84,39 @@ struct PayView: View {
                          : "Sell tickets to your shows: fans buy from your ticket link with a card or Apple Pay, and you scan them in at the door.")
                 }
                 if t.received > 0 || t.sent > 0 {
-                    Section("\(String(year)) through Artist Sphere") {
-                        LabeledContent("Received", value: PayMath.format(t.received))
-                        LabeledContent("Sent", value: PayMath.format(t.sent))
+                    Section {
+                        HStack {
+                            Text("Received").font(.ui(.subheadline))
+                            Spacer()
+                            Text(PayMath.format(t.received)).font(.mono(15, .semibold, relativeTo: .subheadline)).foregroundStyle(Color.paidGreen)
+                        }
+                        HStack {
+                            Text("Sent").font(.ui(.subheadline))
+                            Spacer()
+                            Text(PayMath.format(t.sent)).font(.mono(15, .semibold, relativeTo: .subheadline))
+                        }
+                    } header: {
+                        Text("\(String(year)) through Artist Sphere").font(.ui(.headline)).foregroundStyle(.white).textCase(nil)
                     }
                 }
-                Section("Payments") {
+                Section {
                     if pay.loaded && list.isEmpty {
                         Text("No payments yet.").foregroundStyle(Color.textSecondary)
                     }
                     ForEach(list) { p in
                         NavigationLink(value: AppRoute.payment(p.id)) { PaymentRow(payment: p, me: me) }
                     }
+                } header: {
+                    Text("Payments").font(.ui(.headline)).foregroundStyle(.white).textCase(nil)
                 }
     }
 
     @ViewBuilder private var payList: some View {
             List { Group { paySections }
-                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
+                .listRowBackground(Color.raised.opacity(0.85)).listRowSeparatorTint(Color.border)
             }
+            .scrollContentBackground(.hidden)
+            .background(Afterglow())
             .tabRootTitle("Pay", hidden: !embedded)
             .refreshable { await refresh() }
             // The form opens once the picker has gone (two sheets can't overlap).
@@ -138,7 +152,7 @@ struct PayView: View {
                 }
                 .disabled(working)
             case .ready:
-                Label("You can get paid", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                Label("You can get paid", systemImage: "checkmark.seal.fill").foregroundStyle(Color.paidGreen)
                 Button { Task { await openDashboard() } } label: {
                     Label("Balance, payouts and bank", systemImage: "arrow.up.right.square")
                 }
@@ -149,7 +163,7 @@ struct PayView: View {
             if sectionsOnly {
                 // The start of the Pay part of the Gigs & Pay page.
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Pay").font(.ui(.title2).bold()).foregroundStyle(.primary).textCase(nil)
+                    Text("Pay").font(.display(22, .heavy, relativeTo: .title2)).foregroundStyle(.white).textCase(nil)
                     Text("Getting paid")
                 }
                 .padding(.top, 12)
@@ -201,27 +215,36 @@ struct PayView: View {
     }
 }
 
+/// One payment: who, a note or the date, and the amount in mono (green for money in, the
+/// colour for money that's landed; v2 design boards, board 5), with a wristband tag while it's
+/// still on its way.
 struct PaymentRow: View {
     let payment: Payment
     let me: String
 
     var body: some View {
         let sent = payment.sent(by: me)
-        HStack {
-            Image(systemName: sent ? "arrow.up.right.circle.fill" : "arrow.down.left.circle.fill")
-                .font(.ui(.title2))
-                .foregroundStyle(sent ? Color.brand : Color.green)
+        let landed = payment.status == .succeeded
+        HStack(spacing: 12) {
+            Image(systemName: sent ? "arrow.up.right" : "arrow.down.left")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(sent ? Color.brandSecondary : Color.paidGreen)
+                .frame(width: 40, height: 40)
+                .background(Color.surface, in: Circle())
+                .overlay(Circle().strokeBorder(sent ? Color.brand.opacity(0.5) : Color.paidGreen.opacity(0.5), lineWidth: 1))
             VStack(alignment: .leading, spacing: 2) {
                 Text(sent ? "To \(payment.otherName(of: me))" : "From \(payment.otherName(of: me))").font(.ui(.headline))
                 Text(payment.note.isEmpty ? payment.createdAt.formatted(date: .abbreviated, time: .shortened) : payment.note)
                     .font(.ui(.caption)).foregroundStyle(Color.textSecondary).lineLimit(1)
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text((sent ? "−" : "+") + PayMath.format(payment.amount)).monospacedDigit()
-                if payment.status != .succeeded {
-                    Text(payment.status.label).font(.ui(.caption2).bold())
-                        .foregroundStyle(payment.status == .pending ? Color.textSecondary : payment.status == .processing ? Color.blue : Color.orange)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text((sent ? "−" : "+") + PayMath.format(payment.amount))
+                    .font(.mono(15, .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(!sent && landed ? Color.paidGreen : .white)
+                if !landed {
+                    StatusTag(text: payment.status.label,
+                              color: payment.status == .processing ? .laserCyan : payment.status == .pending ? .textSecondary : .owedAmber)
                 }
             }
         }

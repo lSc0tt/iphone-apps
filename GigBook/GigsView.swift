@@ -47,7 +47,7 @@ struct GigsView: View {
                     }
                     .badge(waiting)
                 } header: {
-                    if sectionsOnly { Text("Gigs").font(.ui(.title2).bold()).foregroundStyle(.primary).textCase(nil) }
+                    if sectionsOnly { Text("Gigs").font(.display(22, .heavy, relativeTo: .title2)).foregroundStyle(.white).textCase(nil) }
                 }
                 moneyCard
                     .sheet(isPresented: $showMoney) { TotalsView().environmentObject(store) }
@@ -56,15 +56,15 @@ struct GigsView: View {
                                            description: Text("Tap + to add your next show: the venue, the pay, the setlist and how far you drove."))
                 }
                 if !upcoming.isEmpty {
-                    Section("Coming up") { ForEach(Array(upcoming)) { row($0) } }
+                    Section { ForEach(Array(upcoming)) { row($0) } } header: { sectionTitle("Coming up") }
                 }
                 if !past.isEmpty {
                     Section {
                         ForEach(past) { row($0) }
                     } header: {
-                        Text("Past")
+                        sectionTitle("Past")
                     } footer: {
-                        if owed > 0 { Text("\(money(owed)) still owed to you.") }
+                        if owed > 0 { Text("\(money(owed)) still owed to you.").foregroundStyle(Color.owedAmber) }
                     }
                 }
                 if Pro.locked(store) && !gigs.isEmpty {
@@ -96,7 +96,14 @@ struct GigsView: View {
             .sheet(isPresented: $showMap) { GigMapView() }
     }
 
-    /// This year at a glance; tap for the full Money screen (totals, tax export, settings).
+    /// A list section's title in Space Grotesk, white, not shouting in capitals.
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text).font(.ui(.headline)).foregroundStyle(.white).textCase(nil)
+    }
+
+    /// This year at a glance, in a rimmed card (v2 design boards, board 5): what you earned in big
+    /// Unbounded numbers, a green tag when you're paid up or an amber one for what's owed, and the
+    /// miles. Tap for the full Money screen (totals, tax export, settings).
     private var moneyCard: some View {
         let year = Calendar.current.component(.year, from: Date())
         let t = GigMath.totals(gigs.filter { Calendar.current.component(.year, from: $0.date) == year }.map(\.figures))
@@ -104,24 +111,46 @@ struct GigsView: View {
             Button {
                 showMoney = true
             } label: {
-                HStack {
-                    moneyStat("Earned", money(t.income))
-                    moneyStat("Owed", money(t.owed), color: t.owed > 0 ? .orange : .primary)
-                    moneyStat("Miles", String(format: "%.0f", t.miles))
-                    Image(systemName: "chevron.right").font(.ui(.caption)).foregroundStyle(.tertiary)
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Earned in \(String(year))").font(.ui(.subheadline)).foregroundStyle(Color.textSecondary)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.ui(.caption).bold()).foregroundStyle(Color.textSecondary)
+                        }
+                        Text(money(t.income))
+                            .font(.display(34, .heavy, relativeTo: .largeTitle))
+                            .foregroundStyle(.white)
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                        if t.owed > 0 {
+                            StatusTag(text: "Owed \(money(t.owed))", color: .owedAmber)
+                        } else if t.income > 0 {
+                            StatusTag(text: "Paid up", color: .paidGreen, glow: true)
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .rimCard()
+                    HStack(spacing: 12) {
+                        stat("OWED TO YOU", money(t.owed), color: .owedAmber)
+                        stat("MILES", String(format: "%.0f", t.miles), color: .laserCyan)
+                    }
                 }
             }
-        } header: {
-            Text("Money · \(String(year))")
+            .buttonStyle(.plain)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
         }
     }
 
-    private func moneyStat(_ label: String, _ value: String, color: Color = .primary) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
-            Text(value).font(.ui(.headline)).monospacedDigit().foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
+    private func stat(_ label: String, _ value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.mono(11, .semibold, relativeTo: .caption)).tracking(1).foregroundStyle(color)
+            Text(value).font(.display(22, .heavy, relativeTo: .title2)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
         }
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .plainCard(cornerRadius: 20)
     }
 
     private var addButton: some View {
@@ -136,35 +165,32 @@ struct GigsView: View {
         }
     }
 
+    /// A gig as a ticket stub (v2 design boards, board 2): the date in big type on the stub (lit
+    /// pink while it's coming up), the times and pay in mono, and wristband tags for paid, owed,
+    /// on hold or cancelled.
     private func row(_ g: Gig) -> some View {
-        NavigationLink(value: g.persistentModelID) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(g.title).font(.ui(.headline)).strikethrough(g.status == .cancelled)
-                        if g.status != .confirmed {
-                            Text(g.status.label)
-                                .font(.ui(.caption2).bold())
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(g.status == .hold ? Color.yellow.opacity(0.3) : Color.red.opacity(0.2), in: Capsule())
-                        }
-                    }
-                    Text(g.date.formatted(date: .abbreviated, time: .shortened)).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
-                    if let l = g.loadIn, g.date >= Date() {
-                        Text("Load-in \(l.formatted(date: .omitted, time: .shortened))").font(.ui(.caption)).foregroundStyle(Color.textSecondary)
-                    }
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(money(g.pay)).monospacedDigit()
+        TicketStub(date: g.date, lit: g.date >= Calendar.current.startOfDay(for: Date()) && g.status != .cancelled) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(g.title).font(.display(16, .heavy, relativeTo: .headline)).foregroundStyle(.white)
+                    .strikethrough(g.status == .cancelled).lineLimit(2)
+                let time = g.date.formatted(date: .omitted, time: .shortened)
+                let when = g.loadIn.map { g.date >= Date() ? "Load-in \($0.formatted(date: .omitted, time: .shortened)) · \(time)" : time } ?? time
+                Text(g.pay > 0 ? "\(when) · \(money(g.pay))" : when)
+                    .font(.mono(13, .semibold, relativeTo: .subheadline)).foregroundStyle(Color.textSecondary)
+                HStack(spacing: 6) {
+                    if g.status == .hold { StatusTag(text: g.status.label, color: .brandSecondary) }
+                    if g.status == .cancelled { StatusTag(text: g.status.label, color: .textSecondary) }
                     if g.pay > 0 && g.date < Date() && g.status.counts {
-                        Text(g.paid ? "Paid" : "Owed").font(.ui(.caption2).bold()).foregroundStyle(g.paid ? .green : .orange)
+                        if g.paid { StatusTag(text: "Paid", color: .paidGreen, glow: true) } else { StatusTag(text: "Owed", color: .owedAmber) }
                     }
                 }
             }
-            .opacity(g.status == .cancelled ? 0.5 : 1)
         }
+        .opacity(g.status == .cancelled ? 0.55 : 1)
+        .background(NavigationLink(value: g.persistentModelID) { EmptyView() }.opacity(0))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
         .swipeActions(edge: .leading) {
             Button(g.paid ? "Unpaid" : "Paid") {
                 g.paid.toggle()

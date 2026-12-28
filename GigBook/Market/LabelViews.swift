@@ -177,7 +177,8 @@ struct LabelProfileView: View {
         ProfilePage(identity: label.identity,
                     subtitle: [label.kind.label, label.city].filter { !$0.isEmpty }.joined(separator: " · "),
                     headline: label.roster.isEmpty ? "" : (label.roster.count == 1 ? "1 artist" : "\(label.roster.count) artists"),
-                    bio: label.about, genres: label.genres, work: label.work, workTitle: "Releases and nights", stats: stats) {
+                    bio: label.about, genres: label.genres, work: label.work, workTitle: "Releases and nights", stats: stats,
+                    live: label.acceptingDemos && !label.isUnclaimed ? "Taking demos" : nil) {
             if isMine {
                 if let onEdit {
                     OwnProfileButtons(editTitle: "Edit label", listed: label.published,

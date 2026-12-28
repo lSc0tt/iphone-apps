@@ -327,8 +327,11 @@ struct MoneyTab: View {
                 GigsView(sectionsOnly: true)
                 PayView(sectionsOnly: true)
                 }
-                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
+                .listRowBackground(Color.raised.opacity(0.85)).listRowSeparatorTint(Color.border)
             }
+            // The v2 design boards' look (board 5): the afterglow behind, cards and ticket stubs on it.
+            .scrollContentBackground(.hidden)
+            .background(Afterglow())
             .tabRootTitle("Gigs & Pay")
             .refreshable { _ = try? await Pay.refreshPayouts() }
             .navigationDestination(for: PersistentIdentifier.self) { id in

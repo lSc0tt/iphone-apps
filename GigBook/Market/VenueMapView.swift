@@ -1,18 +1,22 @@
+import FirebaseAppCheck
+import FirebaseAuth
 import MapKit
 import SwiftData
 import SwiftUI
 
-/// Discover's venue map: Apple's map in dark mode, muted, with Apple's own business icons hidden,
-/// showing only the kinds of places artists play. It's always dark, cards included, whether the
-/// phone is in light or dark mode:
+/// Discover's venue map: a black Google street map (street names, towns, parks, roads in hot pink, no
+/// red, none of Google's own business icons) showing only the kinds of places artists play. It's
+/// always black and pink, cards included, whether the phone is in light or dark mode:
 /// - Artist Sphere venues and every bar, club, music venue, theater and event space in the app's
 ///   saved venue list (Resources/venues-us.json, from OpenStreetMap): cyan pins (acid lime where
 ///   you have a booked gig; see MapPinView).
 /// - Zoomed out, pins close together become one pink bubble with how many there are. Tap it to zoom in.
 /// Tap a pin for its card. Pinch, drag, double-tap or scroll to zoom.
 ///
-/// Nothing here costs money: Apple's map is free in apps and the places are saved in the app, so
-/// the map never searches online. The app never reads the phone's GPS.
+/// The places are saved in the app, so the map never searches online (no Places API cost). The map
+/// pictures are Google roadmap tiles in the "venues" style, through the mapTiles Cloud Function
+/// (firebase/functions/places.js), so no Google key is in the app; MapKit only does the gestures and
+/// pins, its own Apple map hidden under the tiles. The app never reads the phone's GPS.
 struct VenueMapView: View {
     let venues: [VenueProfile]
     /// The person's city, to start the map there.
@@ -23,6 +27,7 @@ struct VenueMapView: View {
     @State private var openVenue: VenueProfile?
     @State private var focus: MapFocus?
     @State private var placed = false
+    @State private var credit = ""
     @State private var message: String?
     /// Every saved place (the whole US), read once from the app's venue list.
     @State private var places: [NearbyPlace] = []
@@ -122,7 +127,7 @@ struct VenueMapView: View {
     }
 
     var body: some View {
-        VenueMapKit(pins: pinSet, focus: focus, selection: $selection)
+        VenueMapKit(pins: pinSet, focus: focus, selection: $selection, credit: $credit, message: $message)
         .overlay(alignment: .top) {
             if let message {
                 Text(message).font(.ui(.footnote)).foregroundStyle(.white)
@@ -193,18 +198,32 @@ struct VenueMapView: View {
         }
     }
 
-    /// Credit for the venue list (OpenStreetMap's license asks for it wherever its data is shown).
-    /// Apple's own map credit (the Legal link) is drawn by MapKit.
+    /// Google's logo and data credit, bottom left and never covered (Map Tiles API policies), and
+    /// credit for the venue list (OpenStreetMap's license asks for it wherever its data is shown).
     private var attribution: some View {
-        Text("Venues © OpenStreetMap contributors")
+        HStack(alignment: .bottom, spacing: 8) {
+            Image("GoogleMapsLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(height: 16)
+                .accessibilityLabel("Google Maps")
+            VStack(alignment: .leading, spacing: 2) {
+                if !credit.isEmpty { note(credit) }
+                note("Venues © OpenStreetMap contributors")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 10).padding(.bottom, 6)
+        .allowsHitTesting(false)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
             .font(.system(size: 10))
             .foregroundStyle(Color(white: 0.85))
             .lineLimit(1)
-            .padding(.horizontal, 5).padding(.vertical, 1)
+            .padding(.horizontal, 4)
             .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.trailing, 10).padding(.bottom, 6)
-            .allowsHitTesting(false)
     }
 
     // MARK: Where the map starts
@@ -649,12 +668,14 @@ private final class MapPinView: MKAnnotationView {
 
 // MARK: The map itself
 
-/// Apple's map (free in apps), always dark and muted, with Apple's own business icons hidden so
-/// the only places on it are the pins.
+/// Google's black-and-pink tiles over MapKit (which does the gestures and pins; its own map is
+/// hidden under the tiles).
 private struct VenueMapKit: UIViewRepresentable {
     let pins: PinSet
     let focus: MapFocus?
     @Binding var selection: String?
+    @Binding var credit: String
+    @Binding var message: String?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -663,20 +684,26 @@ private struct VenueMapKit: UIViewRepresentable {
         map.delegate = context.coordinator
         map.overrideUserInterfaceStyle = .dark
         map.backgroundColor = .black
-        let look = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
-        look.pointOfInterestFilter = .excludingAll
-        look.showsTraffic = false
-        map.preferredConfiguration = look
+        // Nothing but Google's tiles and the pins.
+        map.pointOfInterestFilter = .excludingAll
+        map.showsBuildings = false
+        map.showsTraffic = false
         map.showsCompass = false
         map.showsScale = false
         map.showsUserLocation = false
         map.isRotateEnabled = false
         map.isPitchEnabled = false
         map.cameraZoomRange = MKMapView.CameraZoomRange(minCenterCoordinateDistance: 250, maxCenterCoordinateDistance: 12_000_000)
-        // Lifts Apple's logo and Legal link above the venue-list credit.
-        map.layoutMargins.bottom = 22
+        // Lifts MapKit's own Legal link above Google's logo, which has to stay uncovered.
+        map.layoutMargins.bottom = 40
         map.register(MapPinView.self, forAnnotationViewWithReuseIdentifier: MapPinView.reuseID)
-        map.addOverlay(context.coordinator.layer, level: .aboveLabels)
+
+        let tiles = GoogleTileOverlay()
+        tiles.onFail = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.message = "The map isn't loading right now. Check your connection."
+        }
+        map.addOverlay(tiles, level: .aboveLabels)
+        map.addOverlay(context.coordinator.layer, level: .aboveLabels) // the dots, over the tiles
 
         // Taps pick the nearest dot or bubble. It runs alongside MapKit's own gestures.
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
@@ -729,6 +756,7 @@ private struct VenueMapKit: UIViewRepresentable {
         init(_ parent: VenueMapKit) { self.parent = parent }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let tiles = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tiles) }
             if let layer = overlay as? PinLayer {
                 let r = PinLayerRenderer(overlay: layer)
                 r.grid = pins.grid
@@ -784,5 +812,236 @@ private struct VenueMapKit: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        private var lastPrefetch = Date.distantPast
+        private var settleTask: Task<Void, Never>?
+
+        /// While the map moves: load the squares about to come into view (at most every third of a second).
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            let now = Date()
+            guard now.timeIntervalSince(lastPrefetch) > 0.33 else { return }
+            lastPrefetch = now
+            GoogleTiles.prefetch(region: mapView.region, widthPoints: mapView.bounds.width)
+        }
+
+        /// Once the map settles: Google's data credit for what's on screen.
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            let region = mapView.region
+            let width = mapView.bounds.width
+            settleTask?.cancel()
+            settleTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, let self else { return }
+                GoogleTiles.prefetch(region: region, widthPoints: width)
+                if let text = await GoogleTiles.credit(region: region, widthPoints: width) { self.parent.credit = text }
+            }
+        }
+    }
+}
+
+// MARK: Google tiles through the mapTiles function
+
+/// The sign-in and App Check headers for tile requests, shared by every square for 5 minutes (both
+/// tokens last much longer than that).
+private actor TileAuth {
+    static let shared = TileAuth()
+    private var cached: (headers: [String: String], until: Date)?
+    private var pending: Task<[String: String], Error>?
+
+    func headers() async throws -> [String: String] {
+        if let c = cached, c.until > Date() { return c.headers }
+        if let p = pending { return try await p.value }
+        let t = Task { try await GoogleTiles.freshHeaders() }
+        pending = t
+        defer { pending = nil }
+        let h = try await t.value
+        cached = (h, Date().addingTimeInterval(5 * 60))
+        return h
+    }
+}
+
+/// Map squares already loaded this session, kept in memory, so zooming back or panning back is
+/// instant (GoogleTiles.fetch also keeps them on disk for as long as Google's Cache-Control allows).
+/// A square asked for twice at once (MapKit and the prefetch) is only downloaded once.
+private actor TileStore {
+    static let shared = TileStore()
+    private let cache: NSCache<NSURL, NSData> = {
+        let c = NSCache<NSURL, NSData>()
+        c.totalCostLimit = 96 * 1024 * 1024
+        return c
+    }()
+    private var loading: [URL: Task<Data?, Error>] = [:]
+
+    func data(_ url: URL) async throws -> Data? {
+        if let d = cache.object(forKey: url as NSURL) { return d as Data }
+        if let t = loading[url] { return try await t.value }
+        let t = Task.detached { try await GoogleTiles.fetch(url) } // off this actor: it may read the disk
+        loading[url] = t
+        defer { loading[url] = nil }
+        let d = try await t.value
+        if let d { cache.setObject(d as NSData, forKey: url as NSURL, cost: d.count) }
+        return d
+    }
+}
+
+private enum GoogleTiles {
+    /// A Hosting rewrite to the mapTiles function.
+    static let base = "https://artistsphere.app/api/maptiles"
+    /// Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js).
+    static let style = "venues"
+    /// Bumped when TILE_STYLES changes, so phones drop map squares saved in the old look.
+    static let version = 4
+
+    static func tileURL(z: Int, x: Int, y: Int) -> URL {
+        URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)&v=\(version)")!
+    }
+
+    /// Map squares loaded ahead into TileStore, so they're already there when they come into view:
+    /// a ring one square wide around the screen (for panning), the screen and that ring one level out
+    /// (for pinching out), and the middle of the screen one level in (for pinching in). Squares
+    /// already loaded aren't fetched again. Runs while the map moves (every third of a second) and when
+    /// it settles.
+    static func prefetch(region: MKCoordinateRegion, widthPoints: CGFloat) {
+        let c = region.center, s = region.span
+        guard widthPoints > 0, s.longitudeDelta > 0 else { return }
+        let z0 = Int(log2(360 * Double(widthPoints) / (s.longitudeDelta * 256)).rounded())
+        func column(_ lon: Double, _ n: Double) -> Int { Int(floor((lon + 180) / 360 * n)) }
+        func row(_ lat: Double, _ n: Double) -> Int {
+            let r = max(-85.05, min(85.05, lat)) * .pi / 180
+            return Int(floor((1 - log(tan(r) + 1 / cos(r)) / .pi) / 2 * n))
+        }
+        var urls: [URL] = []
+        // (zoom, how much of the screen's span, extra squares around it)
+        for (z, part, ring) in [(z0, 1.0, 1), (z0 - 1, 1.0, 1), (z0 + 1, 0.5, 0)] where (3...20).contains(z) {
+            let n = pow(2, Double(z)), count = Int(n)
+            let halfLon = s.longitudeDelta * part / 2, halfLat = s.latitudeDelta * part / 2
+            let x0 = column(c.longitude - halfLon, n) - ring, x1 = column(c.longitude + halfLon, n) + ring
+            let y0 = max(0, row(c.latitude + halfLat, n) - ring), y1 = min(count - 1, row(c.latitude - halfLat, n) + ring)
+            guard x0 <= x1, y0 <= y1, x1 - x0 <= 14, y1 - y0 <= 18 else { continue }
+            for y in y0...y1 { for x in x0...x1 { urls.append(tileURL(z: z, x: ((x % count) + count) % count, y: y)) } }
+        }
+        for u in urls.prefix(90) {
+            Task.detached(priority: .utility) { _ = try? await TileStore.shared.data(u) }
+        }
+    }
+
+    /// Proof the request is from a signed-in person in the real app: a Firebase ID token and an App
+    /// Check token, fetched once and reused for a few minutes rather than asked for on every square.
+    static func headers() async throws -> [String: String] { try await TileAuth.shared.headers() }
+
+    /// The Firebase SDKs keep both tokens and refresh them when they run out.
+    fileprivate static func freshHeaders() async throws -> [String: String] {
+        guard let user = Auth.auth().currentUser else { throw MarketError(message: "Sign in to see the map.") }
+        let id = try await user.getIDToken()
+        let check = try await AppCheck.appCheck().token(forcingRefresh: false).token
+        return ["Authorization": "Bearer \(id)", "X-Firebase-AppCheck": check]
+    }
+
+    /// The map's own downloader, with room to keep squares on the phone between visits (the shared
+    /// one keeps only 10 MB, a few screens). It keeps each square only as long as Google's
+    /// Cache-Control allows, which its terms require, and talks to the server over several
+    /// connections at once.
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.urlCache = URLCache(memoryCapacity: 16 * 1024 * 1024, diskCapacity: 300 * 1024 * 1024,
+                              directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+                                  .appendingPathComponent("MapTiles", isDirectory: true))
+        c.requestCachePolicy = .useProtocolCachePolicy
+        c.httpMaximumConnectionsPerHost = 8
+        return URLSession(configuration: c)
+    }()
+
+    /// The body, or nil where Google has no map (open ocean).
+    static func fetch(_ url: URL) async throws -> Data? {
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        if let saved = session.configuration.urlCache?.cachedResponse(for: request),
+           let r = saved.response as? HTTPURLResponse, r.statusCode == 200,
+           !isStale(r) {
+            return saved.data // Already on the phone: no sign-in tokens or network needed.
+        }
+        for (k, v) in try await headers() { request.setValue(v, forHTTPHeaderField: k) }
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 404 { return nil }
+        guard code == 200 else { throw MarketError(message: "The map isn't loading right now.") }
+        // Saved under the bare address (the sign-in headers change every hour).
+        if let r = response as? HTTPURLResponse, !isStale(r) {
+            session.configuration.urlCache?.storeCachedResponse(CachedURLResponse(response: r, data: data),
+                                                                for: URLRequest(url: url))
+        }
+        return data
+    }
+
+    /// Past the max-age Google gave it (or it gave none), so it has to be fetched again.
+    private static func isStale(_ r: HTTPURLResponse) -> Bool {
+        let cc = (r.value(forHTTPHeaderField: "Cache-Control") ?? "").lowercased()
+        guard !cc.contains("no-store"), !cc.contains("no-cache"),
+              let m = cc.range(of: #"max-age=\d+"#, options: .regularExpression),
+              let maxAge = Double(cc[m].dropFirst("max-age=".count)) else { return true }
+        let sent = r.value(forHTTPHeaderField: "Date").flatMap { httpDate.date(from: $0) } ?? Date()
+        return Date().timeIntervalSince(sent) >= maxAge
+    }
+
+    private static let httpDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f
+    }()
+
+    /// Google's data credit for an area ("Map data ©2026 Google").
+    static func credit(region: MKCoordinateRegion, widthPoints: CGFloat) async -> String? {
+        let span = region.span
+        guard widthPoints > 0, span.longitudeDelta > 0 else { return nil }
+        let zoom = max(0, min(22, Int(log2(360 * Double(widthPoints) / (span.longitudeDelta * 256)).rounded())))
+        func wrap(_ lon: Double) -> Double {
+            var l = lon.truncatingRemainder(dividingBy: 360)
+            if l > 180 { l -= 360 } else if l < -180 { l += 360 }
+            return l
+        }
+        let c = region.center
+        var url = URLComponents(string: "\(base)/viewport")!
+        url.queryItems = [
+            URLQueryItem(name: "style", value: style),
+            URLQueryItem(name: "zoom", value: String(zoom)),
+            URLQueryItem(name: "north", value: String(min(89.9, c.latitude + span.latitudeDelta / 2))),
+            URLQueryItem(name: "south", value: String(max(-89.9, c.latitude - span.latitudeDelta / 2))),
+            URLQueryItem(name: "east", value: String(wrap(c.longitude + span.longitudeDelta / 2))),
+            URLQueryItem(name: "west", value: String(wrap(c.longitude - span.longitudeDelta / 2))),
+        ]
+        guard let u = url.url, let data = try? await fetch(u),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return json["copyright"] as? String
+    }
+}
+
+/// Google's roadmap tiles in place of Apple's map.
+private final class GoogleTileOverlay: MKTileOverlay {
+    /// Called on the main thread when a tile fails to load.
+    var onFail: (() -> Void)?
+
+    init() {
+        super.init(urlTemplate: nil)
+        canReplaceMapContent = true
+        maximumZ = 20
+    }
+
+    override func url(forTilePath path: MKTileOverlayPath) -> URL {
+        GoogleTiles.tileURL(z: path.z, x: path.x, y: path.y)
+    }
+
+    // MapKit asks for 256-point tiles at the phone's screen scale; mapTiles sends 512-pixel ones, so
+    // the map is sharp on every iPhone.
+    override func loadTile(at path: MKTileOverlayPath, result: @escaping (Data?, Error?) -> Void) {
+        let url = url(forTilePath: path)
+        Task {
+            do {
+                result(try await TileStore.shared.data(url), nil)
+            } catch {
+                result(nil, error)
+                await MainActor.run { self.onFail?() }
+            }
+        }
     }
 }

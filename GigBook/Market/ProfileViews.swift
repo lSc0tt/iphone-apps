@@ -371,7 +371,8 @@ struct ArtistProfileView: View {
         ProfilePage(identity: artist.identity,
                     subtitle: [artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "),
                     headline: artist.minPrice > 0 ? "From \(money(artist.minPrice))" : "",
-                    bio: artist.bio, genres: artist.genres, work: artist.work, workTitle: "Work", stats: stats) {
+                    bio: artist.bio, genres: artist.genres, work: artist.work, workTitle: "Work", stats: stats,
+                    live: artist.published && !artist.services.isEmpty ? "Taking bookings" : nil) {
             if isMine {
                 if let onEdit {
                     OwnProfileButtons(editTitle: "Edit profile", listed: artist.published,
