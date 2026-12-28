@@ -58,7 +58,7 @@ struct PayView: View {
                         Button {
                             choosing = true
                         } label: {
-                            Label("Pay an artist", systemImage: "paperplane.fill").font(.headline)
+                            Label("Pay an artist", systemImage: "paperplane.fill").font(.ui(.headline))
                         }
                     } footer: {
                         Text("Pay an artist you've booked or messaged, from your bank account (lowest fee) or by card or Apple Pay. " + PayMath.feeRule)
@@ -73,7 +73,7 @@ struct PayView: View {
                     }
                     if TicketRules.canSell(session.role) {
                         NavigationLink(value: AppRoute.events) {
-                            Label("Sell tickets", systemImage: "ticket").font(.headline)
+                            Label("Sell tickets", systemImage: "ticket").font(.ui(.headline))
                         }
                     }
                 } header: {
@@ -149,7 +149,7 @@ struct PayView: View {
             if sectionsOnly {
                 // The start of the Pay part of the Gigs & Pay page.
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Pay").font(.title2.bold()).foregroundStyle(.primary).textCase(nil)
+                    Text("Pay").font(.ui(.title2).bold()).foregroundStyle(.primary).textCase(nil)
                     Text("Getting paid")
                 }
                 .padding(.top, 12)
@@ -209,18 +209,18 @@ struct PaymentRow: View {
         let sent = payment.sent(by: me)
         HStack {
             Image(systemName: sent ? "arrow.up.right.circle.fill" : "arrow.down.left.circle.fill")
-                .font(.title2)
+                .font(.ui(.title2))
                 .foregroundStyle(sent ? Color.brand : Color.green)
             VStack(alignment: .leading, spacing: 2) {
-                Text(sent ? "To \(payment.otherName(of: me))" : "From \(payment.otherName(of: me))").font(.headline)
+                Text(sent ? "To \(payment.otherName(of: me))" : "From \(payment.otherName(of: me))").font(.ui(.headline))
                 Text(payment.note.isEmpty ? payment.createdAt.formatted(date: .abbreviated, time: .shortened) : payment.note)
-                    .font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1)
+                    .font(.ui(.caption)).foregroundStyle(Color.textSecondary).lineLimit(1)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text((sent ? "−" : "+") + PayMath.format(payment.amount)).monospacedDigit()
                 if payment.status != .succeeded {
-                    Text(payment.status.label).font(.caption2.bold())
+                    Text(payment.status.label).font(.ui(.caption2).bold())
                         .foregroundStyle(payment.status == .pending ? Color.textSecondary : payment.status == .processing ? Color.blue : Color.orange)
                 }
             }
@@ -249,7 +249,7 @@ struct PaymentDetail: View {
                 if !payment.note.isEmpty { LabeledContent("Note", value: payment.note) }
             }
             Section {
-                Text(help(sent: sent)).font(.footnote).foregroundStyle(Color.textSecondary)
+                Text(help(sent: sent)).font(.ui(.footnote)).foregroundStyle(Color.textSecondary)
             }
             }
             .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
@@ -300,8 +300,8 @@ struct PayPersonPicker: View {
                     HStack(spacing: 12) {
                         Avatar(url: p.photoURL, name: p.name, size: 40)
                         VStack(alignment: .leading) {
-                            Text(p.name).font(.headline).foregroundStyle(.primary)
-                            Text(p.role.label).font(.caption).foregroundStyle(Color.textSecondary)
+                            Text(p.name).font(.ui(.headline)).foregroundStyle(.primary)
+                            Text(p.role.label).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
@@ -365,12 +365,12 @@ struct PayForm: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(m.label).foregroundStyle(.primary)
                                 Text(m == .bank ? "Lowest fee · arrives in about 4 business days" : "Instant · higher fee")
-                                    .font(.caption).foregroundStyle(Color.textSecondary)
+                                    .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                             }
                             Spacer()
                             if cents >= PayMath.minCents {
                                 Text("+" + PayMath.format(PayMath.quote(cents, method: m).fee))
-                                    .font(.subheadline).monospacedDigit().foregroundStyle(Color.textSecondary)
+                                    .font(.ui(.subheadline)).monospacedDigit().foregroundStyle(Color.textSecondary)
                             }
                             Image(systemName: method == m ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(method == m ? Color.brand : Color.textSecondary)
@@ -396,7 +396,7 @@ struct PayForm: View {
                 Section {
                     Label("\(person.name) hasn't set up payouts yet. Ask them to open the Pay tab and tap Set up payouts.",
                           systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
+                        .font(.ui(.footnote))
                 }
             }
             Section {

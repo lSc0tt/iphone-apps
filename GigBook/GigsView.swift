@@ -47,7 +47,7 @@ struct GigsView: View {
                     }
                     .badge(waiting)
                 } header: {
-                    if sectionsOnly { Text("Gigs").font(.title2.bold()).foregroundStyle(.primary).textCase(nil) }
+                    if sectionsOnly { Text("Gigs").font(.ui(.title2).bold()).foregroundStyle(.primary).textCase(nil) }
                 }
                 moneyCard
                     .sheet(isPresented: $showMoney) { TotalsView().environmentObject(store) }
@@ -70,7 +70,7 @@ struct GigsView: View {
                 if Pro.locked(store) && !gigs.isEmpty {
                     Section {
                         Button("\(gigs.count) of \(Pro.freeGigs) free gigs used. Unlock unlimited") { showPro = true }
-                            .font(.footnote)
+                            .font(.ui(.footnote))
                     }
                 }
     }
@@ -108,7 +108,7 @@ struct GigsView: View {
                     moneyStat("Earned", money(t.income))
                     moneyStat("Owed", money(t.owed), color: t.owed > 0 ? .orange : .primary)
                     moneyStat("Miles", String(format: "%.0f", t.miles))
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.ui(.caption)).foregroundStyle(.tertiary)
                 }
             }
         } header: {
@@ -118,8 +118,8 @@ struct GigsView: View {
 
     private func moneyStat(_ label: String, _ value: String, color: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(Color.textSecondary)
-            Text(value).font(.headline).monospacedDigit().foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
+            Text(value).font(.ui(.headline)).monospacedDigit().foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -141,25 +141,25 @@ struct GigsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(g.title).font(.headline).strikethrough(g.status == .cancelled)
+                        Text(g.title).font(.ui(.headline)).strikethrough(g.status == .cancelled)
                         if g.status != .confirmed {
                             Text(g.status.label)
-                                .font(.caption2.bold())
+                                .font(.ui(.caption2).bold())
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(g.status == .hold ? Color.yellow.opacity(0.3) : Color.red.opacity(0.2), in: Capsule())
                         }
                     }
-                    Text(g.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Color.textSecondary)
+                    Text(g.date.formatted(date: .abbreviated, time: .shortened)).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                     if let l = g.loadIn, g.date >= Date() {
-                        Text("Load-in \(l.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(Color.textSecondary)
+                        Text("Load-in \(l.formatted(date: .omitted, time: .shortened))").font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                     }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(money(g.pay)).monospacedDigit()
                     if g.pay > 0 && g.date < Date() && g.status.counts {
-                        Text(g.paid ? "Paid" : "Owed").font(.caption2.bold()).foregroundStyle(g.paid ? .green : .orange)
+                        Text(g.paid ? "Paid" : "Owed").font(.ui(.caption2).bold()).foregroundStyle(g.paid ? .green : .orange)
                     }
                 }
             }
@@ -200,10 +200,10 @@ struct ShowDayCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 TimelineView(.everyMinute) { tl in
                     Text(GigPlan.countdown(start: gig.date, loadIn: gig.loadIn, setMinutes: gig.setMinutes, now: tl.date))
-                        .font(.title.bold())
+                        .font(.ui(.title).bold())
                         .foregroundStyle(Color.brand)
                 }
-                Text(gig.title).font(.title3.bold())
+                Text(gig.title).font(.ui(.title3).bold())
                 HStack(spacing: 20) {
                     if let l = gig.loadIn { stat("Load-in", l.formatted(date: .omitted, time: .shortened)) }
                     stat("Set", gig.date.formatted(date: .omitted, time: .shortened))
@@ -226,7 +226,7 @@ struct ShowDayCard: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 if !gig.contactName.trimmed.isEmpty {
-                    Text("Ask for \(gig.contactName.trimmed)").font(.subheadline).foregroundStyle(Color.textSecondary)
+                    Text("Ask for \(gig.contactName.trimmed)").font(.ui(.subheadline)).foregroundStyle(Color.textSecondary)
                 }
                 if gig.pay > 0 && !gig.paid && gig.date < Date() {
                     Button("Mark as paid", systemImage: "checkmark.circle") {
@@ -245,8 +245,8 @@ struct ShowDayCard: View {
 
     private func stat(_ label: String, _ value: String, color: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(Color.textSecondary)
-            Text(value).font(.headline).monospacedDigit().foregroundStyle(color)
+            Text(label).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
+            Text(value).font(.ui(.headline)).monospacedDigit().foregroundStyle(color)
         }
     }
 }
@@ -343,7 +343,7 @@ struct GigEditor: View {
                     VStack(alignment: .leading) {
                         Text(gig.venueName.isEmpty ? "Choose venue" : gig.venueName)
                         if !gig.venueAddress.isEmpty {
-                            Text(gig.venueAddress).font(.caption).foregroundStyle(Color.textSecondary)
+                            Text(gig.venueAddress).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }

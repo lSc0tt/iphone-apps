@@ -13,7 +13,7 @@ struct BadgedIcon: View {
             .overlay(alignment: .topTrailing) {
                 if count > 0 {
                     Text(count > 99 ? "99+" : "\(count)")
-                        .font(.caption2.bold())
+                        .font(.ui(.caption2).bold())
                         .foregroundStyle(Color.onBrand)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 16, minHeight: 16)
@@ -115,9 +115,9 @@ struct NewMessageSheet: View {
                     HStack(spacing: 12) {
                         Avatar(url: p.photoURL, name: p.name, size: 44)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(p.name).font(.headline).foregroundStyle(.primary)
+                            Text(p.name).font(.ui(.headline)).foregroundStyle(.primary)
                             Text([p.role.label, p.city].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(Color.textSecondary)
+                                .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
@@ -168,13 +168,13 @@ struct ChatRow: View {
             Avatar(url: chat.otherPhoto(of: me), name: chat.otherName(of: me), size: 48)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(chat.otherName(of: me)).font(.headline)
+                    Text(chat.otherName(of: me)).font(.ui(.headline))
                     Spacer()
                     Text(chat.lastAt.formatted(.relative(presentation: .named)))
-                        .font(.caption).foregroundStyle(Color.textSecondary)
+                        .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Text((chat.lastFrom == me ? "You: " : "") + chat.lastText)
-                    .font(.subheadline)
+                    .font(.ui(.subheadline))
                     .foregroundStyle(unread ? Color.primary : Color.textSecondary)
                     .fontWeight(unread ? .semibold : .regular)
                     .lineLimit(2)
@@ -216,7 +216,7 @@ struct ChatView: View {
                     }
                     if messages.isEmpty {
                         Text("Say hi. Keep it about gigs and music: messages can be reported.")
-                            .font(.footnote).foregroundStyle(Color.textSecondary).multilineTextAlignment(.center)
+                            .font(.ui(.footnote)).foregroundStyle(Color.textSecondary).multilineTextAlignment(.center)
                     }
                     ForEach(messages) { m in
                         MessageBubble(message: m, mine: m.from == me).id(m.id)
@@ -240,7 +240,7 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom) {
             if blocked {
                 Text("You blocked \(chat.otherName(of: me)). Unblock in Profile → Blocked to message again.")
-                    .font(.footnote).foregroundStyle(Color.textSecondary).padding().frame(maxWidth: .infinity).background(.bar)
+                    .font(.ui(.footnote)).foregroundStyle(Color.textSecondary).padding().frame(maxWidth: .infinity).background(.bar)
             } else {
                 HStack(alignment: .bottom) {
                     TextField("Message", text: $draft, axis: .vertical)
@@ -249,7 +249,7 @@ struct ChatView: View {
                     Button {
                         Task { await send() }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title2)
+                        Image(systemName: "arrow.up.circle.fill").font(.ui(.title2))
                     }
                     .disabled(draft.trimmed.isEmpty || sending)
                 }
@@ -280,9 +280,9 @@ struct ChatView: View {
     private func chatHeader(link: Bool) -> some View {
         VStack(spacing: 6) {
             Avatar(url: chat.otherPhoto(of: me), name: chat.otherName(of: me), size: 64)
-            Text(chat.otherName(of: me)).font(.headline).foregroundStyle(.primary)
+            Text(chat.otherName(of: me)).font(.ui(.headline)).foregroundStyle(.primary)
             Text(link ? "View profile" : chat.otherRole(of: me).label)
-                .font(.caption).foregroundStyle(link ? Color.brand : Color.textSecondary)
+                .font(.ui(.caption)).foregroundStyle(link ? Color.brand : Color.textSecondary)
         }
         .padding(.vertical)
     }
@@ -412,10 +412,10 @@ struct ActivityRow: View {
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(Text(activity.fromName).bold()) \(activity.summary)")
-                    .font(.subheadline)
+                    .font(.ui(.subheadline))
                     .lineLimit(3)
                 Text(activity.at.formatted(.relative(presentation: .named)))
-                    .font(.caption).foregroundStyle(Color.textSecondary)
+                    .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
             }
             Spacer(minLength: 0)
             if isNew { Circle().fill(Color.laserCyan).frame(width: 8, height: 8).padding(.top, 6) }

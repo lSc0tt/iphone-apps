@@ -110,12 +110,12 @@ val TextSecondary = Color(0xFFF0BFD8)
 /** The edge of a selected or featured card: primary pink at 45%. */
 val GlowRing = Color(0x73FF2E93)
 
-/** Archivo Expanded (res/font, OFL licence): the wide headline face from the redesign
- *  (branding/redesign/board.png). Body text stays in the system font. */
+/** Unbounded (res/font, OFL licence): the wide, heavy headline face from the v2 design boards
+ *  (branding/Artist Sphere v2 design boards.pdf). Kept under its old name so every heading switches. */
 val ArchivoExpanded = androidx.compose.ui.text.font.FontFamily(
-    androidx.compose.ui.text.font.Font(com.loganscott.gigbook.R.font.archivo_expanded_bold, androidx.compose.ui.text.font.FontWeight.Bold),
-    androidx.compose.ui.text.font.Font(com.loganscott.gigbook.R.font.archivo_expanded_extrabold, androidx.compose.ui.text.font.FontWeight.ExtraBold),
-    androidx.compose.ui.text.font.Font(com.loganscott.gigbook.R.font.archivo_expanded_black, androidx.compose.ui.text.font.FontWeight.Black),
+    androidx.compose.ui.text.font.Font(com.loganscott.gigbook.R.font.unbounded_bold, androidx.compose.ui.text.font.FontWeight.Bold),
+    androidx.compose.ui.text.font.Font(com.loganscott.gigbook.R.font.unbounded_extrabold, androidx.compose.ui.text.font.FontWeight.ExtraBold),
+    androidx.compose.ui.text.font.Font(com.loganscott.gigbook.R.font.unbounded_black, androidx.compose.ui.text.font.FontWeight.Black),
 )
 
 private val BaseType = androidx.compose.material3.Typography()

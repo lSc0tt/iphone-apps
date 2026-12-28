@@ -114,8 +114,8 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
     private func count(_ n: Int, one: String, many: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
-                Text(stats.loaded ? "\(n)" : "–").font(.headline).monospacedDigit()
-                Text(n == 1 ? one : many).font(.caption).foregroundStyle(Color.textSecondary)
+                Text(stats.loaded ? "\(n)" : "–").font(.ui(.headline)).monospacedDigit()
+                Text(n == 1 ? one : many).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
@@ -126,7 +126,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(identity.name).font(.display(24, .heavy, relativeTo: .title2))
-            if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(Color.textSecondary) }
+            if !subtitle.isEmpty { Text(subtitle).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary) }
             let r = stats.rating
             if r.count > 0 {
                 Button {
@@ -136,21 +136,21 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                         Image(systemName: "star.fill").foregroundStyle(.yellow)
                         Text("\(r.short) · \(r.count == 1 ? "1 review" : "\(r.count) reviews")")
                     }
-                    .font(.subheadline)
+                    .font(.ui(.subheadline))
                 }
                 .buttonStyle(.plain)
             }
             let record = TrackRecord(stats.reviews, subjectRole: identity.role).label(subjectRole: identity.role)
             if !record.isEmpty {
                 Label(record, systemImage: "checkmark.seal.fill")
-                    .font(.subheadline)
+                    .font(.ui(.subheadline))
                     .foregroundStyle(Color.textSecondary)
                     .accessibilityLabel("Track record: \(record)")
             }
-            if !headline.isEmpty { Text(headline).font(.subheadline.bold()) }
+            if !headline.isEmpty { Text(headline).font(.ui(.subheadline).bold()) }
             if !bio.isEmpty {
                 Text(bio)
-                    .font(.subheadline)
+                    .font(.ui(.subheadline))
                     .lineLimit(bioExpanded ? nil : 4)
                     .fixedSize(horizontal: false, vertical: true)
                     .onTapGesture { bioExpanded.toggle() }
@@ -161,7 +161,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
 
     private var workStrip: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(workTitle).font(.subheadline.bold())
+            Text(workTitle).font(.ui(.subheadline).bold())
             PortfolioStrip(items: work)
         }
     }
@@ -177,7 +177,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                 } label: {
                     VStack(spacing: 0) {
                         Image(systemName: on ? "\(t.icon).fill" : t.icon)
-                            .font(.title3)
+                            .font(.ui(.title3))
                             .foregroundStyle(on ? Color.primary : Color.textSecondary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
@@ -213,14 +213,14 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
             // the services under a divider. Venues have no services, so they see just the tickets.
             VStack(alignment: .leading, spacing: 0) {
                 if services != nil {
-                    Text("Tickets").font(.title3.bold()).padding([.horizontal, .top])
+                    Text("Tickets").font(.ui(.title3).bold()).padding([.horizontal, .top])
                 }
                 ProfileEventsTab(events: TicketMath.upcoming(stats.events), loaded: stats.loaded,
                                  isMine: isMine, name: identity.name, compact: services != nil)
                 if let services {
                     Divider().padding(.horizontal)
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Services & prices").font(.title3.bold())
+                        Text("Services & prices").font(.ui(.title3).bold())
                         services
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -245,10 +245,10 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 let r = stats.rating
                 Text("\(r.short) ★ from \(r.count) \(r.count == 1 ? "review" : "reviews")")
-                    .font(.headline)
+                    .font(.ui(.headline))
                     .padding([.horizontal, .top])
                 Text("Every review comes from a gig booked and played through Artist Sphere.")
-                    .font(.caption)
+                    .font(.ui(.caption))
                     .foregroundStyle(Color.textSecondary)
                     .padding([.horizontal, .bottom])
                 ForEach(stats.reviews) { review in
@@ -322,7 +322,7 @@ struct PostTile: View {
             .overlay(alignment: .bottomLeading) {
                 if let place = post.place {
                     Label(place.name, systemImage: "mappin")
-                        .font(.caption2.bold())
+                        .font(.ui(.caption2).bold())
                         .lineLimit(1)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 5)
@@ -347,10 +347,10 @@ struct PostTile: View {
             ZStack {
                 LinearGradient.brandFade
                 VStack(spacing: 4) {
-                    Image(systemName: post.kind.icon).font(.title3)
-                    Text(post.kind.label.uppercased()).font(.caption2.bold())
+                    Image(systemName: post.kind.icon).font(.ui(.title3))
+                    Text(post.kind.label.uppercased()).font(.ui(.caption2).bold())
                     if let d = post.gigDate {
-                        Text(d.formatted(.dateTime.month(.abbreviated).day())).font(.headline)
+                        Text(d.formatted(.dateTime.month(.abbreviated).day())).font(.ui(.headline))
                     }
                 }
                 .foregroundStyle(Color.onBrand)
@@ -360,7 +360,7 @@ struct PostTile: View {
             ZStack {
                 Color.brand.opacity(0.12)
                 Text(post.text.isEmpty ? post.link : post.text)
-                    .font(.caption)
+                    .font(.ui(.caption))
                     .lineLimit(6)
                     .multilineTextAlignment(.leading)
                     .padding(8)
@@ -376,7 +376,7 @@ struct PostTile: View {
             if post.isDated && !media.isEmpty { Image(systemName: post.kind.icon) }
             if let icon { Image(systemName: icon) }
         }
-        .font(.caption.bold())
+        .font(.ui(.caption).bold())
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.5), radius: 2)
         .padding(6)
@@ -473,7 +473,7 @@ struct AboutSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.subheadline.bold()).foregroundStyle(Color.textSecondary)
+            Text(title).font(.ui(.subheadline).bold()).foregroundStyle(Color.textSecondary)
             VStack(alignment: .leading, spacing: 12) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)

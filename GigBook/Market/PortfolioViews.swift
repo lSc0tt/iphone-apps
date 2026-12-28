@@ -23,7 +23,7 @@ struct WorkThumb: View {
             .clipped()
             if item.kind == .video {
                 Label(Portfolio.durationLabel(item.seconds), systemImage: "play.fill")
-                    .font(.caption2.bold())
+                    .font(.ui(.caption2).bold())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
@@ -169,7 +169,7 @@ struct PortfolioEditorSection: View {
 
             if let status {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(status).font(.subheadline)
+                    Text(status).font(.ui(.subheadline))
                     if let progress { ProgressView(value: progress) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
                 }
             } else if room > 0 {

@@ -45,6 +45,7 @@ struct FeedView: View {
                     }
                 }
             }
+            .background(Afterglow())
             .overlay { if loading && posts.isEmpty { ProgressView() } }
             .refreshable { await load() }
             // Once per scope, not again every time you come back from a post or profile (that
@@ -99,29 +100,27 @@ struct FeedView: View {
               ? "Set up your label's page in the Profile tab to post, follow artists and book them."
               : "Set up your venue profile in the Profile tab to post gig openings and follow artists.",
               systemImage: "person.crop.circle.badge.plus")
-            .font(.subheadline)
+            .font(.ui(.subheadline))
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal)
     }
 
+    /// An empty feed gets the orbit drawing with a pink glow at its center (v2 design boards,
+    /// board 4) instead of a grey icon and a paragraph.
     @ViewBuilder private var emptyState: some View {
         switch scope {
         case .following:
-            ContentUnavailableView {
-                Label("Nobody followed yet", systemImage: "person.2")
-            } description: {
-                Text(role == .artist
-                     ? "Follow venues you'd like to play, labels you'd like to sign with and artists you rate. Their posts and gig openings show up here."
-                     : "Follow artists you like. Their new clips and open dates show up here.")
-            } actions: {
-                Button("See everyone") { scope = .everyone }
+            quiet("Your feed is quiet",
+                  role == .artist
+                    ? "Follow venues you'd like to play, labels you'd like to sign with and artists you rate. Their posts and gig openings show up here."
+                    : "Follow artists you like. Their new clips and open dates show up here.") {
+                Button("See everyone") { scope = .everyone }.buttonStyle(.brandOutline)
             }
         case .everyone:
-            ContentUnavailableView("No posts yet", systemImage: "text.bubble",
-                                   description: Text(error ?? (isFan ? "Artists and venues post their shows and clips here. Tap the magnifying glass to find some."
-                                                                     : "Be the first: tap New post on your profile.")))
+            quiet("No posts yet", error ?? (isFan ? "Artists and venues post their shows and clips here. Tap the magnifying glass to find some."
+                                                 : "Be the first: tap New post on your profile.")) { EmptyView() }
         case .gigs:
             let title: String = role == .artist ? "No gig openings right now" : "No open dates right now"
             let detail: String = role == .artist
@@ -129,8 +128,19 @@ struct FeedView: View {
                 : role == .label
                 ? "Artists post the dates they're free. Tap one to book them for your night."
                 : "Artists post the dates they're free. Post a gig opening and artists can tell you they're interested."
-            ContentUnavailableView(title, systemImage: "megaphone", description: Text(detail))
+            quiet(title, detail) { EmptyView() }
         }
+    }
+
+    private func quiet<A: View>(_ title: String, _ detail: String, @ViewBuilder action: () -> A) -> some View {
+        VStack(spacing: 14) {
+            OrbitArt().frame(width: 200, height: 200)
+            Text(title).font(.display(22, .heavy, relativeTo: .title2)).multilineTextAlignment(.center)
+            Text(detail).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary).multilineTextAlignment(.center)
+            action().padding(.top, 4)
+        }
+        .padding(.horizontal, 28)
+        .frame(maxWidth: .infinity)
     }
 
     private func load() async {
@@ -198,7 +208,7 @@ struct PostCard: View {
             }
             if style == .compact {
                 Label("\(post.likeCount)   \(post.commentCount) comments", systemImage: "heart")
-                    .font(.caption).foregroundStyle(Color.textSecondary)
+                    .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
             } else {
                 actions
             }
@@ -251,8 +261,8 @@ struct PostCard: View {
 
     @ViewBuilder private var header: some View {
         let byline = VStack(alignment: .leading, spacing: 1) {
-            Text(post.authorName).font(.subheadline.bold()).foregroundStyle(.primary)
-            Text(subtitle).font(.caption).foregroundStyle(Color.textSecondary)
+            Text(post.authorName).font(.ui(.subheadline).bold()).foregroundStyle(.primary)
+            Text(subtitle).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
         }
         HStack(spacing: 10) {
             if style == .compact {
@@ -314,27 +324,35 @@ struct PostCard: View {
         }
     }
 
-    private var gigBox: some View {
-        VStack(alignment: .leading, spacing: 4) {
+    /// A gig opening or open date as a ticket stub (v2 design boards, board 4): the date in big
+    /// Unbounded numbers on the stub, the details in mono.
+    @ViewBuilder private var gigBox: some View {
+        let details = [
+            post.pay > 0 ? (post.kind == .opening ? "Pays \(money(post.pay))" : "Asks \(money(post.pay))") : "",
+            post.setMinutes > 0 ? GigPlan.setLength(post.setMinutes) : "",
+        ].filter { !$0.isEmpty }
+        let body = VStack(alignment: .leading, spacing: 5) {
             Label(post.kind.label.uppercased(), systemImage: post.kind.icon)
-                .font(.caption.bold())
-                .foregroundStyle(Color.brand)
-            if let d = post.gigDate {
-                Text(post.kind == .opening ? d.formatted(date: .complete, time: .shortened) : d.formatted(date: .complete, time: .omitted))
-                    .font(.headline)
+                .font(.mono(11, .semibold, relativeTo: .caption))
+                .tracking(1)
+                .foregroundStyle(Color.brandSecondary)
+            Text(post.authorName).font(.display(17, .heavy, relativeTo: .headline)).lineLimit(2)
+            if let d = post.gigDate, post.kind == .opening {
+                Text(d.formatted(date: .omitted, time: .shortened)).font(.mono(14, .semibold, relativeTo: .subheadline))
             }
-            let details = [
-                post.pay > 0 ? (post.kind == .opening ? "Pays \(money(post.pay))" : "Asks \(money(post.pay))") : "",
-                post.setMinutes > 0 ? GigPlan.setLength(post.setMinutes) : "",
-            ].filter { !$0.isEmpty }
             if !details.isEmpty {
-                Text(details.joined(separator: " · ")).font(.subheadline)
+                Text(details.joined(separator: " · ")).font(.mono(14, .semibold, relativeTo: .subheadline))
             }
             if !post.genres.isEmpty { GenreTags(genres: post.genres) }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        if let d = post.gigDate {
+            TicketStub(date: d, lit: post.isCurrent()) { body }
+        } else {
+            body
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .plainCard(cornerRadius: 18)
+        }
     }
 
     private var actions: some View {
@@ -360,7 +378,7 @@ struct PostCard: View {
             Spacer()
             callToAction
         }
-        .font(.subheadline)
+        .font(.ui(.subheadline))
         .buttonStyle(.borderless)
         .labelStyle(.titleAndIcon)
     }
@@ -444,15 +462,15 @@ struct LinkCard: View {
         Link(destination: url) {
             HStack(spacing: 12) {
                 Image(systemName: site.icon)
-                    .font(.title3)
+                    .font(.ui(.title3))
                     .frame(width: 40, height: 40)
                     .background(Color.brand.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(site.name).font(.subheadline.bold()).foregroundStyle(.primary)
-                    Text(url.absoluteString).font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1)
+                    Text(site.name).font(.ui(.subheadline).bold()).foregroundStyle(.primary)
+                    Text(url.absoluteString).font(.ui(.caption)).foregroundStyle(Color.textSecondary).lineLimit(1)
                 }
                 Spacer()
-                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Color.textSecondary)
+                Image(systemName: "arrow.up.right").font(.ui(.caption)).foregroundStyle(Color.textSecondary)
             }
             .padding(10)
             .background(Color.textSecondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
@@ -544,7 +562,7 @@ struct PostDetail: View {
                     Button {
                         Task { await send() }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title2)
+                        Image(systemName: "arrow.up.circle.fill").font(.ui(.title2))
                     }
                     .disabled(draft.trimmed.isEmpty || sending)
                 }
@@ -600,8 +618,8 @@ struct CommentRow: View {
             .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(comment.fromName).font(.subheadline.bold())
-                    Text(comment.at.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(Color.textSecondary)
+                    Text(comment.fromName).font(.ui(.subheadline).bold())
+                    Text(comment.at.formatted(.relative(presentation: .named))).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Text(comment.text).fixedSize(horizontal: false, vertical: true)
             }
@@ -684,7 +702,7 @@ struct ComposeView: View {
             if let status {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(status).font(.subheadline)
+                        Text(status).font(.ui(.subheadline))
                         if let progress { ProgressView(value: progress) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
                     }
                 }
@@ -800,7 +818,7 @@ struct ComposeView: View {
             .overlay(alignment: .bottomLeading) {
                 if m.isVideo {
                     Label(Portfolio.durationLabel(m.seconds), systemImage: "play.fill")
-                        .font(.caption2.bold())
+                        .font(.ui(.caption2).bold())
                         .foregroundStyle(.white)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
@@ -813,7 +831,7 @@ struct ComposeView: View {
                 media.removeAll { $0.id == m.id }
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.title3)
+                    .font(.ui(.title3))
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.white, .black.opacity(0.6))
             }
@@ -841,7 +859,7 @@ struct ComposeView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(place.name)
-                            if !place.address.isEmpty { Text(place.address).font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1) }
+                            if !place.address.isEmpty { Text(place.address).font(.ui(.caption)).foregroundStyle(Color.textSecondary).lineLimit(1) }
                         }
                     } icon: {
                         Image(systemName: "mappin.and.ellipse").foregroundStyle(Color.brand)

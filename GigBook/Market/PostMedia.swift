@@ -47,7 +47,7 @@ struct PostMediaView: View {
                 .tabViewStyle(.page(indexDisplayMode: .always))
                 .overlay(alignment: .topTrailing) {
                     Text("\(page + 1)/\(items.count)")
-                        .font(.caption.bold().monospacedDigit())
+                        .font(.ui(.caption).bold().monospacedDigit())
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
@@ -89,7 +89,7 @@ struct PostMediaView: View {
                 .overlay(alignment: .bottomLeading) {
                     if item.kind == .video && item.seconds > 0 {
                         Text(Portfolio.durationLabel(item.seconds))
-                            .font(.caption2.bold().monospacedDigit())
+                            .font(.ui(.caption2).bold().monospacedDigit())
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
@@ -135,7 +135,7 @@ struct PlaceLine: View {
 
     var body: some View {
         let label = Label(place.label, systemImage: "mappin.and.ellipse")
-            .font(.caption)
+            .font(.ui(.caption))
             .lineLimit(1)
         if tappable {
             Button { showing = true } label: { label.foregroundStyle(.primary) }
@@ -166,13 +166,13 @@ struct PlaceMapCard: View {
                 .allowsHitTesting(false)
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(place.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                        Text(place.name).font(.ui(.subheadline).bold()).foregroundStyle(.primary)
                         if !place.address.isEmpty {
-                            Text(place.address).font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1)
+                            Text(place.address).font(.ui(.caption)).foregroundStyle(Color.textSecondary).lineLimit(1)
                         }
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.textSecondary)
+                    Image(systemName: "chevron.right").font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 .padding(10)
             }
@@ -195,7 +195,7 @@ struct PlaceSheet: View {
                     Marker(place.name, coordinate: place.coordinate).tint(Color.brand)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(place.name).font(.title3.bold())
+                    Text(place.name).font(.ui(.title3).bold())
                     if !place.address.isEmpty { Text(place.address).foregroundStyle(Color.textSecondary) }
                     if let url = place.mapsURL {
                         Link(destination: url) {
@@ -226,7 +226,7 @@ struct TagLine: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Image(systemName: "person.crop.square").font(.caption).foregroundStyle(Color.textSecondary)
+                Image(systemName: "person.crop.square").font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 ForEach(tags) { t in
                     if linked {
                         NavigationLink {
@@ -246,7 +246,7 @@ struct TagLine: View {
     private func chip(_ t: PostTag) -> some View {
         HStack(spacing: 4) {
             Avatar(url: t.photoURL, name: t.name, size: 18)
-            Text(t.name).font(.caption.bold()).lineLimit(1)
+            Text(t.name).font(.ui(.caption).bold()).lineLimit(1)
         }
         .padding(.leading, 3)
         .padding(.trailing, 8)
@@ -318,12 +318,12 @@ struct TagPicker: View {
             HStack(spacing: 12) {
                 Avatar(url: t.photoURL, name: t.name, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(t.name).font(.headline).foregroundStyle(.primary)
-                    Text(t.role.label).font(.caption).foregroundStyle(Color.textSecondary)
+                    Text(t.name).font(.ui(.headline)).foregroundStyle(.primary)
+                    Text(t.role.label).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Spacer()
                 Image(systemName: on ? "checkmark.circle.fill" : "plus.circle")
-                    .font(.title3)
+                    .font(.ui(.title3))
                     .foregroundStyle(on ? Color.brand : Color.textSecondary)
             }
         }

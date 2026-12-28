@@ -100,7 +100,7 @@ struct CityPicker: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text(c.title).foregroundStyle(.primary)
-                        if !c.subtitle.isEmpty { Text(c.subtitle).font(.caption).foregroundStyle(Color.textSecondary) }
+                        if !c.subtitle.isEmpty { Text(c.subtitle).font(.ui(.caption)).foregroundStyle(Color.textSecondary) }
                     }
                 }
                 .disabled(resolving)
@@ -175,7 +175,7 @@ struct PlacePicker: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text(c.title).foregroundStyle(.primary)
-                        if !c.subtitle.isEmpty { Text(c.subtitle).font(.caption).foregroundStyle(Color.textSecondary) }
+                        if !c.subtitle.isEmpty { Text(c.subtitle).font(.ui(.caption)).foregroundStyle(Color.textSecondary) }
                     }
                 }
                 .disabled(resolving)

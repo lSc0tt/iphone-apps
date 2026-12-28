@@ -24,3 +24,4 @@ KEYS AND CERTIFICATES/
 *.mobileprovision
 *.jks
 *.keystore
+tools/.osm-cache/

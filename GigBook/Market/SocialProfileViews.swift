@@ -24,8 +24,8 @@ struct FollowList: View {
                 HStack(spacing: 12) {
                     Avatar(url: followers ? f.followerPhotoURL : f.targetPhotoURL, name: followers ? f.followerName : f.targetName, size: 40)
                     VStack(alignment: .leading) {
-                        Text(followers ? f.followerName : f.targetName).font(.headline)
-                        Text((followers ? f.followerRole : f.targetRole).label).font(.caption).foregroundStyle(Color.textSecondary)
+                        Text(followers ? f.followerName : f.targetName).font(.ui(.headline))
+                        Text((followers ? f.followerRole : f.targetRole).label).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                     }
                 }
             }
@@ -80,11 +80,11 @@ struct ReviewRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Stars(value: review.stars)
-                Text(review.reviewerName).font(.subheadline.bold())
+                Text(review.reviewerName).font(.ui(.subheadline).bold())
                 Spacer()
-                Text(review.at.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(Color.textSecondary)
+                Text(review.at.formatted(date: .abbreviated, time: .omitted)).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
             }
-            if !review.text.isEmpty { Text(review.text).font(.subheadline) }
+            if !review.text.isEmpty { Text(review.text).font(.ui(.subheadline)) }
         }
         .contextMenu {
             if review.reviewer != session.uid {
@@ -126,7 +126,7 @@ struct ReviewForm: View {
                         Button {
                             stars = i
                         } label: {
-                            Image(systemName: i <= stars ? "star.fill" : "star").font(.title)
+                            Image(systemName: i <= stars ? "star.fill" : "star").font(.ui(.title))
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.yellow)
@@ -365,7 +365,7 @@ struct DiscoverView: View {
                     }
                     if let top = shown.first {
                         // The first result as a big picture card (branding/redesign/board.png).
-                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.genres.prefix(2).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: top.acceptingDemos ? "Taking demos" : "Featured")
+                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.genres.prefix(2).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: top.acceptingDemos ? "Taking demos" : "Featured", tagColor: top.acceptingDemos ? .laserCyan : .brand, action: "View")
                             .background(NavigationLink("", destination: LabelProfileView(label: top)).opacity(0))
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                             .listRowBackground(Color.clear)
@@ -397,7 +397,7 @@ struct DiscoverView: View {
                     }
                     if let top = shown.first {
                         // The first result as a big picture card (branding/redesign/board.png).
-                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.minPrice > 0 ? "from \(money(top.minPrice))" : ""].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: "Featured")
+                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.minPrice > 0 ? "from \(money(top.minPrice))" : ""].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: "Featured", tagColor: .brand, action: "View")
                             .background(NavigationLink("", destination: ArtistProfileView(artist: top)).opacity(0))
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                             .listRowBackground(Color.clear)
@@ -407,8 +407,10 @@ struct DiscoverView: View {
                     }
                 }
                 }
-                .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
+                .listRowBackground(Color.raised.opacity(0.85)).listRowSeparatorTint(Color.border)
             }
+            .scrollContentBackground(.hidden)
+            .background(Afterglow())
             .overlay { if loading && venues.isEmpty && artists.isEmpty && labels.isEmpty { ProgressView() } }
             .refreshable { await load() }
           }
@@ -513,7 +515,7 @@ struct VenueFeatureCard: View {
     var body: some View {
         FeatureCard(title: venue.name,
                     subtitle: [venue.kind.label, venue.city, venue.capacity > 0 ? "\(venue.capacity) cap" : ""].filter { !$0.isEmpty }.joined(separator: " · "),
-                    url: venue.photoURL, tag: "Featured")
+                    url: venue.photoURL, tag: "Featured", tagColor: .brand, action: "View")
     }
 }
 
@@ -526,18 +528,18 @@ struct VenueRow: View {
             // (tools/venue-photos.mjs).
             Thumb(url: venue.photoURL, name: venue.name)
             VStack(alignment: .leading, spacing: 2) {
-                Text(venue.name).font(.headline)
+                Text(venue.name).font(.display(15, .bold, relativeTo: .headline)).lineLimit(1)
                 Text([venue.kind.label, venue.city, venue.isUnclaimed ? "Not on Artist Sphere yet" : ""]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(Color.textSecondary)
+                    .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 if !venue.genres.isEmpty {
-                    Text(venue.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(Color.textSecondary)
+                    Text(venue.genres.prefix(3).joined(separator: ", ")).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                if venue.capacity > 0 { Text("\(venue.capacity) cap").font(.caption).foregroundStyle(Color.textSecondary) }
-                if !venue.typicalPay.isEmpty { Text(venue.typicalPay).font(.caption.bold()).lineLimit(1) }
+                if venue.capacity > 0 { Text("\(venue.capacity) CAP").font(.mono(11, .medium, relativeTo: .caption)).foregroundStyle(Color.textSecondary) }
+                if !venue.typicalPay.isEmpty { Text(venue.typicalPay).font(.mono(12, .semibold, relativeTo: .caption)).lineLimit(1) }
             }
         }
     }

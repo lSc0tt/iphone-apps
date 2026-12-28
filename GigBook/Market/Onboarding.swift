@@ -34,7 +34,7 @@ struct WelcomeView: View {
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color.textSecondary)
                 }
-                Text("I'm...").font(.headline).padding(.top, 4)
+                Text("I'm...").font(.ui(.headline)).padding(.top, 4)
                 RoleCard(role: .artist, title: "An artist",
                          detail: "DJ, band or solo act. Share your mixes, pitch venues, answer gig openings, and track every gig, payment and mile.") {
                     picked = .artist
@@ -71,11 +71,11 @@ private struct RoleCard: View {
         Button(action: action) {
             HStack(spacing: 16) {
                 Image(systemName: role.icon)
-                    .font(.title)
+                    .font(.ui(.title))
                     .frame(width: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.display(19, .bold, relativeTo: .title3))
-                    Text(detail).font(.subheadline).foregroundStyle(Color.textSecondary).multilineTextAlignment(.leading)
+                    Text(detail).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary).multilineTextAlignment(.leading)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
@@ -136,7 +136,7 @@ struct SignInView: View {
                 }
                 .disabled(busy || !email.contains("@") || password.count < (creating ? 8 : 1))
                 Button(creating ? "I already have an account" : "I'm new here") { creating.toggle() }
-                    .font(.footnote)
+                    .font(.ui(.footnote))
                 if !creating {
                     Button("Forgot password") {
                         Task {
@@ -148,14 +148,14 @@ struct SignInView: View {
                             }
                         }
                     }
-                    .font(.footnote)
+                    .font(.ui(.footnote))
                     .disabled(!email.contains("@"))
                 }
             }
 
             Section {
                 Button("By continuing you agree to the Terms") { showTerms = true }
-                    .font(.footnote)
+                    .font(.ui(.footnote))
             }
             }
             .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
@@ -211,7 +211,7 @@ struct TermsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Using Artist Sphere").font(.title2.bold())
+                    Text("Using Artist Sphere").font(.ui(.title2).bold())
                     Text("Artist Sphere connects artists and venues. By making an account you agree that:")
                     Label("You'll be honest about who you are, what you offer and what you pay.", systemImage: "checkmark.circle")
                     Label("No hateful, harassing, sexual, violent, illegal or spam content, in profiles, posts, comments, reviews, photos or messages. There's no tolerance for it.", systemImage: "checkmark.circle")

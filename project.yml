@@ -146,8 +146,9 @@ targets:
           UIImageRespectsSafeAreaInsets: true
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        # Archivo Expanded for headlines (GigBook/Fonts, OFL licence; Font.display in Brand.swift).
-        UIAppFonts: [ArchivoExpanded-Bold.ttf, ArchivoExpanded-ExtraBold.ttf, ArchivoExpanded-Black.ttf]
+        # Unbounded (headings), Space Grotesk (UI text) and IBM Plex Mono (times and money), from the
+        # v2 design boards (GigBook/Fonts, OFL licence; Font.display/.ui/.mono in Brand.swift).
+        UIAppFonts: [Unbounded-Bold.ttf, Unbounded-ExtraBold.ttf, Unbounded-Black.ttf, SpaceGrotesk-Regular.ttf, SpaceGrotesk-Medium.ttf, SpaceGrotesk-Bold.ttf, IBMPlexMono-Medium.ttf, IBMPlexMono-SemiBold.ttf]
         # Always dark (black and pink), whatever the phone's light/dark setting.
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false

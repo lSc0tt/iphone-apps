@@ -233,7 +233,7 @@ struct LabelProfileView: View {
                   systemImage: label.acceptingDemos ? "checkmark.circle.fill" : "xmark.circle")
                 .foregroundStyle(label.acceptingDemos ? Color.green : Color.textSecondary)
             if label.acceptingDemos && !label.demoNotes.isEmpty {
-                Text(label.demoNotes).font(.subheadline)
+                Text(label.demoNotes).font(.ui(.subheadline))
             }
         }
         if !label.roster.isEmpty {
@@ -274,7 +274,7 @@ struct DemoForm: View {
         Form { Group {
             if !label.demoNotes.isEmpty {
                 Section("What \(label.name) wants") {
-                    Text(label.demoNotes).font(.subheadline)
+                    Text(label.demoNotes).font(.ui(.subheadline))
                 }
             }
             Section {
@@ -350,17 +350,17 @@ struct LabelRow: View {
         HStack(spacing: 12) {
             Thumb(url: label.photoURL, name: label.name)
             VStack(alignment: .leading, spacing: 2) {
-                Text(label.name).font(.headline)
+                Text(label.name).font(.ui(.headline))
                 Text([label.kind.label, label.city, label.isUnclaimed ? "Not on Artist Sphere yet" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(Color.textSecondary)
+                    .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 if !label.genres.isEmpty {
-                    Text(label.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(Color.textSecondary)
+                    Text(label.genres.prefix(3).joined(separator: ", ")).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 }
             }
             Spacer()
             if label.acceptingDemos && !label.isUnclaimed {
                 Text("Demos open")
-                    .font(.caption2.bold())
+                    .font(.ui(.caption2).bold())
                     .foregroundStyle(Color.green)
             }
         }

@@ -18,10 +18,18 @@ struct GigBookApp: App {
         // Room to keep pictures (venue photos on the map's cards, profile photos, posts) between
         // screens and visits; the default 10 MB fits only a handful, so they kept downloading again.
         URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 200 * 1024 * 1024)
-        // Tab badges (unread messages, waiting requests) in the magenta accent with black numbers.
+        // The tab bar on the raised surface (v2 design boards): white icons when idle, pink when
+        // active (the app's tint), labels in Space Grotesk, and badges (unread messages, waiting
+        // requests) in magenta with black numbers.
         let tabs = UITabBarAppearance()
-        tabs.configureWithDefaultBackground()
+        tabs.configureWithOpaqueBackground()
+        tabs.backgroundColor = UIColor(Color.raised)
+        tabs.shadowColor = UIColor(Color.border)
         for item in [tabs.stackedLayoutAppearance, tabs.inlineLayoutAppearance, tabs.compactInlineLayoutAppearance] {
+            item.normal.iconColor = UIColor.white.withAlphaComponent(0.85)
+            item.normal.titleTextAttributes = [.font: UIFont.ui(10, relativeTo: .caption2), .foregroundColor: UIColor.white.withAlphaComponent(0.85)]
+            item.selected.iconColor = UIColor(Color.brand)
+            item.selected.titleTextAttributes = [.font: UIFont.ui(10, bold: true, relativeTo: .caption2), .foregroundColor: UIColor(Color.brand)]
             item.normal.badgeBackgroundColor = UIColor(Color.neonMagenta)
             item.normal.badgeTextAttributes = [.foregroundColor: UIColor.black]
             item.selected.badgeBackgroundColor = UIColor(Color.neonMagenta)
@@ -29,11 +37,17 @@ struct GigBookApp: App {
         }
         UITabBar.appearance().standardAppearance = tabs
         UITabBar.appearance().scrollEdgeAppearance = tabs
-        // Screen titles in the wide headline face (Font.display in Brand.swift).
-        let large = UIFont.display(32, .heavy, relativeTo: .largeTitle)
-        let inline = UIFont.display(17, .bold, relativeTo: .headline)
+        // Segmented pickers: the chosen one in hot pink with black text.
+        UISegmentedControl.appearance().selectedSegmentTintColor = UIColor(Color.brand)
+        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: UIColor.black, .font: UIFont.ui(13, bold: true)], for: .selected)
+        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.ui(13)], for: .normal)
+        // Screen titles in Unbounded (Font.display in Brand.swift), on Afterhours black.
+        let large = UIFont.display(30, .heavy, relativeTo: .largeTitle)
+        let inline = UIFont.display(16, .bold, relativeTo: .headline)
         let solid = UINavigationBarAppearance()
-        solid.configureWithDefaultBackground()
+        solid.configureWithOpaqueBackground()
+        solid.backgroundColor = UIColor(Color.afterhours)
+        solid.shadowColor = .clear
         let clear = UINavigationBarAppearance()
         clear.configureWithTransparentBackground()
         for bar in [solid, clear] {
@@ -56,6 +70,8 @@ struct GigBookApp: App {
                 .environmentObject(connect)
                 .environmentObject(pay)
                 .tint(Color.brand)
+                // Space Grotesk wherever a view doesn't pick its own font (v2 design boards).
+                .font(.ui(.body))
                 // Always the black-and-pink dark look, whatever the phone's light/dark setting
                 // (UIUserInterfaceStyle in project.yml does the same for sheets, alerts and Stripe).
                 .preferredColorScheme(.dark)
@@ -392,7 +408,7 @@ struct GigMapView: View {
             .overlay(alignment: .bottom) {
                 if placed.isEmpty {
                     Text("Pick a venue from Apple Maps on a gig and it shows up here.")
-                        .font(.footnote)
+                        .font(.ui(.footnote))
                         .padding()
                         .background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.border))

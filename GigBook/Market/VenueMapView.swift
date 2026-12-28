@@ -1,23 +1,18 @@
-import FirebaseAppCheck
-import FirebaseAuth
-import FirebaseFunctions
 import MapKit
 import SwiftData
 import SwiftUI
 
-/// Discover's venue map: a black Google street map (street names, towns, parks, roads in hot pink, no
-/// red) showing only the kinds of places artists play. It's always black and pink, cards and callouts
-/// included, whether the phone is in light or dark mode:
-/// - Artist Sphere venues and bars, clubs, music venues and event spaces on Google Maps: cyan pins
-///   (acid lime where you have a booked gig; see MapPinView). The Google ones for the whole screen
-///   load in one go as soon as the map settles (placesInArea), city-wide or closer.
-/// Google's own business icons are hidden, so nothing else is on the map. Tap a pin for its name,
-/// and a card below to open it. Pinch, drag, double-tap or scroll to zoom.
+/// Discover's venue map: Apple's map in dark mode, muted, with Apple's own business icons hidden,
+/// showing only the kinds of places artists play. It's always dark, cards included, whether the
+/// phone is in light or dark mode:
+/// - Artist Sphere venues and every bar, club, music venue, theater and event space in the app's
+///   saved venue list (Resources/venues-us.json, from OpenStreetMap): cyan pins (acid lime where
+///   you have a booked gig; see MapPinView).
+/// - Zoomed out, pins close together become one pink bubble with how many there are. Tap it to zoom in.
+/// Tap a pin for its card. Pinch, drag, double-tap or scroll to zoom.
 ///
-/// The map pictures are Google roadmap tiles in the "venues" style, through the mapTiles Cloud
-/// Function, and the places come from the placesInArea function (firebase/functions/places.js), so no
-/// Google key is in the app. MapKit only does the gestures and pins; its own Apple map is hidden
-/// under the Google tiles. The app never reads the phone's GPS.
+/// Nothing here costs money: Apple's map is free in apps and the places are saved in the app, so
+/// the map never searches online. The app never reads the phone's GPS.
 struct VenueMapView: View {
     let venues: [VenueProfile]
     /// The person's city, to start the map there.
@@ -28,34 +23,26 @@ struct VenueMapView: View {
     @State private var openVenue: VenueProfile?
     @State private var focus: MapFocus?
     @State private var placed = false
-    @State private var credit = ""
     @State private var message: String?
+    /// Every saved place (the whole US), read once from the app's venue list.
     @State private var places: [NearbyPlace] = []
-    /// Areas already searched on Google, so panning back doesn't search (and pay for) them again.
-    @State private var searched: [MKMapRect] = []
-    @State private var searching = false
-    /// Where the map settled while a search was running; looked up when that search finishes.
-    @State private var waiting: MKCoordinateRegion?
+    @State private var loading = true
     @EnvironmentObject private var bookings: BookingsModel
     @EnvironmentObject private var session: Session
     /// The gig tracker, for gigs booked outside Artist Sphere.
     @Query private var gigs: [Gig]
 
-    /// Which venue is which Google place, worked out once each time the venues or Google places change
-    /// (not on every redraw: with hundreds of each that made the map lag).
+    /// Which venue is which saved place, worked out once each time the venues or places change
+    /// (not on every redraw: with thousands of places that made the map lag).
     @State private var index = MapIndex()
 
-    /// Artist Sphere venues with a pin: claimed ones, plus unclaimed pages (made from public listings)
-    /// whose Google place isn't among the places loaded. The others show as their Google pin.
+    /// Artist Sphere venues with a pin (claimed ones, and unclaimed pages made from public listings).
     private var pinned: [VenueProfile] { index.pinned }
-    /// Google places that aren't already on the map as an Artist Sphere venue.
+    /// Saved places that aren't already on the map as an Artist Sphere venue.
     private var unlisted: [NearbyPlace] { index.unlisted }
 
-    /// The Google place for an unclaimed venue page, among those loaded.
-    private func googlePlace(for v: VenueProfile) -> NearbyPlace? { index.twin[v.id] }
-
     /// Every pin, made once each time the venues, places or booked gigs change, not on every redraw
-    /// (the map redraws on every tap, search and credit change).
+    /// (the map redraws on every tap).
     @State private var pinSet = PinSet()
     /// Counts rebuilds, so only the newest one's result is kept.
     @State private var generation = 0
@@ -63,8 +50,8 @@ struct VenueMapView: View {
     private func rebuildIndex() { rebuild() }
     private func rebuildPins() { rebuild() }
 
-    /// Matching venues to Google places and making the pins happens off the main thread: with a couple
-    /// of thousand places it took long enough to make the map hitch when a new batch arrived.
+    /// Matching venues to saved places and making the pins happens off the main thread: with the whole
+    /// US saved, it would make the map hitch otherwise.
     /// Always from scratch (still quick, in the background), so a newer rebuild never uses an older match.
     private func rebuild() {
         generation += 1
@@ -135,16 +122,14 @@ struct VenueMapView: View {
     }
 
     var body: some View {
-        GoogleVenueMap(pins: pinSet, focus: focus, selection: $selection, credit: $credit, message: $message) { region in
-            Task { await lookAround(region) }
-        }
+        VenueMapKit(pins: pinSet, focus: focus, selection: $selection)
         .overlay(alignment: .top) {
             if let message {
-                Text(message).font(.footnote).foregroundStyle(.white)
+                Text(message).font(.ui(.footnote)).foregroundStyle(.white)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
                     .padding(.top, 10)
-            } else if searching {
+            } else if loading {
                 ProgressView()
                     .tint(Color.brand)
                     .padding(8)
@@ -154,14 +139,14 @@ struct VenueMapView: View {
             }
         }
         .overlay(alignment: .bottom) { attribution }
-        // Tapping a pin opens its card (VenuePinCard): photos, music, hours, buttons. Half height so
-        // the map stays usable above it; tapping another pin switches the card.
+        // Tapping a pin opens its card (VenuePinCard). Half height so the map stays usable above
+        // it; tapping another pin switches the card.
         .sheet(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
             placeCard
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Color.raised)
-                .presentationCornerRadius(24)
+                .presentationCornerRadius(28)
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                 .environment(\.colorScheme, .dark)
                 .tint(Color.brand)
@@ -170,13 +155,20 @@ struct VenueMapView: View {
             if let v = openVenue { VenueProfileView(venue: v) }
         }
         .background(Color.black)
-        // Black and pink whatever the phone's light/dark setting: the cards, their text and buttons.
+        // Dark whatever the phone's light/dark setting: the cards, their text and buttons.
         .environment(\.colorScheme, .dark)
         .tint(Color.brand)
         .task(id: venues.isEmpty) { await placeOnce() }
+        .task {
+            // The saved venue list: read once per launch, in the background, then kept in memory.
+            let all = await NearbyPlace.all()
+            places = all
+            loading = false
+            if all.isEmpty { message = "Couldn't load the venue list." }
+        }
         .onAppear { rebuildIndex() }
         .onChange(of: venues) { rebuildIndex() }
-        .onChange(of: places) { rebuildIndex() }
+        .onChange(of: places.count) { rebuildIndex() }
         .onChange(of: bookedSignature) { rebuildPins() }
         .task(id: message) {
             guard message != nil else { return }
@@ -185,51 +177,34 @@ struct VenueMapView: View {
         }
     }
 
-    // MARK: The tapped pin, and Google's credit
+    // MARK: The tapped pin, and the map credit
 
     @ViewBuilder private var placeCard: some View {
         let pin = selection.flatMap { pinSet.byKey[$0] }
-        if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }), let p = googlePlace(for: v) {
-            VenuePinCard(title: p.name, subtitle: p.type, booked: pin?.booked ?? false, googleID: p.id, venue: nil)
-                .id(s)
-        } else if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }), v.isUnclaimed {
-            // An unclaimed page whose Google place isn't loaded (zoomed out): Google's card all the same,
-            // found by the server from the page (and kept on it, so next time it's one step).
-            VenuePinCard(title: v.name, subtitle: v.kind.label, booked: pin?.booked ?? false,
-                         googleID: v.googlePlaceId, venue: nil, lookupVenueID: v.googlePlaceId == nil ? v.id : nil)
-                .id(s)
-        } else if let s = selection, s.hasPrefix("as:"), let v = pinned.first(where: { "as:\($0.id)" == s }) {
-            VenuePinCard(title: v.name, subtitle: v.kind.label, booked: pin?.booked ?? false, googleID: nil, venue: v) { venue in
+        if let s = selection, let pin, let v = pin.venue {
+            VenuePinCard(title: v.name, subtitle: v.kind.label, booked: pin.booked, venue: v) { venue in
                 selection = nil
                 openVenue = venue
             }
             .id(s)
-        } else if let s = selection, s.hasPrefix("g:"), let p = places.first(where: { "g:\($0.id)" == s }) {
-            VenuePinCard(title: p.name, subtitle: p.type, booked: pin?.booked ?? false, googleID: p.id, venue: nil)
+        } else if let s = selection, let pin, let p = pin.place {
+            VenuePinCard(title: p.name, subtitle: p.type, booked: pin.booked, place: p)
                 .id(s)
         }
     }
 
-    /// Google's logo and data credit, bottom left and never covered (Map Tiles API policies).
+    /// Credit for the venue list (OpenStreetMap's license asks for it wherever its data is shown).
+    /// Apple's own map credit (the Legal link) is drawn by MapKit.
     private var attribution: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            Image("GoogleMapsLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(height: 16)
-                .accessibilityLabel("Google Maps")
-            if !credit.isEmpty {
-                Text(credit)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color(white: 0.85))
-                    .lineLimit(1)
-                    .padding(.horizontal, 4)
-                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 10).padding(.bottom, 6)
-        .allowsHitTesting(false)
+        Text("Venues © OpenStreetMap contributors")
+            .font(.system(size: 10))
+            .foregroundStyle(Color(white: 0.85))
+            .lineLimit(1)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, 10).padding(.bottom, 6)
+            .allowsHitTesting(false)
     }
 
     // MARK: Where the map starts
@@ -252,49 +227,6 @@ struct VenueMapView: View {
         }
         placed = true
     }
-
-    // MARK: Bars, clubs and event spaces from Google
-
-    /// Whenever the map settles, load every bar, club, music venue and event space on screen plus a
-    /// margin around it (so panning a little shows pins straight away), in one go: the server
-    /// searches the area as a grid of squares at once. Areas already loaded aren't searched again
-    /// (each search costs money past Google's free monthly allowance), unless you zoom in a lot
-    /// further, where the closer look can show places a wide search had no room for.
-    @MainActor private func lookAround(_ region: MKCoordinateRegion) async {
-        // Wider than a big metro area: too many places for one look; zoom in a little first.
-        guard region.span.latitudeDelta < 1.0 else { return }
-        if searching { waiting = region; return }
-        let visible = Self.mapRect(region)
-        if searched.contains(where: { $0.contains(visible) && $0.size.width < visible.size.width * 3 }) { return }
-
-        // The screen plus a quarter of it on each side, within what one search covers.
-        let latSpan = min(1.15, region.span.latitudeDelta * 1.5)
-        let lonSpan = min(1.55, region.span.longitudeDelta * 1.5)
-        let area = MKCoordinateRegion(center: region.center, span: MKCoordinateSpan(latitudeDelta: latSpan, longitudeDelta: lonSpan))
-
-        searching = true
-        defer {
-            searching = false
-            if let next = waiting { waiting = nil; Task { await lookAround(next) } }
-        }
-        do {
-            let found = try await NearbyPlace.search(in: area)
-            searched.append(Self.mapRect(area))
-            var byID = Dictionary(places.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            for p in found { byID[p.id] = p }
-            places = Array(byID.values.prefix(2000))
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    private static func mapRect(_ r: MKCoordinateRegion) -> MKMapRect {
-        let a = MKMapPoint(CLLocationCoordinate2D(latitude: min(85, r.center.latitude + r.span.latitudeDelta / 2),
-                                                  longitude: r.center.longitude - r.span.longitudeDelta / 2))
-        let b = MKMapPoint(CLLocationCoordinate2D(latitude: max(-85, r.center.latitude - r.span.latitudeDelta / 2),
-                                                  longitude: r.center.longitude + r.span.longitudeDelta / 2))
-        return MKMapRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
-    }
 }
 
 private extension View {
@@ -310,64 +242,73 @@ private extension VenueProfile {
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude ?? 0, longitude: longitude ?? 0) }
 }
 
-/// A bar, club, theater, live music venue or event space on Google Maps (maybe not on Artist Sphere).
-struct NearbyPlace: Identifiable, Equatable {
+/// A bar, club, theater, live music venue or event space (maybe not on Artist Sphere), from the venue
+/// list saved in the app (Resources/venues-us.json, made from OpenStreetMap by tools/osm-venues.mjs).
+/// Nothing is looked up online, so the map costs nothing however much it's used.
+struct NearbyPlace: Identifiable, Equatable, Sendable {
     var id: String
     var name: String
-    var address: String
-    /// Google's word for it: "Live Music Venue", "Bar", "Night Club"...
+    /// "Bar", "Live music venue", "Night club"...
     var type: String
     var latitude: Double
     var longitude: Double
-    /// Opens the place in Google Maps (directions, hours, photos).
-    var mapsURL: String
+    var street = ""
+    var city = ""
+    var state = ""
+    var phone = ""
+    var website = ""
+    var instagram = ""
+    var facebook = ""
 
-    /// Every one in a map area (up to about a big city across), through the placesInArea function,
-    /// which searches the area as a grid of squares at once.
-    static func search(in area: MKCoordinateRegion) async throws -> [NearbyPlace] {
-        guard Backend.isConfigured else { throw MarketError.notConfigured }
-        func wrap(_ lon: Double) -> Double {
-            var l = lon.truncatingRemainder(dividingBy: 360)
-            if l > 180 { l -= 360 } else if l < -180 { l += 360 }
-            return l
-        }
-        let c = area.center, s = area.span
-        let args: [String: Any] = [
-            "north": min(85, c.latitude + s.latitudeDelta / 2),
-            "south": max(-85, c.latitude - s.latitudeDelta / 2),
-            "east": wrap(c.longitude + s.longitudeDelta / 2),
-            "west": wrap(c.longitude - s.longitudeDelta / 2),
-        ]
-        let result: Any?
-        do {
-            result = try await Functions.functions(region: "us-central1").httpsCallable("placesInArea").call(args).data
-        } catch let e as NSError where e.domain == FunctionsErrorDomain {
-            if e.code == FunctionsErrorCode.unavailable.rawValue || e.code == FunctionsErrorCode.internal.rawValue {
-                throw MarketError(message: "Couldn't load bars and clubs here. Check your connection.")
+    var address: String { [street, city, state].filter { !$0.isEmpty }.joined(separator: ", ") }
+
+    /// Opens the place in Google Maps (directions, hours, photos). A plain link: free.
+    var mapsURL: URL? {
+        var c = URLComponents(string: "https://www.google.com/maps/search/")!
+        c.queryItems = [URLQueryItem(name: "api", value: "1"),
+                        URLQueryItem(name: "query", value: [name, address.isEmpty ? "\(latitude),\(longitude)" : address].joined(separator: ", "))]
+        return c.url
+    }
+
+    /// Every place in the saved list, read once (in the background) and kept in memory.
+    static func all() async -> [NearbyPlace] { await LocalVenues.shared.places() }
+}
+
+/// Reads Resources/venues-us.json once. Format: tools/osm-venues.mjs.
+actor LocalVenues {
+    static let shared = LocalVenues()
+    private var loaded: [NearbyPlace]?
+
+    func places() -> [NearbyPlace] {
+        if let loaded { return loaded }
+        var out: [NearbyPlace] = []
+        if let url = Bundle.main.url(forResource: "venues-us", withExtension: "json"),
+           let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let rows = json["rows"] as? [[Any]] {
+            let types = json["types"] as? [String] ?? []
+            out.reserveCapacity(rows.count)
+            for r in rows where r.count >= 5 {
+                func s(_ i: Int) -> String { i < r.count ? (r[i] as? String ?? "") : "" }
+                guard let lat = (r[2] as? NSNumber)?.doubleValue, let lon = (r[3] as? NSNumber)?.doubleValue else { continue }
+                let t = (r[4] as? NSNumber)?.intValue ?? -1
+                out.append(NearbyPlace(id: s(0), name: s(1), type: types.indices.contains(t) ? types[t] : "",
+                                       latitude: lat, longitude: lon, street: s(5), city: s(6), state: s(7),
+                                       phone: s(8), website: s(9), instagram: s(10), facebook: s(11)))
             }
-            throw MarketError(message: e.localizedDescription)
         }
-        let list = (result as? [String: Any])?["places"] as? [[String: Any]] ?? []
-        return list.compactMap { d in
-            guard let id = d["id"] as? String, !id.isEmpty,
-                  let lat = (d["latitude"] as? NSNumber)?.doubleValue,
-                  let lon = (d["longitude"] as? NSNumber)?.doubleValue else { return nil }
-            return NearbyPlace(id: id, name: d["name"] as? String ?? "", address: d["address"] as? String ?? "",
-                               type: d["type"] as? String ?? "", latitude: lat, longitude: lon,
-                               mapsURL: d["mapsURL"] as? String ?? "")
-        }
+        loaded = out
+        return out
     }
 }
 
-/// Which Artist Sphere venue is which Google place, worked out in one pass. Places are bucketed by
+/// Which Artist Sphere venue is which saved place, worked out in one pass. Places are bucketed by
 /// about a kilometre, so each venue only looks at the places near it.
 struct MapIndex {
-    /// Claimed venues, plus unclaimed pages whose Google place isn't loaded.
+    /// Every Artist Sphere venue with a spot on the map.
     var pinned: [VenueProfile] = []
-    /// Google places that aren't already on the map as an Artist Sphere venue.
+    /// Saved places that aren't already on the map as an Artist Sphere venue.
     var unlisted: [NearbyPlace] = []
-    /// Unclaimed venue id -> its Google place, among those loaded.
-    var twin: [String: NearbyPlace] = [:]
 
     init() {}
 
@@ -385,29 +326,17 @@ struct MapIndex {
             let dLat = (b.0 - a.0) * 111_000, dLon = (b.1 - a.1) * 111_000 * cos(a.0 * .pi / 180)
             return (dLat * dLat + dLon * dLon).squareRoot()
         }
-        var byID: [String: Int] = [:]
-        for (i, p) in places.enumerated() { byID[p.id] = i }
         var listed = Set<Int>() // places already shown as an Artist Sphere venue's pin
         for v in venues {
             guard let lat = v.latitude, let lon = v.longitude else { continue }
             let vk = Self.key(v.name)
-            if v.isUnclaimed {
-                // Its own Google place (kept on the page by placeDetails), else the same name (one inside
-                // the other, at least 4 letters) within about 1 km, nearest first.
-                if let g = v.googlePlaceId, let i = byID[g] { twin[v.id] = places[i]; continue }
-                var best: (i: Int, m: Double)?
-                if vk.count >= 4 {
-                    for i in near(lat, lon) where keys[i].count >= 4 && (keys[i].contains(vk) || vk.contains(keys[i])) {
-                        let m = meters((lat, lon), (places[i].latitude, places[i].longitude))
-                        if m < 1000, m < (best?.m ?? .infinity) { best = (i, m) }
-                    }
-                }
-                if let b = best { twin[v.id] = places[b.i]; continue }
-            }
             pinned.append(v)
-            // A similar name within about 160 m is the same place (Android's MapMath.withoutListed).
-            for i in near(lat, lon) where !keys[i].isEmpty && !vk.isEmpty && (keys[i].contains(vk) || vk.contains(keys[i])) {
-                if meters((lat, lon), (places[i].latitude, places[i].longitude)) < 160 { listed.insert(i) }
+            // A similar name nearby is the same place (Android's MapMath.withoutListed): within about
+            // 160 m, or 1 km for an unclaimed page (its spot comes from its address, which can be off).
+            let reach: Double = v.isUnclaimed ? 1000 : 160
+            let minLetters = v.isUnclaimed ? 4 : 1
+            for i in near(lat, lon) where keys[i].count >= minLetters && vk.count >= minLetters && (keys[i].contains(vk) || vk.contains(keys[i])) {
+                if meters((lat, lon), (places[i].latitude, places[i].longitude)) < reach { listed.insert(i) }
             }
         }
         unlisted = places.indices.filter { !listed.contains($0) }.map { places[$0] }
@@ -445,10 +374,12 @@ struct MapFocus: Equatable {
 
 // MARK: Pins
 
-/// One pin: an Artist Sphere venue ("as:<id>") or a Google place ("g:<id>").
+/// One pin: an Artist Sphere venue ("as:<id>") or a saved place ("g:<id>").
 private final class MapPin: NSObject, MKAnnotation {
     let key: String
-    let isArtistSphere: Bool
+    let venue: VenueProfile?
+    let place: NearbyPlace?
+    var isArtistSphere: Bool { venue != nil }
     /// You have an upcoming booked gig here: an acid lime pin.
     let booked: Bool
     let coordinate: CLLocationCoordinate2D
@@ -459,7 +390,8 @@ private final class MapPin: NSObject, MKAnnotation {
 
     init(venue v: VenueProfile, booked: Bool) {
         key = "as:\(v.id)"
-        isArtistSphere = true
+        venue = v
+        place = nil
         self.booked = booked
         coordinate = v.coordinate
         point = MKMapPoint(coordinate)
@@ -469,7 +401,8 @@ private final class MapPin: NSObject, MKAnnotation {
 
     init(place p: NearbyPlace, booked: Bool) {
         key = "g:\(p.id)"
-        isArtistSphere = false
+        venue = nil
+        place = p
         self.booked = booked
         coordinate = CLLocationCoordinate2D(latitude: p.latitude, longitude: p.longitude)
         point = MKMapPoint(coordinate)
@@ -478,18 +411,19 @@ private final class MapPin: NSObject, MKAnnotation {
         subtitle = line.isEmpty ? nil : line
     }
 
-    /// Drawn bottom to top: Google places, then Artist Sphere venues, then booked ones.
+    /// Drawn bottom to top: saved places, then Artist Sphere venues, then booked ones.
     var layer: Int { booked ? 2 : (isArtistSphere ? 1 : 0) }
 
     /// Changes when the pin needs redrawing (moved or recoloured).
     var fingerprint: String { "\(key)|\(booked)|\(coordinate.latitude)|\(coordinate.longitude)" }
 }
 
-/// Every pin, in drawing order, with a lookup by key.
+/// Every pin, in drawing order, with a lookup by key and by area.
 private struct PinSet {
     var version = 0
     var pins: [MapPin] = []
     var byKey: [String: MapPin] = [:]
+    var grid = PinGrid()
 
     init() {}
 
@@ -497,21 +431,97 @@ private struct PinSet {
         self.version = version
         self.pins = pins.enumerated().sorted { ($0.element.layer, $0.offset) < ($1.element.layer, $1.offset) }.map(\.element)
         byKey = Dictionary(pins.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        grid = PinGrid(self.pins)
     }
 }
 
-/// The pins, from branding/Neon Afterhours map pins.png. Pink pins vanished on the pink roads, so
-/// pins are dots in the theme's pop colours, each with a black ring that keeps them apart from the
-/// roads:
-/// - Every venue (Artist Sphere or Google Maps): laser cyan (#00E5FF) with a white centre.
-/// - Venues you have an upcoming booked gig at: acid lime (#C6FF1A), the board's second pin type.
+/// The pins bucketed into squares of about 10 km, so drawing a part of the map only looks at the
+/// pins there (the whole US is tens of thousands of pins).
+private struct PinGrid {
+    private static let size = 65_536.0 // map points (the world is 268 million across)
+    private var buckets: [Int: [MapPin]] = [:]
+    private var all: [MapPin] = []
+
+    init() {}
+
+    init(_ pins: [MapPin]) {
+        all = pins
+        for p in pins { buckets[Self.key(Int(p.point.x / Self.size), Int(p.point.y / Self.size)), default: []].append(p) }
+    }
+
+    private static func key(_ x: Int, _ y: Int) -> Int { x &* 1_000_003 &+ y }
+
+    /// The pins inside a part of the map.
+    func pins(in r: MKMapRect) -> [MapPin] {
+        let x0 = max(0, Int(r.minX / Self.size)), x1 = max(0, Int(r.maxX / Self.size))
+        let y0 = max(0, Int(r.minY / Self.size)), y1 = max(0, Int(r.maxY / Self.size))
+        if (x1 - x0 + 1) * (y1 - y0 + 1) > 20_000 { return all.filter { r.contains($0.point) } }
+        var out: [MapPin] = []
+        for x in x0...max(x0, x1) {
+            for y in y0...max(y0, y1) {
+                if let b = buckets[Self.key(x, y)] { out.append(contentsOf: b.lazy.filter { r.contains($0.point) }) }
+            }
+        }
+        return out
+    }
+}
+
+/// Zoomed out, pins close together are shown as one bubble with how many there are. Pins are
+/// grouped by fixed squares of the map at each zoom level, so the drawing (in tiles) and the tap
+/// handling always agree on the groups.
+private enum Clusters {
+    /// Closer than this (map points per screen point, about zoom 14), every pin is shown on its own.
+    static let fromUnit = 64.0
+    /// One group's square, in screen points.
+    static let cellPoints = 56.0
+
+    struct Group {
+        var count = 0
+        var sumX = 0.0, sumY = 0.0
+        var bounds = MKMapRect.null
+        var first: MapPin
+        var booked = false
+        var center: MKMapPoint { MKMapPoint(x: sumX / Double(count), y: sumY / Double(count)) }
+        /// The bubble's radius in screen points: bigger for more pins.
+        var radius: Double { count == 1 ? 10 : 13 + min(10, 3.2 * log10(Double(count))) }
+    }
+
+    /// Map points per screen point, snapped to the zoom levels MapKit draws tiles at.
+    static func unit(_ raw: Double) -> Double { pow(2, log2(max(raw, 1e-9)).rounded()) }
+
+    /// The groups whose bubble could show inside `rect`.
+    static func groups(_ grid: PinGrid, in rect: MKMapRect, unit: Double) -> [Group] {
+        let cell = cellPoints * unit
+        let reach = rect.insetBy(dx: -30 * unit, dy: -30 * unit)
+        // Whole squares only, so every group has all its pins.
+        let x0 = floor(reach.minX / cell) * cell, y0 = floor(reach.minY / cell) * cell
+        let x1 = ceil(reach.maxX / cell) * cell, y1 = ceil(reach.maxY / cell) * cell
+        var byCell: [Int: Group] = [:]
+        for p in grid.pins(in: MKMapRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)) {
+            let k = Int(p.point.x / cell) &* 1_000_003 &+ Int(p.point.y / cell)
+            var g = byCell[k] ?? Group(first: p)
+            g.count += 1
+            g.sumX += p.point.x
+            g.sumY += p.point.y
+            g.bounds = g.bounds.union(MKMapRect(x: p.point.x, y: p.point.y, width: 0, height: 0))
+            g.booked = g.booked || p.booked
+            byCell[k] = g
+        }
+        return byCell.values.filter { reach.contains($0.center) }
+    }
+}
+
+/// The pins, from branding/Neon Afterhours map pins.png and the v2 design boards: dots in the theme's
+/// pop colours, each with a black ring:
+/// - Every venue (Artist Sphere or saved place): laser cyan (#00E5FF) with a white centre.
+/// - Venues you have an upcoming booked gig at: acid lime (#C6FF1A).
 /// - The tapped pin: bigger, with a white ring, a black centre and a soft glow of its colour.
-/// Every pin is always shown, at every zoom, even where pins overlap.
+/// - Zoomed out: hot pink bubbles with a count in black (black on pink reads far better than white).
 ///
-/// The dots are all drawn into one layer over the map (PinLayer), the way the map itself is drawn,
-/// instead of one view per pin: with a thousand or more pins on screen, MapKit moving a view for
-/// each one on every frame made panning and zooming stutter. Taps are matched to the nearest dot
-/// (GoogleVenueMap.Coordinator.tapped), and only the tapped pin is a real view (MapPinView).
+/// The dots are all drawn into one layer over the map (PinLayer) instead of one view per pin: with
+/// thousands of pins on screen, MapKit moving a view for each one on every frame made panning and
+/// zooming stutter. Taps are matched to the nearest dot (VenueMapKit.Coordinator.tapped), and only
+/// the tapped pin is a real view (MapPinView).
 private final class PinLayer: NSObject, MKOverlay {
     let coordinate = CLLocationCoordinate2D(latitude: 0, longitude: 0)
     let boundingMapRect = MKMapRect.world
@@ -522,42 +532,69 @@ private final class PinLayer: NSObject, MKOverlay {
 private final class PinLayerRenderer: MKOverlayRenderer {
     private static let cyan = UIColor(Color.laserCyan).cgColor
     private static let lime = UIColor(Color.acidLime).cgColor
+    private static let pink = UIColor(Color.brand).cgColor
+    private static let glow = UIColor(Color.brand).withAlphaComponent(0.28).cgColor
     private static let black = UIColor.black.cgColor
     private static let white = UIColor.white.cgColor
 
     private let lock = NSLock()
-    private var stored: [MapPin] = []
+    private var stored = PinGrid()
 
     /// Set on the main thread; read by MapKit's drawing threads.
-    var pins: [MapPin] {
+    var grid: PinGrid {
         get { lock.lock(); defer { lock.unlock() }; return stored }
         set { lock.lock(); stored = newValue; lock.unlock() }
     }
 
-    /// Redraws only around dots that appeared, went away or changed colour (a new batch of places
-    /// used to redraw the whole layer at once, a visible hitch). `margin` is in map points.
-    func redraw(around points: [MKMapPoint], margin: Double) {
-        guard !points.isEmpty else { return }
-        if points.count > 300 || margin <= 0 { setNeedsDisplay(); return }
-        for p in points {
-            setNeedsDisplay(MKMapRect(x: p.x - margin, y: p.y - margin, width: 2 * margin, height: 2 * margin))
-        }
-    }
-
-    /// A 20 pt dot: a 2.5 pt black ring, the colour, a white centre (sizes in screen points).
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
         let unit = 1 / Double(zoomScale) // one screen point, in map points
-        let area = mapRect.insetBy(dx: -12 * unit, dy: -12 * unit)
+        let grid = self.grid
         func circle(_ c: CGPoint, _ r: Double, _ color: CGColor) {
             context.setFillColor(color)
             context.fillEllipse(in: CGRect(x: c.x - r * unit, y: c.y - r * unit, width: 2 * r * unit, height: 2 * r * unit))
         }
-        for pin in pins where area.contains(pin.point) {
-            let c = point(for: pin.point)
+        func dot(_ c: CGPoint, booked: Bool) {
             circle(c, 10, Self.black)
-            circle(c, 7.5, pin.booked ? Self.lime : Self.cyan)
+            circle(c, 7.5, booked ? Self.lime : Self.cyan)
             circle(c, 3, Self.white)
         }
+
+        let snapped = Clusters.unit(unit)
+        guard snapped > Clusters.fromUnit else {
+            for pin in grid.pins(in: mapRect.insetBy(dx: -12 * unit, dy: -12 * unit)) {
+                dot(point(for: pin.point), booked: pin.booked)
+            }
+            return
+        }
+        for g in Clusters.groups(grid, in: mapRect, unit: snapped) {
+            let c = point(for: g.center)
+            if g.count == 1 { dot(c, booked: g.booked); continue }
+            let r = g.radius
+            circle(c, r + 6, Self.glow)
+            circle(c, r + 2, Self.black)
+            circle(c, r, Self.pink)
+            label(Self.short(g.count), at: c, unit: unit, in: context)
+        }
+    }
+
+    /// "8", "120", "1.2k".
+    static func short(_ n: Int) -> String {
+        n < 1000 ? "\(n)" : String(format: n < 10_000 ? "%.1fk" : "%.0fk", Double(n) / 1000)
+    }
+
+    private func label(_ text: String, at c: CGPoint, unit: Double, in context: CGContext) {
+        context.saveGState()
+        context.translateBy(x: c.x, y: c.y)
+        context.scaleBy(x: unit, y: unit) // draw in screen points from here
+        UIGraphicsPushContext(context)
+        let s = NSAttributedString(string: text, attributes: [
+            .font: UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .heavy),
+            .foregroundColor: UIColor.black,
+        ])
+        let size = s.size()
+        s.draw(at: CGPoint(x: -size.width / 2, y: -size.height / 2))
+        UIGraphicsPopContext()
+        context.restoreGState()
     }
 }
 
@@ -590,7 +627,7 @@ private final class MapPinView: MKAnnotationView {
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         canShowCallout = false // Tapping opens the place's card (VenuePinCard) instead.
-        isUserInteractionEnabled = false // GoogleVenueMap.Coordinator.tapped handles taps.
+        isUserInteractionEnabled = false // VenueMapKit.Coordinator.tapped handles taps.
         configure()
     }
 
@@ -612,45 +649,36 @@ private final class MapPinView: MKAnnotationView {
 
 // MARK: The map itself
 
-private struct GoogleVenueMap: UIViewRepresentable {
+/// Apple's map (free in apps), always dark and muted, with Apple's own business icons hidden so
+/// the only places on it are the pins.
+private struct VenueMapKit: UIViewRepresentable {
     let pins: PinSet
     let focus: MapFocus?
     @Binding var selection: String?
-    @Binding var credit: String
-    @Binding var message: String?
-    /// The map stopped moving over this area.
-    let onSettle: (MKCoordinateRegion) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
         map.delegate = context.coordinator
-        // Always dark (callouts, the Legal link, the grid while tiles load), whatever the phone's setting.
         map.overrideUserInterfaceStyle = .dark
         map.backgroundColor = .black
-        // Nothing but Google's tiles and the pins.
-        map.pointOfInterestFilter = .excludingAll
+        let look = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        look.pointOfInterestFilter = .excludingAll
+        look.showsTraffic = false
+        map.preferredConfiguration = look
         map.showsCompass = false
         map.showsScale = false
-        map.showsBuildings = false
-        map.showsTraffic = false
         map.showsUserLocation = false
         map.isRotateEnabled = false
         map.isPitchEnabled = false
         map.cameraZoomRange = MKMapView.CameraZoomRange(minCenterCoordinateDistance: 250, maxCenterCoordinateDistance: 12_000_000)
-        // Lifts MapKit's own Legal link above Google's logo, which has to stay uncovered.
-        map.layoutMargins.bottom = 28
+        // Lifts Apple's logo and Legal link above the venue-list credit.
+        map.layoutMargins.bottom = 22
         map.register(MapPinView.self, forAnnotationViewWithReuseIdentifier: MapPinView.reuseID)
+        map.addOverlay(context.coordinator.layer, level: .aboveLabels)
 
-        let tiles = GoogleTileOverlay()
-        tiles.onFail = { [weak coordinator = context.coordinator] in
-            coordinator?.parent.message = "The map isn't loading right now. Check your connection."
-        }
-        map.addOverlay(tiles, level: .aboveLabels)
-        map.addOverlay(context.coordinator.layer, level: .aboveLabels) // the dots, over the tiles
-
-        // Taps pick the nearest dot. It runs alongside MapKit's own gestures (drag, pinch, double-tap).
+        // Taps pick the nearest dot or bubble. It runs alongside MapKit's own gestures.
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
         tap.delegate = context.coordinator
         tap.cancelsTouchesInView = false
@@ -666,20 +694,13 @@ private struct GoogleVenueMap: UIViewRepresentable {
         let c = context.coordinator
         c.parent = self
 
-        // The dots: redrawn only when the pins changed (not on every tap, search or credit change).
+        // The dots: redrawn only when the pins changed (not on every tap).
         if pins.version != c.pinsVersion {
             c.pinsVersion = pins.version
-            // Which dots changed: new or moved/recoloured ones, and ones that went away.
-            let before = Dictionary(c.pins.map { ($0.fingerprint, $0.point) }, uniquingKeysWith: { a, _ in a })
-            let now = Set(pins.pins.map(\.fingerprint))
-            let changed = pins.pins.filter { before[$0.fingerprint] == nil }.map(\.point)
-                + before.filter { !now.contains($0.key) }.map { $0.value }
-            c.pins = pins.pins
+            c.pins = pins
             if let r = c.renderer {
-                r.pins = pins.pins
-                // 40 screen points around each dot, in map points at the current zoom.
-                let perPoint = map.bounds.width > 0 ? map.visibleMapRect.width / Double(map.bounds.width) : 0
-                r.redraw(around: changed, margin: 40 * perPoint)
+                r.grid = pins.grid
+                r.setNeedsDisplay()
             }
         }
 
@@ -691,29 +712,26 @@ private struct GoogleVenueMap: UIViewRepresentable {
             if let wanted { map.addAnnotation(wanted) }
         }
 
-        if let focus, focus.id != context.coordinator.focused {
-            context.coordinator.focused = focus.id
+        if let focus, focus.id != c.focused {
+            c.focused = focus.id
             map.setVisibleMapRect(focus.rect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 60, right: 40), animated: false)
         }
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
-        var parent: GoogleVenueMap
+        var parent: VenueMapKit
         var focused: UUID?
         let layer = PinLayer()
         var renderer: PinLayerRenderer?
-        /// The pins in drawing order, for the renderer and for matching taps.
-        var pins: [MapPin] = []
+        var pins = PinSet()
         var pinsVersion = -1
-        private var settleTask: Task<Void, Never>?
 
-        init(_ parent: GoogleVenueMap) { self.parent = parent }
+        init(_ parent: VenueMapKit) { self.parent = parent }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            if let tiles = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tiles) }
-            if let pins = overlay as? PinLayer {
-                let r = PinLayerRenderer(overlay: pins)
-                r.pins = self.pins
+            if let layer = overlay as? PinLayer {
+                let r = PinLayerRenderer(overlay: layer)
+                r.grid = pins.grid
                 renderer = r
                 return r
             }
@@ -725,15 +743,38 @@ private struct GoogleVenueMap: UIViewRepresentable {
             return mapView.dequeueReusableAnnotationView(withIdentifier: MapPinView.reuseID, for: annotation)
         }
 
-        /// A tap on a dot (or within a finger's width of one) opens its card; a tap on empty map
-        /// closes it. Where dots overlap, the one drawn on top wins.
+        /// A tap on a dot (or within a finger's width of one) opens its card; a tap on a count
+        /// bubble zooms in to its pins; a tap on empty map closes the card.
         @objc func tapped(_ g: UITapGestureRecognizer) {
-            guard g.state == .ended, let map = g.view as? MKMapView else { return }
+            guard g.state == .ended, let map = g.view as? MKMapView, map.bounds.width > 0 else { return }
             let at = g.location(in: map)
             let visible = map.visibleMapRect
+            let unit = Clusters.unit(visible.width / Double(map.bounds.width))
+
+            if unit > Clusters.fromUnit {
+                var hit: (group: Clusters.Group, d: Double)?
+                for grp in Clusters.groups(pins.grid, in: visible, unit: unit) {
+                    let p = map.convert(grp.center.coordinate, toPointTo: map)
+                    let d = Double(hypot(p.x - at.x, p.y - at.y))
+                    if d <= grp.radius + 8, d < (hit?.d ?? .infinity) { hit = (grp, d) }
+                }
+                guard let grp = hit?.group else { parent.selection = nil; return }
+                if grp.count == 1 { parent.selection = grp.first.key; return }
+                // Zoom in to the bubble's pins (at least 4 times closer).
+                let aspect = visible.height / visible.width
+                let least = visible.width / 4
+                var r = grp.bounds
+                if r.width < least || r.height < least * aspect {
+                    let w = max(r.width, least), h = max(r.height, least * aspect)
+                    r = MKMapRect(x: grp.center.x - w / 2, y: grp.center.y - h / 2, width: w, height: h)
+                }
+                map.setVisibleMapRect(r, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 60, right: 40), animated: true)
+                return
+            }
+
             var onDot: MapPin?
             var nearest: (pin: MapPin, d: CGFloat)?
-            for pin in pins where visible.contains(pin.point) {
+            for pin in pins.grid.pins(in: visible) {
                 let p = map.convert(pin.coordinate, toPointTo: map)
                 let d = hypot(p.x - at.x, p.y - at.y)
                 if d <= 11 { onDot = pin } // later pins are drawn on top
@@ -743,260 +784,5 @@ private struct GoogleVenueMap: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-
-        private var lastPrefetch = Date.distantPast
-
-        /// While the map moves: load the squares about to come into view (at most every third of a second).
-        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-            let now = Date()
-            guard now.timeIntervalSince(lastPrefetch) > 0.33 else { return }
-            lastPrefetch = now
-            GoogleTiles.prefetch(region: mapView.region, widthPoints: mapView.bounds.width)
-        }
-
-        /// Once the map settles: Google's data credit for what's on screen, and places to look up.
-        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
-            let region = mapView.region
-            let width = mapView.bounds.width
-            settleTask?.cancel()
-            settleTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                guard !Task.isCancelled, let self else { return }
-                self.parent.onSettle(region)
-                GoogleTiles.prefetch(region: region, widthPoints: width)
-                if let text = await GoogleTiles.credit(region: region, widthPoints: width) { self.parent.credit = text }
-            }
-        }
-    }
-}
-
-// MARK: Google tiles through the mapTiles function
-
-/// The sign-in and App Check headers for tile requests, shared by every square for 5 minutes (both
-/// tokens last much longer than that).
-private actor TileAuth {
-    static let shared = TileAuth()
-    private var cached: (headers: [String: String], until: Date)?
-    private var pending: Task<[String: String], Error>?
-
-    func headers() async throws -> [String: String] {
-        if let c = cached, c.until > Date() { return c.headers }
-        if let p = pending { return try await p.value }
-        let t = Task { try await GoogleTiles.freshHeaders() }
-        pending = t
-        defer { pending = nil }
-        let h = try await t.value
-        cached = (h, Date().addingTimeInterval(5 * 60))
-        return h
-    }
-}
-
-/// Map squares already loaded this session, kept in memory, so zooming back or panning back is
-/// instant (GoogleTiles.fetch also keeps them on disk for as long as Google's Cache-Control allows).
-/// A square asked for twice at once (MapKit and the prefetch) is only downloaded once.
-private actor TileStore {
-    static let shared = TileStore()
-    private let cache: NSCache<NSURL, NSData> = {
-        let c = NSCache<NSURL, NSData>()
-        c.totalCostLimit = 96 * 1024 * 1024
-        return c
-    }()
-    private var loading: [URL: Task<Data?, Error>] = [:]
-
-    func data(_ url: URL) async throws -> Data? {
-        if let d = cache.object(forKey: url as NSURL) { return d as Data }
-        if let t = loading[url] { return try await t.value }
-        let t = Task.detached { try await GoogleTiles.fetch(url) } // off this actor: it may read the disk
-        loading[url] = t
-        defer { loading[url] = nil }
-        let d = try await t.value
-        if let d { cache.setObject(d as NSData, forKey: url as NSURL, cost: d.count) }
-        return d
-    }
-}
-
-private enum GoogleTiles {
-    /// A Hosting rewrite to the mapTiles function.
-    static let base = "https://artistsphere.app/api/maptiles"
-    /// Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js).
-    static let style = "venues"
-    /// Bumped when TILE_STYLES changes, so phones drop map squares saved in the old look.
-    static let version = 4
-
-    static func tileURL(z: Int, x: Int, y: Int) -> URL {
-        URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)&v=\(version)")!
-    }
-
-    /// Map squares loaded ahead into TileStore, so they're already there when they come into view:
-    /// a ring one square wide around the screen (for panning), the screen and that ring one level out
-    /// (for pinching out), and the middle of the screen one level in (for pinching in). Squares
-    /// already loaded aren't fetched again. Runs while the map moves (every third of a second) and when
-    /// it settles.
-    static func prefetch(region: MKCoordinateRegion, widthPoints: CGFloat) {
-        let c = region.center, s = region.span
-        guard widthPoints > 0, s.longitudeDelta > 0 else { return }
-        let z0 = Int(log2(360 * Double(widthPoints) / (s.longitudeDelta * 256)).rounded())
-        func column(_ lon: Double, _ n: Double) -> Int { Int(floor((lon + 180) / 360 * n)) }
-        func row(_ lat: Double, _ n: Double) -> Int {
-            let r = max(-85.05, min(85.05, lat)) * .pi / 180
-            return Int(floor((1 - log(tan(r) + 1 / cos(r)) / .pi) / 2 * n))
-        }
-        var urls: [URL] = []
-        // (zoom, how much of the screen's span, extra squares around it)
-        for (z, part, ring) in [(z0, 1.0, 1), (z0 - 1, 1.0, 1), (z0 + 1, 0.5, 0)] where (3...20).contains(z) {
-            let n = pow(2, Double(z)), count = Int(n)
-            let halfLon = s.longitudeDelta * part / 2, halfLat = s.latitudeDelta * part / 2
-            let x0 = column(c.longitude - halfLon, n) - ring, x1 = column(c.longitude + halfLon, n) + ring
-            let y0 = max(0, row(c.latitude + halfLat, n) - ring), y1 = min(count - 1, row(c.latitude - halfLat, n) + ring)
-            guard x0 <= x1, y0 <= y1, x1 - x0 <= 14, y1 - y0 <= 18 else { continue }
-            for y in y0...y1 { for x in x0...x1 { urls.append(tileURL(z: z, x: ((x % count) + count) % count, y: y)) } }
-        }
-        for u in urls.prefix(90) {
-            Task.detached(priority: .utility) { _ = try? await TileStore.shared.data(u) }
-        }
-    }
-
-    /// Proof the request is from a signed-in person in the real app: a Firebase ID token and an App
-    /// Check token, fetched once and reused for a few minutes rather than asked for on every square.
-    static func headers() async throws -> [String: String] { try await TileAuth.shared.headers() }
-
-    /// The Firebase SDKs keep both tokens and refresh them when they run out.
-    fileprivate static func freshHeaders() async throws -> [String: String] {
-        guard let user = Auth.auth().currentUser else { throw MarketError(message: "Sign in to see the map.") }
-        let id = try await user.getIDToken()
-        let check = try await AppCheck.appCheck().token(forcingRefresh: false).token
-        return ["Authorization": "Bearer \(id)", "X-Firebase-AppCheck": check]
-    }
-
-    /// The map's own downloader, with room to keep squares on the phone between visits (the shared
-    /// one keeps only 10 MB, a few screens). It keeps each square only as long as Google's
-    /// Cache-Control allows, which its terms require, and talks to the server over several
-    /// connections at once.
-    private static let session: URLSession = {
-        let c = URLSessionConfiguration.default
-        c.urlCache = URLCache(memoryCapacity: 16 * 1024 * 1024, diskCapacity: 300 * 1024 * 1024,
-                              directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-                                  .appendingPathComponent("MapTiles", isDirectory: true))
-        c.requestCachePolicy = .useProtocolCachePolicy
-        c.httpMaximumConnectionsPerHost = 8
-        return URLSession(configuration: c)
-    }()
-
-    /// The body, or nil where Google has no map (open ocean).
-    static func fetch(_ url: URL) async throws -> Data? {
-        var request = URLRequest(url: url, timeoutInterval: 15)
-        if let saved = session.configuration.urlCache?.cachedResponse(for: request),
-           let r = saved.response as? HTTPURLResponse, r.statusCode == 200,
-           !isStale(r) {
-            return saved.data // Already on the phone: no sign-in tokens or network needed.
-        }
-        for (k, v) in try await headers() { request.setValue(v, forHTTPHeaderField: k) }
-        let (data, response) = try await session.data(for: request)
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if code == 404 { return nil }
-        guard code == 200 else { throw MarketError(message: "The map isn't loading right now.") }
-        // Saved under the bare address (the sign-in headers change every hour).
-        if let r = response as? HTTPURLResponse, !isStale(r) {
-            session.configuration.urlCache?.storeCachedResponse(CachedURLResponse(response: r, data: data),
-                                                                for: URLRequest(url: url))
-        }
-        return data
-    }
-
-    /// Past the max-age Google gave it (or it gave none), so it has to be fetched again.
-    private static func isStale(_ r: HTTPURLResponse) -> Bool {
-        let cc = (r.value(forHTTPHeaderField: "Cache-Control") ?? "").lowercased()
-        guard !cc.contains("no-store"), !cc.contains("no-cache"),
-              let m = cc.range(of: #"max-age=\d+"#, options: .regularExpression),
-              let maxAge = Double(cc[m].dropFirst("max-age=".count)) else { return true }
-        let sent = r.value(forHTTPHeaderField: "Date").flatMap { httpDate.date(from: $0) } ?? Date()
-        return Date().timeIntervalSince(sent) >= maxAge
-    }
-
-    private static let httpDate: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "GMT")
-        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        return f
-    }()
-
-    /// Google's data credit for an area ("Map data ©2026 Google").
-    static func credit(region: MKCoordinateRegion, widthPoints: CGFloat) async -> String? {
-        let span = region.span
-        guard widthPoints > 0, span.longitudeDelta > 0 else { return nil }
-        let zoom = max(0, min(22, Int(log2(360 * Double(widthPoints) / (span.longitudeDelta * 256)).rounded())))
-        func wrap(_ lon: Double) -> Double {
-            var l = lon.truncatingRemainder(dividingBy: 360)
-            if l > 180 { l -= 360 } else if l < -180 { l += 360 }
-            return l
-        }
-        let c = region.center
-        var url = URLComponents(string: "\(base)/viewport")!
-        url.queryItems = [
-            URLQueryItem(name: "style", value: style),
-            URLQueryItem(name: "zoom", value: String(zoom)),
-            URLQueryItem(name: "north", value: String(min(89.9, c.latitude + span.latitudeDelta / 2))),
-            URLQueryItem(name: "south", value: String(max(-89.9, c.latitude - span.latitudeDelta / 2))),
-            URLQueryItem(name: "east", value: String(wrap(c.longitude + span.longitudeDelta / 2))),
-            URLQueryItem(name: "west", value: String(wrap(c.longitude - span.longitudeDelta / 2))),
-        ]
-        guard let u = url.url, let data = try? await fetch(u),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return json["copyright"] as? String
-    }
-}
-
-/// A tapped pin's card from the map's server (mapTiles' /details), which is always running, so the
-/// card never waits a few seconds for a server to start. Signed in the same way as the map squares.
-enum MapServer {
-    static func details(_ args: [String: String]) async throws -> [String: Any] {
-        var url = URLComponents(string: "\(GoogleTiles.base)/details")!
-        url.queryItems = args.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let u = url.url else { throw MarketError(message: "Couldn't load this place.") }
-        var request = URLRequest(url: u, timeoutInterval: 20)
-        for (k, v) in try await GoogleTiles.headers() { request.setValue(v, forHTTPHeaderField: k) }
-        let result: (Data, URLResponse)
-        do {
-            result = try await URLSession.shared.data(for: request)
-        } catch {
-            throw MarketError(message: "Couldn't load this place. Check your connection.")
-        }
-        let (data, response) = result
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw MarketError(message: json["error"] as? String ?? "Couldn't load this place. Check your connection.")
-        }
-        return json
-    }
-}
-
-/// Google's roadmap tiles in place of Apple's map.
-private final class GoogleTileOverlay: MKTileOverlay {
-    /// Called on the main thread when a tile fails to load.
-    var onFail: (() -> Void)?
-
-    init() {
-        super.init(urlTemplate: nil)
-        canReplaceMapContent = true
-        maximumZ = 20
-    }
-
-    override func url(forTilePath path: MKTileOverlayPath) -> URL {
-        GoogleTiles.tileURL(z: path.z, x: path.x, y: path.y)
-    }
-
-    // MapKit asks for 256-point tiles at the phone's screen scale; mapTiles sends 512-pixel ones, so
-    // the map is sharp on every iPhone.
-    override func loadTile(at path: MKTileOverlayPath, result: @escaping (Data?, Error?) -> Void) {
-        let url = url(forTilePath: path)
-        Task {
-            do {
-                result(try await TileStore.shared.data(url), nil)
-            } catch {
-                result(nil, error)
-                await MainActor.run { self.onFail?() }
-            }
-        }
     }
 }

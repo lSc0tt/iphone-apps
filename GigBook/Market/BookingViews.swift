@@ -140,16 +140,16 @@ struct ArtistRow: View {
         HStack(spacing: 12) {
             Thumb(url: artist.photoURL, name: artist.name)
             VStack(alignment: .leading, spacing: 2) {
-                Text(artist.name).font(.headline)
+                Text(artist.name).font(.ui(.headline))
                 Text([artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(Color.textSecondary)
-                Text(artist.genres.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(Color.textSecondary)
+                    .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
+                Text(artist.genres.prefix(3).joined(separator: ", ")).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
             }
             Spacer()
             if artist.minPrice > 0 {
                 VStack(alignment: .trailing) {
-                    Text("from").font(.caption2).foregroundStyle(Color.textSecondary)
-                    Text(money(artist.minPrice)).font(.subheadline.bold()).monospacedDigit()
+                    Text("from").font(.ui(.caption2)).foregroundStyle(Color.textSecondary)
+                    Text(money(artist.minPrice)).font(.ui(.subheadline).bold()).monospacedDigit()
                 }
             }
         }
@@ -196,7 +196,7 @@ struct BookingRequestForm: View {
                     } label: {
                         VStack(alignment: .leading) {
                             Text(place?.name ?? "Find the venue on Apple Maps")
-                            if let a = place?.address, !a.isEmpty { Text(a).font(.caption).foregroundStyle(Color.textSecondary) }
+                            if let a = place?.address, !a.isEmpty { Text(a).font(.ui(.caption)).foregroundStyle(Color.textSecondary) }
                         }
                     }
                 } header: {
@@ -387,15 +387,15 @@ struct BookingRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(booking.otherName(of: me)).font(.headline)
-                Text(booking.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Color.textSecondary)
-                if !booking.serviceName.isEmpty { Text(booking.serviceName).font(.caption).foregroundStyle(Color.textSecondary) }
+                Text(booking.otherName(of: me)).font(.ui(.headline))
+                Text(booking.date.formatted(date: .abbreviated, time: .shortened)).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
+                if !booking.serviceName.isEmpty { Text(booking.serviceName).font(.ui(.caption)).foregroundStyle(Color.textSecondary) }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(money(booking.offer)).monospacedDigit()
                 Text(booking.status.label)
-                    .font(.caption2.bold())
+                    .font(.ui(.caption2).bold())
                     .foregroundStyle(booking.status == .accepted ? Color.green : booking.waitingOn(me) ? Color.orange : Color.textSecondary)
             }
         }
@@ -440,7 +440,7 @@ struct BookingDetail: View {
                     if !booking.serviceName.isEmpty { LabeledContent("Service", value: booking.serviceName) }
                     if booking.status.isOpen && !booking.waitingOn(me) {
                         Text("Waiting for \(booking.otherName(of: me)) to answer.")
-                            .font(.footnote).foregroundStyle(Color.textSecondary)
+                            .font(.ui(.footnote)).foregroundStyle(Color.textSecondary)
                     }
                 }
             }
@@ -528,7 +528,7 @@ struct BookingDetail: View {
                             do { try await Market.send(text, booking: booking.id, from: me) } catch { self.error = error.localizedDescription }
                         }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title2)
+                        Image(systemName: "arrow.up.circle.fill").font(.ui(.title2))
                     }
                     .disabled(draft.trimmed.isEmpty)
                 }
@@ -616,7 +616,7 @@ struct BookingDetail: View {
                 }
             } else if venue != nil {
                 Text("\(booking.venueName) hasn't listed its stage or sound yet. Ask in a message.")
-                    .font(.footnote).foregroundStyle(Color.textSecondary)
+                    .font(.ui(.footnote)).foregroundStyle(Color.textSecondary)
             }
             ShareLink(item: GigAgreement.text(booking, room: room, money: money),
                       subject: Text("Gig agreement: \(booking.artistName) \(booking.byLabel ? "for" : "at") \(booking.venueName)")) {
@@ -652,7 +652,7 @@ struct MessageBubble: View {
                     .padding(.vertical, 8)
                     .background(mine ? Color.brand : Color.textSecondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 16))
                     .foregroundStyle(mine ? Color.white : Color.primary)
-                Text(message.at.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(Color.textSecondary)
+                Text(message.at.formatted(date: .abbreviated, time: .shortened)).font(.ui(.caption2)).foregroundStyle(Color.textSecondary)
             }
             if !mine { Spacer(minLength: 40) }
         }
@@ -759,9 +759,9 @@ struct BookingStub: View {
             HStack(spacing: 12) {
                 Avatar(url: "", name: booking.otherName(of: me), size: 48)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(booking.otherName(of: me)).font(.headline)
+                    Text(booking.otherName(of: me)).font(.ui(.headline))
                     Text(me == booking.venueId ? "You asked to book them" : (booking.byLabel ? "A label wants to book you" : "Wants to book you"))
-                        .font(.subheadline).foregroundStyle(Color.textSecondary)
+                        .font(.ui(.subheadline)).foregroundStyle(Color.textSecondary)
                 }
             }
             .padding(18)
@@ -780,7 +780,7 @@ struct BookingStub: View {
 
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(booking.status == .countered ? "Counter offer" : "Offer").font(.caption).foregroundStyle(Color.textSecondary)
+                    Text(booking.status == .countered ? "Counter offer" : "Offer").font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                     Text(money(booking.offer)).font(.display(38, .black, relativeTo: .largeTitle)).foregroundStyle(Color.brand)
                         .minimumScaleFactor(0.6).lineLimit(1)
                 }
@@ -805,8 +805,8 @@ struct BookingStub: View {
 
     private func fact(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(Color.textSecondary)
-            Text(value).font(.subheadline.weight(.semibold))
+            Text(title).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
+            Text(value).font(.ui(.subheadline).weight(.semibold))
         }
     }
 
@@ -819,7 +819,7 @@ struct BookingStub: View {
         func makeBody(configuration: Configuration) -> some View {
             HStack(spacing: 6) {
                 configuration.icon.font(.system(size: 7))
-                configuration.title.font(.caption.weight(.bold))
+                configuration.title.font(.ui(.caption).weight(.bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .overlay(Capsule().strokeBorder(.foreground.opacity(0.5), lineWidth: 1.5))

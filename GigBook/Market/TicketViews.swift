@@ -69,7 +69,7 @@ struct BuyTicketsView: View {
                 }
                 .padding(.vertical, 4)
                 if !e.details.trimmed.isEmpty {
-                    Text(e.details).font(.subheadline)
+                    Text(e.details).font(.ui(.subheadline))
                 }
             }
 
@@ -142,20 +142,20 @@ struct BuyTicketsView: View {
         let n = cart.count(t)
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(t.name).font(.headline)
-                if !t.details.isEmpty { Text(t.details).font(.caption).foregroundStyle(Color.textSecondary) }
-                Text(PayMath.format(EventListing.allIn(t.price)) + " incl. fees").font(.subheadline).monospacedDigit()
+                Text(t.name).font(.ui(.headline))
+                if !t.details.isEmpty { Text(t.details).font(.ui(.caption)).foregroundStyle(Color.textSecondary) }
+                Text(PayMath.format(EventListing.allIn(t.price)) + " incl. fees").font(.ui(.subheadline)).monospacedDigit()
                 if left == 0 {
-                    Text("Sold out").font(.caption.bold()).foregroundStyle(.red)
+                    Text("Sold out").font(.ui(.caption).bold()).foregroundStyle(.red)
                 } else if left <= 10 {
-                    Text("Only \(left) left").font(.caption.bold()).foregroundStyle(.orange)
+                    Text("Only \(left) left").font(.ui(.caption).bold()).foregroundStyle(.orange)
                 }
             }
             Spacer()
             if left > 0 && e.canBuy() {
                 Stepper(value: Binding(get: { n }, set: { cart.set(t, $0, in: e) }),
                         in: 0...max(n, cart.maximum(t, in: e))) {
-                    Text("\(n)").monospacedDigit().font(.headline)
+                    Text("\(n)").monospacedDigit().font(.ui(.headline))
                 }
                 .fixedSize()
                 .accessibilityLabel("\(t.name) tickets")
@@ -224,10 +224,10 @@ struct BoughtOrderRow: View {
         HStack(spacing: 12) {
             if let e = order.event { EventDateBadge(date: e.startsAt) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(order.event?.title ?? "Event").font(.headline).lineLimit(2)
-                Text(order.summary).font(.caption).foregroundStyle(Color.textSecondary)
+                Text(order.event?.title ?? "Event").font(.ui(.headline)).lineLimit(2)
+                Text(order.summary).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 if let note = BoughtOrderView.note(order) {
-                    Text(note).font(.caption.bold()).foregroundStyle(.red)
+                    Text(note).font(.ui(.caption).bold()).foregroundStyle(.red)
                 }
             }
         }
@@ -252,18 +252,18 @@ struct BoughtOrderView: View {
             VStack(spacing: 16) {
                 if justBought {
                     Label("You're going! Find these anytime in Your tickets.", systemImage: "checkmark.seal.fill")
-                        .font(.subheadline.bold())
+                        .font(.ui(.subheadline).bold())
                         .foregroundStyle(.green)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let e = order.event {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(e.title).font(.title2.bold())
+                        Text(e.title).font(.ui(.title2).bold())
                         Text(e.startsAt.formatted(date: .complete, time: .shortened))
                         Text([e.placeName, e.placeAddress].filter { !$0.isEmpty }.joined(separator: ", "))
                             .foregroundStyle(Color.textSecondary)
                         if !e.hostName.isEmpty {
-                            Text("Hosted by \(e.hostName)").font(.caption).foregroundStyle(Color.textSecondary)
+                            Text("Hosted by \(e.hostName)").font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,7 +282,7 @@ struct BoughtOrderView: View {
                     LabeledContent("Service fee", value: PayMath.format(order.fee))
                     LabeledContent("Paid", value: PayMath.format(order.total)).bold()
                 }
-                .font(.subheadline)
+                .font(.ui(.subheadline))
                 .padding()
                 .background(Color.textSecondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             }
@@ -303,20 +303,20 @@ struct TicketCardView: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                Text(ticket.tierName).font(.headline)
+                Text(ticket.tierName).font(.ui(.headline))
                 Spacer()
-                if ticket.of > 1 { Text("\(ticket.n) of \(ticket.of)").font(.subheadline).foregroundStyle(Color.textSecondary) }
+                if ticket.of > 1 { Text("\(ticket.n) of \(ticket.of)").font(.ui(.subheadline)).foregroundStyle(Color.textSecondary) }
             }
             QRCodeImage(text: ticket.qr)
                 .frame(width: 220, height: 220)
                 .opacity(usable ? 1 : 0.25)
                 .accessibilityLabel("Ticket QR code")
-            Text(ticket.short).font(.caption.monospaced()).foregroundStyle(Color.textSecondary)
-            if !ticket.holderName.isEmpty { Text(ticket.holderName).font(.subheadline) }
+            Text(ticket.short).font(.ui(.caption).monospaced()).foregroundStyle(Color.textSecondary)
+            if !ticket.holderName.isEmpty { Text(ticket.holderName).font(.ui(.subheadline)) }
             if ticket.status == .used {
-                Text("Scanned in").font(.caption.bold()).foregroundStyle(Color.textSecondary)
+                Text("Scanned in").font(.ui(.caption).bold()).foregroundStyle(Color.textSecondary)
             } else if !usable {
-                Text("Not valid").font(.caption.bold()).foregroundStyle(.red)
+                Text("Not valid").font(.ui(.caption).bold()).foregroundStyle(.red)
             }
         }
         .padding()
@@ -365,14 +365,14 @@ struct EventsView: View {
                 Section {
                     Label("Set up payouts in the Pay tab before you sell tickets, so the money has somewhere to go. You can make events now and put them on sale after.",
                           systemImage: "building.columns")
-                        .font(.footnote)
+                        .font(.ui(.footnote))
                 }
             }
             Section {
                 Button {
                     Task { await newEvent() }
                 } label: {
-                    Label("New event", systemImage: "plus.circle.fill").font(.headline)
+                    Label("New event", systemImage: "plus.circle.fill").font(.ui(.headline))
                 }
                 .disabled(preparing)
             } footer: {
@@ -426,9 +426,9 @@ struct EventRow: View {
         HStack(spacing: 12) {
             EventDateBadge(date: event.startsAt)
             VStack(alignment: .leading, spacing: 2) {
-                Text(event.title).font(.headline).lineLimit(2)
-                Text(event.place.name).font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1)
-                Text(statusLine).font(.caption.bold()).foregroundStyle(statusColor)
+                Text(event.title).font(.ui(.headline)).lineLimit(2)
+                Text(event.place.name).font(.ui(.caption)).foregroundStyle(Color.textSecondary).lineLimit(1)
+                Text(statusLine).font(.ui(.caption).bold()).foregroundStyle(statusColor)
             }
         }
     }
@@ -453,13 +453,13 @@ struct EventDateBadge: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(date.formatted(.dateTime.month(.abbreviated)).uppercased())
-                .font(.caption2.bold())
+                .font(.ui(.caption2).bold())
                 .foregroundStyle(Color.onBrand)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 2)
                 .background(Color.brand)
             Text(date.formatted(.dateTime.day()))
-                .font(.title3.bold())
+                .font(.ui(.title3).bold())
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -497,7 +497,7 @@ struct EventEditor: View {
                     VStack(alignment: .leading) {
                         Text(event.place.isValid ? event.place.name : "Where? Find it on Apple Maps")
                         if event.place.isValid && !event.place.address.isEmpty {
-                            Text(event.place.address).font(.caption).foregroundStyle(Color.textSecondary)
+                            Text(event.place.address).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
@@ -518,7 +518,7 @@ struct EventEditor: View {
                             VStack(alignment: .leading) {
                                 Text(t.name.isEmpty ? "New ticket" : t.name)
                                 Text("\(t.capacity) for sale" + (event.sold(t) > 0 ? " · \(event.sold(t)) sold" : ""))
-                                    .font(.caption).foregroundStyle(Color.textSecondary)
+                                    .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                             }
                             Spacer()
                             Text(t.price > 0 ? PayMath.format(t.price) : "Set a price").monospacedDigit()
@@ -684,11 +684,11 @@ struct EventDashboard: View {
         return List {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(e.title).font(.title3.bold())
-                    Text(e.startsAt.formatted(date: .complete, time: .shortened)).font(.subheadline)
-                    Text(e.place.label).font(.subheadline).foregroundStyle(Color.textSecondary)
+                    Text(e.title).font(.ui(.title3).bold())
+                    Text(e.startsAt.formatted(date: .complete, time: .shortened)).font(.ui(.subheadline))
+                    Text(e.place.label).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary)
                     Text(e.isPast() && !e.isCancelled ? "Over" : e.status.label)
-                        .font(.caption.bold())
+                        .font(.ui(.caption).bold())
                         .foregroundStyle(e.isCancelled ? Color.red : e.status == .paused ? Color.orange : Color.green)
                 }
                 .padding(.vertical, 4)
@@ -699,7 +699,7 @@ struct EventDashboard: View {
                     Button {
                         scanning = true
                     } label: {
-                        Label("Scan tickets at the door", systemImage: "qrcode.viewfinder").font(.headline)
+                        Label("Scan tickets at the door", systemImage: "qrcode.viewfinder").font(.ui(.headline))
                     }
                     if let url = e.webURL {
                         ShareLink(item: url, subject: Text(e.title), message: Text("Tickets for \(e.title)")) {
@@ -734,7 +734,7 @@ struct EventDashboard: View {
                 } label: {
                     HStack {
                         LabeledContent("Guest list", value: "\(TicketMath.guests(live.orders).count) orders")
-                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").font(.ui(.footnote).bold()).foregroundStyle(.tertiary)
                     }
                     .foregroundStyle(Color.primary)
                 }
@@ -819,15 +819,15 @@ struct GuestListView: View {
                 let scanned = TicketMath.scanned(o, tickets: live.tickets)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
-                        Text(o.name.isEmpty ? "No name" : o.name).font(.headline)
+                        Text(o.name.isEmpty ? "No name" : o.name).font(.ui(.headline))
                         Spacer()
                         Text("\(scanned)/\(o.count) in")
-                            .font(.caption.bold())
+                            .font(.ui(.caption).bold())
                             .foregroundStyle(scanned == o.count ? Color.green : Color.textSecondary)
                     }
-                    Text(o.summary).font(.subheadline)
+                    Text(o.summary).font(.ui(.subheadline))
                     if !o.email.isEmpty {
-                        Text(o.email).font(.caption).foregroundStyle(Color.textSecondary).textSelection(.enabled)
+                        Text(o.email).font(.ui(.caption)).foregroundStyle(Color.textSecondary).textSelection(.enabled)
                     }
                 }
             }
@@ -836,7 +836,7 @@ struct GuestListView: View {
                     ForEach(refunded) { o in
                         VStack(alignment: .leading) {
                             Text(o.name.isEmpty ? "No name" : o.name)
-                            Text("\(o.summary) · \(o.status.label)").font(.caption).foregroundStyle(Color.textSecondary)
+                            Text("\(o.summary) · \(o.status.label)").font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                         }
                     }
                 }
@@ -879,7 +879,7 @@ struct ScannerScreen: View {
                     .accessibilityHidden(true)
             } else if access == .denied || access == .restricted {
                 VStack(spacing: 16) {
-                    Text("Artist Sphere needs the camera to scan tickets.").font(.headline).multilineTextAlignment(.center)
+                    Text("Artist Sphere needs the camera to scan tickets.").font(.ui(.headline)).multilineTextAlignment(.center)
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }
@@ -907,9 +907,9 @@ struct ScannerScreen: View {
     private var topBar: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(live.event?.title ?? "").font(.headline).lineLimit(1)
+                Text(live.event?.title ?? "").font(.ui(.headline)).lineLimit(1)
                 Text("Checked in \(TicketMath.checkedIn(live.tickets)) of \(live.tickets.filter { $0.status != .void }.count)")
-                    .font(.subheadline).monospacedDigit()
+                    .font(.ui(.subheadline)).monospacedDigit()
             }
             Spacer()
             Button("Done") { dismiss() }
@@ -939,7 +939,7 @@ struct ScannerScreen: View {
             }
         } else {
             Text("Point the camera at a ticket's QR code.")
-                .font(.subheadline)
+                .font(.ui(.subheadline))
                 .foregroundStyle(.white)
                 .padding(12)
                 .background(.black.opacity(0.55), in: Capsule())
@@ -950,8 +950,8 @@ struct ScannerScreen: View {
         HStack(spacing: 14) {
             Image(systemName: icon).font(.system(size: 40))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title2.bold())
-                Text(detail).font(.subheadline)
+                Text(title).font(.ui(.title2).bold())
+                Text(detail).font(.ui(.subheadline))
             }
             Spacer(minLength: 0)
         }
@@ -1086,7 +1086,7 @@ struct ProfileEventsTab: View {
             if events.isEmpty {
                 if loaded && compact {
                     Text(isMine ? "No upcoming events. Make one and people buy tickets right here." : "No upcoming shows with tickets right now.")
-                        .font(.subheadline)
+                        .font(.ui(.subheadline))
                         .foregroundStyle(Color.textSecondary)
                 } else if loaded {
                     ContentUnavailableView("No upcoming events", systemImage: "ticket",
@@ -1120,12 +1120,12 @@ struct EventCard: View {
         HStack(alignment: .top, spacing: 12) {
             EventDateBadge(date: event.startsAt)
             VStack(alignment: .leading, spacing: 3) {
-                Text(event.title).font(.headline).foregroundStyle(.primary)
+                Text(event.title).font(.ui(.headline)).foregroundStyle(.primary)
                 Text(event.startsAt.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                    .font(.subheadline).foregroundStyle(Color.textSecondary)
-                Text(event.place.label).font(.subheadline).foregroundStyle(Color.textSecondary).lineLimit(1)
+                    .font(.ui(.subheadline)).foregroundStyle(Color.textSecondary)
+                Text(event.place.label).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary).lineLimit(1)
                 HStack {
-                    Text(event.priceLabel).font(.subheadline.bold())
+                    Text(event.priceLabel).font(.ui(.subheadline).bold())
                     Spacer()
                     action
                 }
@@ -1140,7 +1140,7 @@ struct EventCard: View {
 
     @ViewBuilder private var action: some View {
         if mine {
-            Text("\(event.ticketsSold) of \(event.capacity) sold").font(.caption.bold()).foregroundStyle(Color.textSecondary)
+            Text("\(event.ticketsSold) of \(event.capacity) sold").font(.ui(.caption).bold()).foregroundStyle(Color.textSecondary)
         } else if event.canBuy() && !TicketRules.canBuy(session.role) {
             // Artists sell tickets rather than buy them; they can still pass a show's link along.
             if let url = event.webURL {
@@ -1157,7 +1157,7 @@ struct EventCard: View {
                 .controlSize(.small)
         } else {
             Text(event.status == .paused ? "Not on sale yet" : "Sold out")
-                .font(.caption.bold())
+                .font(.ui(.caption).bold())
                 .foregroundStyle(Color.textSecondary)
         }
     }
@@ -1170,8 +1170,8 @@ private struct PosterFact: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(Color.textSecondary)
-            Text(value).font(.subheadline.weight(.semibold))
+            Text(title).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
+            Text(value).font(.ui(.subheadline).weight(.semibold))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

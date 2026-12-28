@@ -23,7 +23,7 @@ struct PhotoRow: View {
                 }
                 if uploading { ProgressView() }
             } else {
-                Text("Photos are coming soon.").font(.footnote).foregroundStyle(Color.textSecondary)
+                Text("Photos are coming soon.").font(.ui(.footnote)).foregroundStyle(Color.textSecondary)
             }
         }
         .onChange(of: item) { _, newItem in
@@ -113,7 +113,7 @@ struct GenreTags: View {
             HStack(spacing: 6) {
                 ForEach(genres, id: \.self) { g in
                     Text(g)
-                        .font(.caption.bold())
+                        .font(.ui(.caption).bold())
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(Color.brand.opacity(0.12), in: Capsule())
@@ -221,7 +221,7 @@ struct ArtistProfileEditor: View {
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(s.name.isEmpty ? "New service" : s.name)
-                                if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(Color.textSecondary) }
+                                if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.ui(.caption)).foregroundStyle(Color.textSecondary) }
                             }
                             Spacer()
                             Text(priceText(s.price)).monospacedDigit()
@@ -341,7 +341,7 @@ struct OwnProfileButtons: View {
                     .buttonStyle(.brandOutline)
             }
             Label(listed ? listedText.on : listedText.off, systemImage: listed ? "eye" : "eye.slash")
-                .font(.caption)
+                .font(.ui(.caption))
                 .foregroundStyle(listed ? Color.green : Color.orange)
         }
     }
@@ -440,12 +440,12 @@ struct ArtistProfileView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text(s.name).font(.headline).foregroundStyle(.primary)
+                                Text(s.name).font(.ui(.headline)).foregroundStyle(.primary)
                                 Spacer()
                                 Text(priceText(s.price)).monospacedDigit().foregroundStyle(.primary)
                             }
-                            if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.caption).foregroundStyle(Color.textSecondary) }
-                            if !s.details.isEmpty { Text(s.details).font(.subheadline).foregroundStyle(Color.textSecondary) }
+                            if s.minutes > 0 { Text(GigPlan.setLength(s.minutes)).font(.ui(.caption)).foregroundStyle(Color.textSecondary) }
+                            if !s.details.isEmpty { Text(s.details).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -504,7 +504,7 @@ struct VenueProfileEditor: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text(profile.address.isEmpty ? "Find the address on Apple Maps" : profile.address)
-                        if !profile.city.isEmpty { Text(profile.city).font(.caption).foregroundStyle(Color.textSecondary) }
+                        if !profile.city.isEmpty { Text(profile.city).font(.ui(.caption)).foregroundStyle(Color.textSecondary) }
                     }
                 }
                 TextField("City", text: $profile.city)
@@ -620,9 +620,9 @@ struct UnclaimedVenueNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Not on Artist Sphere yet", systemImage: "clock").font(.subheadline.bold())
+            Label("Not on Artist Sphere yet", systemImage: "clock").font(.ui(.subheadline).bold())
             Text("We made this page from public listings. \(opens) once the \(who) claims it. Until then, reach them with the contact details below.")
-                .font(.caption).foregroundStyle(Color.textSecondary)
+                .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -720,7 +720,7 @@ struct VenueProfileView: View {
             AboutSection("Details") {
                 ForEach(details.indices, id: \.self) { i in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(details[i].0).font(.caption).foregroundStyle(Color.textSecondary)
+                        Text(details[i].0).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                         Text(details[i].1)
                     }
                 }

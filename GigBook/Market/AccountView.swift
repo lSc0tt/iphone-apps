@@ -121,7 +121,7 @@ struct FanAccountView: View {
     var body: some View {
         List { Group {
             Section {
-                Label("Fan account", systemImage: Role.fan.icon).font(.headline)
+                Label("Fan account", systemImage: Role.fan.icon).font(.ui(.headline))
                 if let email = Auth.auth().currentUser?.email { LabeledContent("Signed in as", value: email) }
             } footer: {
                 Text("Find venues and artists with the magnifying glass on Home, and buy tickets from their Events tab. Your tickets are in the Tickets tab.")
@@ -275,7 +275,7 @@ struct AccountSettingsView: View {
         }
         .sheet(isPresented: $appleDelete) {
             VStack(spacing: 20) {
-                Text("Confirm with Apple").font(.title2.bold())
+                Text("Confirm with Apple").font(.ui(.title2).bold())
                 Text("Sign in once more to delete your Artist Sphere account.").foregroundStyle(Color.textSecondary)
                 SignInWithAppleButton(.continue) { req in
                     nonce = Nonce.random()
