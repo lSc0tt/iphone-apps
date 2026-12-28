@@ -87,22 +87,27 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
         // Their first work photo; for a venue with none, its profile picture.
         let link = work.first { $0.kind == .photo }?.url ?? (identity.role == .venue ? identity.photoURL : "")
         let photo = link.isEmpty ? nil : URL(string: link)
-        return ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: [Color.neonMagenta.opacity(0.75), Color.brand.opacity(0.45), Color.laserCyan.opacity(0.35)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            if let photo {
-                AsyncImage(url: photo) { img in img.resizable().scaledToFill().opacity(0.6) } placeholder: { Color.clear }
+        // A plain fixed-height band; everything in it is drawn as overlays, which can't change the
+        // band's size. (Laying the huge faded name out directly made the whole page as wide as the
+        // name, so the profile looked zoomed in and cut off.)
+        return LinearGradient(colors: [Color.neonMagenta.opacity(0.75), Color.brand.opacity(0.45), Color.laserCyan.opacity(0.35)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
+            .frame(maxWidth: .infinity)
+            .frame(height: 170)
+            .overlay {
+                if let photo {
+                    AsyncImage(url: photo) { img in img.resizable().scaledToFill().opacity(0.6) } placeholder: { Color.clear }
+                }
             }
-            Text(identity.name.uppercased())
-                .font(.display(96, .black, relativeTo: .largeTitle))
-                .foregroundStyle(.white.opacity(0.12))
-                .lineLimit(1)
-                .fixedSize()
-                .offset(x: -8, y: 18)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 170)
-        .clipped()
+            .overlay(alignment: .bottomLeading) {
+                Text(identity.name.uppercased())
+                    .font(.display(96, .black, relativeTo: .largeTitle))
+                    .foregroundStyle(.white.opacity(0.12))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .offset(x: -8, y: 18)
+            }
+            .clipped()
         .overlay(LinearGradient(colors: [.clear, Color.afterhours], startPoint: .center, endPoint: .bottom))
         .accessibilityHidden(true)
     }
@@ -153,7 +158,8 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                 if let live { StatusTag(text: live, color: .laserCyan, glow: true) }
             }
             if !subtitle.isEmpty { Text(subtitle).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary) }
-            readouts.padding(.vertical, 2)
+            // Scrolls sideways if the numbers are ever wider than the phone, instead of widening the page.
+            ScrollView(.horizontal, showsIndicators: false) { readouts.padding(.vertical, 2) }
             let record = TrackRecord(stats.reviews, subjectRole: identity.role).label(subjectRole: identity.role)
             if !record.isEmpty {
                 Label(record, systemImage: "checkmark.seal.fill")
