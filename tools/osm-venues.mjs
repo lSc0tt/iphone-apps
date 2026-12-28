@@ -1,5 +1,5 @@
-// Every bar, pub, club, music venue, theater, event space and live-music spot in the US from
-// OpenStreetMap, saved into the apps so the venue map never asks Google (or anyone) for places:
+// Every bar, pub, club, music venue, theater, event space and live-music spot in Chicago and the
+// surrounding area (AREA below: Chicagoland plus northwest Indiana) from OpenStreetMap, saved into the apps so the venue map never asks Google (or anyone) for places:
 // no per-search cost, ever. OpenStreetMap data is free to use, including in a paid app, as long as
 // the map shows "© OpenStreetMap contributors" (ODbL).
 //
@@ -15,7 +15,9 @@
 //     rows: [[id, name, lat, lon, typeIndex, address, city, state, phone, website, instagram, facebook], ...] }
 // Trailing empty fields are left off each row.
 //
-// Usage: node tools/osm-venues.mjs [--only TN,IL]   (re-run every few months to pick up new places)
+// While testing, only the Chicago area is kept (AREA). Pass --all for every state.
+//
+// Usage: node tools/osm-venues.mjs [--all] [--only TN,IL]   (re-run every few months to pick up new places)
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,10 +29,16 @@ const UA = 'ArtistSphere-venue-import/1.0 (loganscott3691@gmail.com)'
 
 const STATES = ('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH ' +
   'OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR').split(' ')
+// Chicago and the area around it: north to Waukegan, west to Elgin and Aurora, south to Joliet,
+// east into northwest Indiana (Hammond, Gary, Valparaiso).
+const AREA = { south: 41.35, north: 42.5, west: -88.45, east: -87.0 }
+const allStates = process.argv.includes('--all')
 const only = (() => {
   const i = process.argv.indexOf('--only')
-  return i > 0 ? new Set(process.argv[i + 1].toUpperCase().split(',')) : null
+  if (i > 0) return new Set(process.argv[i + 1].toUpperCase().split(','))
+  return allStates ? null : new Set(['IL', 'IN', 'WI'])
 })()
+const inArea = (r) => allStates || (r[2] >= AREA.south && r[2] <= AREA.north && r[3] >= AREA.west && r[3] <= AREA.east)
 
 // What each kind of place is called in the app, in this order (rows store the index).
 const TYPES = ['Bar', 'Pub', 'Night club', 'Beer garden', 'Live music venue', 'Theater', 'Event venue', 'Concert hall',
@@ -145,7 +153,7 @@ for (const st of STATES) {
   let n = 0
   for (const el of els) {
     const r = row(el, st)
-    if (!r || seen.has(r[0])) continue
+    if (!r || seen.has(r[0]) || !inArea(r)) continue
     seen.add(r[0])
     rows.push(trim(r))
     n++
