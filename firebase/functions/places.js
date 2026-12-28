@@ -569,9 +569,10 @@ module.exports = ({ db }) => {
      * keep Google's Cache-Control and ETag (its terms say to honor them) but are always `private`,
      * so only that person's browser or phone keeps a copy.
      */
-    // One server is always running, so the map never waits for one to start (a "cold start" adds a
-    // few seconds to the first tiles), and it keeps its Google tile session ready.
-    mapTiles: onRequest({ secrets: [GOOGLE_MAPS_KEY], timeoutSeconds: 20, concurrency: 80, minInstances: 1 }, async (req, res) => {
+    // No server kept running while the app is being tested (an always-on one costs a few dollars a
+    // month even with nobody using it), so the first map squares after a quiet spell wait a few
+    // seconds for one to start. Set minInstances: 1 again at launch for an instant map.
+    mapTiles: onRequest({ secrets: [GOOGLE_MAPS_KEY], timeoutSeconds: 20, concurrency: 80, minInstances: 0 }, async (req, res) => {
       const origin = req.get("Origin");
       if (origin && WEB_ORIGINS.includes(origin)) {
         res.set("Access-Control-Allow-Origin", origin);

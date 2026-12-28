@@ -10,7 +10,7 @@ import SwiftUI
 /// - Artist Sphere venues and every bar, club, music venue, theater and event space in the app's
 ///   saved venue list (Resources/venues-us.json, from OpenStreetMap): cyan pins (acid lime where
 ///   you have a booked gig; see MapPinView).
-/// - Zoomed out, pins close together become one pink bubble with how many there are. Tap it to zoom in.
+/// - Zoomed out wider than a city, only Artist Sphere venues; the saved places appear once you zoom in.
 /// Tap a pin for its card. Pinch, drag, double-tap or scroll to zoom.
 ///
 /// The places are saved in the app, so the map never searches online (no Places API cost). The map
@@ -491,6 +491,9 @@ private struct PinGrid {
 private enum Clusters {
     /// Closer than this (map points per screen point, about zoom 14), every pin is shown on its own.
     static let fromUnit = 64.0
+    /// Wider than this (map points per screen point, about zoom 9, a metro area across), the saved
+    /// bars and clubs aren't drawn, only Artist Sphere venues, so the country isn't one cyan blob.
+    static let citywide = 2048.0
     /// One group's square, in screen points.
     static let cellPoints = 56.0
 
@@ -578,21 +581,12 @@ private final class PinLayerRenderer: MKOverlayRenderer {
             circle(c, 3, Self.white)
         }
 
-        let snapped = Clusters.unit(unit)
-        guard snapped > Clusters.fromUnit else {
-            for pin in grid.pins(in: mapRect.insetBy(dx: -12 * unit, dy: -12 * unit)) {
-                dot(point(for: pin.point), booked: pin.booked)
-            }
-            return
-        }
-        for g in Clusters.groups(grid, in: mapRect, unit: snapped) {
-            let c = point(for: g.center)
-            if g.count == 1 { dot(c, booked: g.booked); continue }
-            let r = g.radius
-            circle(c, r + 6, Self.glow)
-            circle(c, r + 2, Self.black)
-            circle(c, r, Self.pink)
-            label(Self.short(g.count), at: c, unit: unit, in: context)
+        // Like the map always was: every pin as a dot. Zoomed out wider than a city, only Artist
+        // Sphere venues (profiles) and booked ones; the saved bars and clubs come in once you're
+        // looking at a city.
+        let wide = Clusters.unit(unit) > Clusters.citywide
+        for pin in grid.pins(in: mapRect.insetBy(dx: -12 * unit, dy: -12 * unit)) where !wide || pin.isArtistSphere || pin.booked {
+            dot(point(for: pin.point), booked: pin.booked)
         }
     }
 
@@ -777,32 +771,11 @@ private struct VenueMapKit: UIViewRepresentable {
             guard g.state == .ended, let map = g.view as? MKMapView, map.bounds.width > 0 else { return }
             let at = g.location(in: map)
             let visible = map.visibleMapRect
-            let unit = Clusters.unit(visible.width / Double(map.bounds.width))
-
-            if unit > Clusters.fromUnit {
-                var hit: (group: Clusters.Group, d: Double)?
-                for grp in Clusters.groups(pins.grid, in: visible, unit: unit) {
-                    let p = map.convert(grp.center.coordinate, toPointTo: map)
-                    let d = Double(hypot(p.x - at.x, p.y - at.y))
-                    if d <= grp.radius + 8, d < (hit?.d ?? .infinity) { hit = (grp, d) }
-                }
-                guard let grp = hit?.group else { parent.selection = nil; return }
-                if grp.count == 1 { parent.selection = grp.first.key; return }
-                // Zoom in to the bubble's pins (at least 4 times closer).
-                let aspect = visible.height / visible.width
-                let least = visible.width / 4
-                var r = grp.bounds
-                if r.width < least || r.height < least * aspect {
-                    let w = max(r.width, least), h = max(r.height, least * aspect)
-                    r = MKMapRect(x: grp.center.x - w / 2, y: grp.center.y - h / 2, width: w, height: h)
-                }
-                map.setVisibleMapRect(r, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 60, right: 40), animated: true)
-                return
-            }
+            let wide = Clusters.unit(visible.width / Double(map.bounds.width)) > Clusters.citywide
 
             var onDot: MapPin?
             var nearest: (pin: MapPin, d: CGFloat)?
-            for pin in pins.grid.pins(in: visible) {
+            for pin in pins.grid.pins(in: visible) where !wide || pin.isArtistSphere || pin.booked {
                 let p = map.convert(pin.coordinate, toPointTo: map)
                 let d = hypot(p.x - at.x, p.y - at.y)
                 if d <= 11 { onDot = pin } // later pins are drawn on top
