@@ -250,6 +250,96 @@ enum Portfolio {
     }
 }
 
+/// A track on an artist's profile ("Your music"): an MP3 or WAV they uploaded, or a link to it
+/// somewhere else (SoundCloud, Spotify, YouTube, Bandcamp...). Uploaded files are in Cloud Storage
+/// next to the portfolio, at portfolio/{uid}/{id}.mp3 or .wav (see `Music.path`), so deleting the
+/// account's portfolio folder removes them too.
+struct Track: Codable, Equatable, Hashable, Identifiable {
+    enum Kind: String, Codable { case file, link }
+
+    var id: String = Portfolio.newId()
+    var kind: Kind = .file
+    /// The uploaded file's download URL, or the link.
+    var url: String = ""
+    var title: String = ""
+    /// Length of an uploaded file; 0 for links.
+    var seconds: Int = 0
+
+    /// "MP3" or "WAV" for files, or the site a link goes to ("SoundCloud").
+    var sourceLabel: String {
+        switch kind {
+        case .file: return Music.fileExtension(of: url)?.uppercased() ?? "Audio"
+        case .link: return Music.site(of: url)
+        }
+    }
+}
+
+enum Music {
+    static let maxTracks = 10
+    static let titleLength = 100
+    /// A WAV at CD quality is about 10 MB a minute, so this fits a 9-10 minute WAV. storage.rules matches.
+    static let maxFileBytes = 100 * 1024 * 1024
+    static let maxSeconds = 2 * 60 * 60
+    static let fileTypes = ["mp3", "wav"]
+
+    static func path(_ uid: String, _ track: Track, ext: String) -> String {
+        "\(Portfolio.folder)/\(uid)/\(track.id).\(ext)"
+    }
+
+    /// "mp3" or "wav" from a file name or download URL (which has the path encoded before the "?").
+    static func fileExtension(of url: String) -> String? {
+        let name = url.split(separator: "?").first.map(String.init) ?? url
+        let ext = (name as NSString).pathExtension.lowercased()
+        return fileTypes.contains(ext) ? ext : nil
+    }
+
+    /// A pasted link, cleaned up: "soundcloud.com/x" becomes "https://soundcloud.com/x". Nil if it
+    /// isn't a web link.
+    static func normalizedLink(_ text: String) -> String? {
+        var s = text.trimmed
+        guard !s.isEmpty, !s.contains(" ") else { return nil }
+        if s.lowercased().hasPrefix("http://") { s = "https://" + String(s.dropFirst(7)) }
+        if !s.lowercased().hasPrefix("https://") { s = "https://" + s }
+        guard s.count <= 300, let u = URL(string: s), let host = u.host, host.contains(".") else { return nil }
+        return s
+    }
+
+    /// The site a link goes to, for its label and icon.
+    static func site(of link: String) -> String {
+        let host = (URL(string: link)?.host ?? "").lowercased()
+        let known: [(String, String)] = [("soundcloud", "SoundCloud"), ("spotify", "Spotify"), ("youtube", "YouTube"),
+                                         ("youtu.be", "YouTube"), ("bandcamp", "Bandcamp"), ("music.apple", "Apple Music"),
+                                         ("mixcloud", "Mixcloud"), ("tidal", "Tidal"), ("audiomack", "Audiomack"),
+                                         ("beatport", "Beatport"), ("drive.google", "Google Drive"), ("dropbox", "Dropbox")]
+        if let hit = known.first(where: { host.contains($0.0) }) { return hit.1 }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : (host.isEmpty ? "Link" : host)
+    }
+
+    /// A title from a file name: "my_track-final.wav" becomes "my track-final".
+    static func title(fromFileName name: String) -> String {
+        let base = (name as NSString).deletingPathExtension.replacingOccurrences(of: "_", with: " ").trimmed
+        return base.clipped(titleLength)
+    }
+
+    /// Clipped to the sizes the database rules allow; nil (not saved at all) when empty.
+    static func prepared(_ tracks: [Track]) -> [Track]? {
+        let items = tracks.filter { !$0.url.isEmpty }.prefix(maxTracks).map { t in
+            var t = t
+            t.title = t.title.clipped(titleLength)
+            t.seconds = t.kind == .file ? max(0, min(t.seconds, maxSeconds)) : 0
+            return t
+        }
+        return items.isEmpty ? nil : Array(items)
+    }
+
+    /// Uploaded tracks in `old` that aren't in `kept`: their files can be deleted once the profile is saved.
+    static func removed(from old: [Track], kept: [Track]) -> [Track] {
+        let ids = Set(kept.map(\.id))
+        var seen = Set<String>()
+        return old.filter { $0.kind == .file && !ids.contains($0.id) && seen.insert($0.id).inserted }
+    }
+}
+
 struct ArtistProfile: Codable, Equatable, Identifiable {
     /// The owner's user ID (also the document ID).
     var id: String = ""
@@ -262,6 +352,8 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
     var photoURL: String = ""
     /// Optional so profiles saved before portfolios existed still load. Use `work`.
     var portfolio: [PortfolioItem]?
+    /// Their music: uploaded MP3s and WAVs and links. Optional so older profiles still load. Use `music`.
+    var tracks: [Track]?
     var instagram: String = ""
     var soundcloud: String = ""
     var spotify: String = ""
@@ -277,6 +369,12 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
     var work: [PortfolioItem] {
         get { portfolio ?? [] }
         set { portfolio = newValue }
+    }
+
+    /// Tracks, in the order they're shown.
+    var music: [Track] {
+        get { tracks ?? [] }
+        set { tracks = newValue }
     }
 
     /// What has to be fixed before saving.
@@ -315,6 +413,7 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
         }
         a.minPrice = a.services.map(\.price).filter { $0 > 0 }.min() ?? 0
         a.portfolio = Portfolio.prepared(work)
+        a.tracks = Music.prepared(music)
         return a
     }
 }

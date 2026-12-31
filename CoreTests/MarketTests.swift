@@ -242,6 +242,38 @@ final class MarketTests: XCTestCase {
         XCTAssertEqual(PortfolioItem(kind: .photo, url: "p").previewURL, "p")
     }
 
+    func testMusicLinksAreCleanedUp() {
+        XCTAssertEqual(Music.normalizedLink(" soundcloud.com/dj/set "), "https://soundcloud.com/dj/set")
+        XCTAssertEqual(Music.normalizedLink("http://youtu.be/x"), "https://youtu.be/x")
+        XCTAssertNil(Music.normalizedLink("my track"))
+        XCTAssertNil(Music.normalizedLink("nodot"))
+        XCTAssertEqual(Music.site(of: "https://open.spotify.com/track/1"), "Spotify")
+        XCTAssertEqual(Music.site(of: "https://www.example.com/a"), "example.com")
+    }
+
+    func testTrackFileTypeAndTitle() {
+        let u = "https://firebasestorage.googleapis.com/v0/b/x/o/portfolio%2Fu%2Fabc.wav?alt=media&token=t"
+        XCTAssertEqual(Music.fileExtension(of: u), "wav")
+        XCTAssertNil(Music.fileExtension(of: "song.flac"))
+        XCTAssertEqual(Track(kind: .file, url: u).sourceLabel, "WAV")
+        XCTAssertEqual(Music.title(fromFileName: "late_night_mix.mp3"), "late night mix")
+    }
+
+    func testPreparedTracksDropEmptyAndClip() {
+        XCTAssertNil(Music.prepared([Track(url: "")]))
+        let many = (0..<12).map { Track(kind: .link, url: "https://x/\($0)", title: String(repeating: "t", count: 200), seconds: 5) }
+        let p = Music.prepared(many)!
+        XCTAssertEqual(p.count, Music.maxTracks)
+        XCTAssertEqual(p[0].title.count, Music.titleLength)
+        XCTAssertEqual(p[0].seconds, 0)
+    }
+
+    func testRemovedTracksAreOnlyUploadedFiles() {
+        let file = Track(kind: .file, url: "f.mp3"), link = Track(kind: .link, url: "https://x")
+        XCTAssertEqual(Music.removed(from: [file, link], kept: []), [file])
+        XCTAssertEqual(Music.removed(from: [file], kept: [file]), [])
+    }
+
     func testSearchKeyIgnoresCaseAndAccents() {
         XCTAssertEqual("  Café ".searchKey, "cafe")
     }

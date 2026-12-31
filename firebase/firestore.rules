@@ -100,11 +100,39 @@ service cloud.firestore {
         && (d.portfolio.size() < 12 || validWork(d.portfolio[11], uid)));
     }
 
+    // Track in Market.swift: an MP3 or WAV uploaded to the artist's portfolio/{uid}/ folder, or a
+    // web link to their music somewhere else.
+    function validTrack(t, uid) {
+      return t.keys().hasOnly(['id', 'kind', 'url', 'title', 'seconds'])
+        && str(t.id, 64) && str(t.title, 100)
+        && t.seconds is int && t.seconds >= 0 && t.seconds <= 7200
+        && ((t.kind == 'file' && t.url is string && t.url.size() <= 500
+              && t.url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[a-z0-9.-]+/o/portfolio%2F' + uid
+                               + '%2F[A-Za-z0-9]+[.](mp3|wav)[?].*'))
+         || (t.kind == 'link' && str(t.url, 300) && t.url.matches('https://[^ ]+')));
+    }
+
+    // Up to 10 (Music.maxTracks), each slot checked like the portfolio.
+    function validTracks(d, uid) {
+      return !('tracks' in d) || (d.tracks is list && d.tracks.size() <= 10
+        && (d.tracks.size() < 1 || validTrack(d.tracks[0], uid))
+        && (d.tracks.size() < 2 || validTrack(d.tracks[1], uid))
+        && (d.tracks.size() < 3 || validTrack(d.tracks[2], uid))
+        && (d.tracks.size() < 4 || validTrack(d.tracks[3], uid))
+        && (d.tracks.size() < 5 || validTrack(d.tracks[4], uid))
+        && (d.tracks.size() < 6 || validTrack(d.tracks[5], uid))
+        && (d.tracks.size() < 7 || validTrack(d.tracks[6], uid))
+        && (d.tracks.size() < 8 || validTrack(d.tracks[7], uid))
+        && (d.tracks.size() < 9 || validTrack(d.tracks[8], uid))
+        && (d.tracks.size() < 10 || validTrack(d.tracks[9], uid)));
+    }
+
     function validArtist(d, uid) {
       return d.keys().hasOnly(['id', 'name', 'kind', 'bio', 'city', 'genres', 'services', 'photoURL', 'portfolio',
-                               'instagram', 'soundcloud', 'spotify', 'youtube', 'website', 'minPrice', 'published',
-                               'updatedAt'])
+                               'tracks', 'instagram', 'soundcloud', 'spotify', 'youtube', 'website', 'minPrice',
+                               'published', 'updatedAt'])
         && validPortfolio(d, uid)
+        && validTracks(d, uid)
         && d.id == uid
         && str(d.name, 80) && d.name.size() > 0
         && d.kind in ['dj', 'band', 'solo', 'duo', 'mc', 'producer', 'dancer', 'comedian', 'variety',

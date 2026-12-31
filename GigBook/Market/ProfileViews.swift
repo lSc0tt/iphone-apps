@@ -192,6 +192,9 @@ struct ArtistProfileEditor: View {
     /// to clean up after saving (removed items) or cancelling (new uploads).
     @State private var savedWork: [PortfolioItem]?
     @State private var uploaded: [PortfolioItem] = []
+    /// The same for tracks.
+    @State private var savedMusic: [Track]?
+    @State private var uploadedTracks: [Track] = []
     @State private var uploading = false
 
     var body: some View {
@@ -211,7 +214,11 @@ struct ArtistProfileEditor: View {
                 TextEditor(text: $profile.bio).frame(minHeight: 100)
             }
             if Market.photosEnabled {
-                PortfolioEditorSection(items: $profile.work, busy: $uploading, uid: uid) { uploaded.append($0) }
+                MusicEditorSection(tracks: $profile.music, busy: $uploading, uid: uid) { uploadedTracks.append($0) }
+                // Photos and videos go in posts now; ones added here before can still be removed.
+                if !profile.work.isEmpty {
+                    PortfolioEditorSection(items: $profile.work, busy: $uploading, uid: uid, canAdd: false) { uploaded.append($0) }
+                }
             }
             Section {
                 ForEach($profile.services) { $s in
@@ -262,8 +269,11 @@ struct ArtistProfileEditor: View {
             }
         }
         // Swiping the sheet away would skip the clean-up in cancel().
-        .interactiveDismissDisabled(uploading || !uploaded.isEmpty)
-        .onAppear { if savedWork == nil { savedWork = profile.work } }
+        .interactiveDismissDisabled(uploading || !uploaded.isEmpty || !uploadedTracks.isEmpty)
+        .onAppear {
+            if savedWork == nil { savedWork = profile.work }
+            if savedMusic == nil { savedMusic = profile.music }
+        }
         .alert("Almost there", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -282,7 +292,11 @@ struct ArtistProfileEditor: View {
             let saved = profile.prepared(uid: uid)
             try await Market.save(profile, uid: uid)
             let gone = Portfolio.removed(from: (savedWork ?? []) + uploaded, kept: saved.work)
-            Task { await Market.deletePortfolioFiles(gone, uid: uid) }
+            let goneTracks = Music.removed(from: (savedMusic ?? []) + uploadedTracks, kept: saved.music)
+            Task {
+                await Market.deletePortfolioFiles(gone, uid: uid)
+                await Market.deleteTrackFiles(goneTracks, uid: uid)
+            }
             onSaved(saved)
             dismiss()
         } catch {
@@ -290,10 +304,15 @@ struct ArtistProfileEditor: View {
         }
     }
 
-    /// Uploads that were never saved are deleted; the saved portfolio stays as it was.
+    /// Uploads that were never saved are deleted; the saved portfolio and music stay as they were.
     private func cancel() {
-        let unsaved = uploaded, owner = uid
-        if !unsaved.isEmpty { Task { await Market.deletePortfolioFiles(unsaved, uid: owner) } }
+        let unsaved = uploaded, unsavedTracks = uploadedTracks, owner = uid
+        if !unsaved.isEmpty || !unsavedTracks.isEmpty {
+            Task {
+                await Market.deletePortfolioFiles(unsaved, uid: owner)
+                await Market.deleteTrackFiles(unsavedTracks, uid: owner)
+            }
+        }
         dismiss()
     }
 }
@@ -371,7 +390,7 @@ struct ArtistProfileView: View {
         ProfilePage(identity: artist.identity,
                     subtitle: [artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "),
                     headline: artist.minPrice > 0 ? "From \(money(artist.minPrice))" : "",
-                    bio: artist.bio, genres: artist.genres, work: artist.work, workTitle: "Work", stats: stats,
+                    bio: artist.bio, genres: artist.genres, work: artist.work, workTitle: "Work", music: artist.music, stats: stats,
                     live: artist.published && !artist.services.isEmpty ? "Taking bookings" : nil) {
             if isMine {
                 if let onEdit {

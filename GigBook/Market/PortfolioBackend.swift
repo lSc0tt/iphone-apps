@@ -103,7 +103,58 @@ extension Market {
         }
     }
 
-    /// Everything in portfolio/{uid}/, when the account is deleted.
+    /// Uploads an MP3 or WAV picked in Files, as it is (no re-encoding, so a WAV stays lossless).
+    /// `file` is a security-scoped URL from the file picker. `onProgress` gets 0...1.
+    static func uploadTrack(_ file: URL, uid: String,
+                            onProgress: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> Track {
+        let scoped = file.startAccessingSecurityScopedResource()
+        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+
+        guard let ext = Music.fileExtension(of: file.lastPathComponent) else {
+            throw MarketError(message: "\(file.lastPathComponent) isn't an MP3 or WAV file.")
+        }
+        // Copy it out first: files in iCloud Drive download here, and the upload reads a local file.
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("\(Portfolio.newId()).\(ext)")
+        defer { try? FileManager.default.removeItem(at: copy) }
+        try FileManager.default.copyItem(at: file, to: copy)
+
+        let size = (try? copy.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size > 0 else { throw MarketError(message: "\(file.lastPathComponent) is empty.") }
+        guard size < Music.maxFileBytes else {
+            throw MarketError(message: "\(file.lastPathComponent) is \(size / 1_048_576) MB. Tracks can be up to \(Music.maxFileBytes / 1_048_576) MB; an MP3 of it will fit.")
+        }
+        let seconds = (try? await AVURLAsset(url: copy).load(.duration).seconds) ?? 0
+        guard seconds.isFinite, seconds > 0 else {
+            throw MarketError(message: "\(file.lastPathComponent) couldn't be played. Try exporting it again as an MP3 or WAV.")
+        }
+
+        var track = Track(kind: .file, title: Music.title(fromFileName: file.lastPathComponent))
+        track.seconds = min(Int(seconds.rounded()), Music.maxSeconds)
+        let audio = ref(Music.path(uid, track, ext: ext))
+        let meta = StorageMetadata()
+        meta.contentType = ext == "wav" ? "audio/wav" : "audio/mpeg"
+        do {
+            _ = try await audio.putFileAsync(from: copy, metadata: meta) { progress in
+                let f = progress?.fractionCompleted ?? 0
+                Task { @MainActor in onProgress(f) }
+            }
+            track.url = try await audio.downloadURL().absoluteString
+            return track
+        } catch {
+            try? await audio.delete()
+            throw error
+        }
+    }
+
+    /// Deletes the files behind uploaded tracks (removed from the profile, or never saved). Links have none.
+    static func deleteTrackFiles(_ tracks: [Track], uid: String) async {
+        for t in tracks where t.kind == .file {
+            guard let ext = Music.fileExtension(of: t.url) else { continue }
+            try? await ref(Music.path(uid, t, ext: ext)).delete()
+        }
+    }
+
+    /// Everything in portfolio/{uid}/ (photos, videos and tracks), when the account is deleted.
     static func deleteAllPortfolioFiles(uid: String) async {
         guard let list = try? await ref("portfolio/\(uid)").listAll() else { return }
         for file in list.items { try? await file.delete() }

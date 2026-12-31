@@ -21,17 +21,20 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
     let about: About
     /// Live status for the cyan ring and tag ("Taking bookings", "Taking demos"), or nil for none.
     var live: String? = nil
+    /// An artist's tracks, shown above the Work strip.
+    var music: [Track] = []
     @EnvironmentObject private var session: Session
     @State private var bioExpanded = false
 
     init(identity: Identity, subtitle: String, headline: String = "", bio: String, genres: [String],
-         work: [PortfolioItem], workTitle: String, stats: ProfileSocial, live: String? = nil,
+         work: [PortfolioItem], workTitle: String, music: [Track] = [], stats: ProfileSocial, live: String? = nil,
          @ViewBuilder actions: () -> Actions, @ViewBuilder services: () -> Services,
          @ViewBuilder about: () -> About) {
         self.init(identity: identity, subtitle: subtitle, headline: headline, bio: bio, genres: genres,
                   work: work, workTitle: workTitle, stats: stats, actions: actions(),
                   services: services(), about: about())
         self.live = live
+        self.music = music
     }
 
     fileprivate init(identity: Identity, subtitle: String, headline: String, bio: String, genres: [String],
@@ -61,6 +64,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                 details
                 // Compact buttons (Edit profile, New post, Follow, Message, Send a demo, Request a booking).
                 actions.controlSize(.small)
+                if !music.isEmpty { musicList }
                 if !work.isEmpty { workStrip }
             }
             .padding(.horizontal)
@@ -176,6 +180,13 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                     .onTapGesture { bioExpanded.toggle() }
             }
             if !genres.isEmpty { GenreTags(genres: genres).padding(.top, 2) }
+        }
+    }
+
+    private var musicList: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Music").font(.ui(.subheadline).bold())
+            MusicList(tracks: music)
         }
     }
 

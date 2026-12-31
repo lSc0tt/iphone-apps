@@ -146,6 +146,9 @@ struct PortfolioEditorSection: View {
     @Binding var busy: Bool
     let uid: String
     var role: Role = .artist
+    /// False for artists: their photos and videos go in posts now, and "Your music" holds tracks.
+    /// Items they added before can still be captioned, reordered and removed.
+    var canAdd = true
     var onUploaded: (PortfolioItem) -> Void
     @State private var picks: [PhotosPickerItem] = []
     @State private var status: String?
@@ -172,15 +175,19 @@ struct PortfolioEditorSection: View {
                     Text(status).font(.ui(.subheadline))
                     if let progress { ProgressView(value: progress) } else { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
                 }
-            } else if room > 0 {
+            } else if canAdd && room > 0 {
                 PhotosPicker(selection: $picks, maxSelectionCount: room, matching: .any(of: [.images, .videos])) {
                     Label(items.isEmpty ? "Add photos or videos" : "Add more", systemImage: "plus")
                 }
             }
         } header: {
-            Text(role == .artist ? "Your work" : role == .label ? "Releases and nights" : "Photos and videos")
+            Text(!canAdd ? "Photos and videos" : role == .artist ? "Your work" : role == .label ? "Releases and nights" : "Photos and videos")
         } footer: {
+            if !canAdd {
+                Text("Photos and videos now go in your posts. Swipe left to remove these, or keep them here.")
+            } else {
             Text("Up to \(Portfolio.maxItems) photos and videos \(role == .artist ? "of you performing" : role == .label ? "of releases, artwork, your artists and label nights" : "of the room, stage, sound and a busy night"). Videos can be up to \(Portfolio.maxVideoSeconds) seconds and are shrunk to 720p. Swipe left to remove one, or press and drag to reorder.")
+            }
         }
         .onChange(of: picks) { _, picked in
             guard !picked.isEmpty else { return }
