@@ -23,6 +23,8 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
     var live: String? = nil
     /// An artist's tracks, shown above the Work strip.
     var music: [Track] = []
+    /// Opens New post; on your own profile the empty Posts grid shows a plus button for it.
+    var onCompose: (() -> Void)? = nil
     @EnvironmentObject private var session: Session
     @State private var bioExpanded = false
 
@@ -51,6 +53,13 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
         self.actions = actions
         self.services = services
         self.about = about
+    }
+
+    /// Sets what the plus button on your empty Posts grid does (opens New post).
+    func onNewPost(_ action: @escaping () -> Void) -> Self {
+        var page = self
+        page.onCompose = action
+        return page
     }
 
     private var isMine: Bool { session.uid == identity.uid }
@@ -237,8 +246,9 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
         case .posts:
             PostGrid(posts: stats.posts, loaded: stats.loaded,
                      emptyTitle: isMine ? "Share your first post" : "No posts yet",
-                     emptyDetail: isMine ? "Photos and videos you post show up here, like a grid on Instagram. Tap New post to share one." : "When \(identity.name) posts, it shows up here.",
-                     emptyIcon: "camera") { stats.removed($0) }
+                     emptyDetail: isMine ? "Photos and videos you post show up here, like a grid on Instagram. Tap + to share one." : "When \(identity.name) posts, it shows up here.",
+                     emptyIcon: isMine ? "plus" : "camera",
+                     onAdd: isMine ? onCompose : nil) { stats.removed($0) }
         case .tagged:
             PostGrid(posts: stats.tagged, loaded: stats.loaded,
                      emptyTitle: isMine ? "Photos and videos of you" : "No tagged posts",
@@ -318,6 +328,8 @@ struct PostGrid: View {
     let emptyTitle: String
     let emptyDetail: String
     let emptyIcon: String
+    /// When set, the empty grid shows a round plus button in place of the icon (opens New post).
+    var onAdd: (() -> Void)? = nil
     var onRemoved: (String) -> Void = { _ in }
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
@@ -325,8 +337,29 @@ struct PostGrid: View {
     var body: some View {
         if posts.isEmpty {
             if loaded {
-                ContentUnavailableView(emptyTitle, systemImage: emptyIcon, description: Text(emptyDetail))
-                    .padding(.top, 20)
+                ContentUnavailableView {
+                    if let onAdd {
+                        VStack(spacing: 14) {
+                            Button(action: onAdd) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 30, weight: .bold))
+                                    .foregroundStyle(Color.onBrand)
+                                    .frame(width: 68, height: 68)
+                                    .background(Circle().fill(Color.brand))
+                                    .shadow(color: Color.brand.opacity(0.6), radius: 10)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("New post")
+                            Text(emptyTitle)
+                        }
+                    } else {
+                        Label(emptyTitle, systemImage: emptyIcon)
+                    }
+                } description: {
+                    Text(emptyDetail)
+                }
+                .padding(.top, 20)
             } else {
                 ProgressView().padding(.top, 40)
             }

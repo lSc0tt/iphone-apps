@@ -413,6 +413,7 @@ struct ArtistProfileView: View {
         } about: {
             about
         }
+        .onNewPost { composing = true }
         .navigationTitle(artist.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -694,6 +695,7 @@ struct VenueProfileView: View {
         } about: {
             about
         }
+        .onNewPost { composing = true }
         .navigationTitle(venue.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

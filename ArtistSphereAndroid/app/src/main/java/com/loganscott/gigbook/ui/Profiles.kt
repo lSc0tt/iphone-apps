@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -416,8 +417,10 @@ private fun ProfilePage(
                 when (stats.tab) {
                     ProfileTab.POSTS -> PostGrid(stats.posts, stats.loaded,
                         if (isMine) "Share your first post" else "No posts yet",
-                        if (isMine) "Photos and videos you post show up here, like a grid on Instagram. Tap New post to share." else "When ${identity.name} posts, it shows up here.",
-                        Icons.Outlined.PhotoCamera) { stats.removed(it) }
+                        if (isMine) "Photos and videos you post show up here, like a grid on Instagram. Tap + to share one." else "When ${identity.name} posts, it shows up here.",
+                        Icons.Outlined.PhotoCamera,
+                        onAdd = if (isMine) ({ nav.push { ComposeScreen { stats.added(it); stats.tab = ProfileTab.POSTS } } }) else null,
+                    ) { stats.removed(it) }
                     ProfileTab.TAGGED -> PostGrid(stats.tagged, stats.loaded,
                         if (isMine) "Photos and videos of you" else "No tagged posts",
                         if (isMine) "When an artist or venue tags you in a post, it shows up here, with where it was." else "When people tag ${identity.name} in a post, it shows up here.",
@@ -520,10 +523,23 @@ private fun FollowButtons(stats: ProfileSocial, target: Identity) {
 // MARK: The grid
 
 @Composable
-fun PostGrid(posts: List<Post>, loaded: Boolean, emptyTitle: String, emptyDetail: String, emptyIcon: ImageVector, onRemoved: (String) -> Unit) {
+fun PostGrid(posts: List<Post>, loaded: Boolean, emptyTitle: String, emptyDetail: String, emptyIcon: ImageVector,
+             onAdd: (() -> Unit)? = null, onRemoved: (String) -> Unit) {
     val nav = LocalNav.current
     if (posts.isEmpty()) {
-        if (loaded) Empty(emptyTitle, emptyIcon, emptyDetail) else Loading()
+        if (!loaded) Loading()
+        else if (onAdd == null) Empty(emptyTitle, emptyIcon, emptyDetail)
+        else Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A round pink plus button that opens New post.
+            Box(Modifier.size(68.dp).clip(CircleShape).background(Pink).clickable(onClickLabel = "New post", onClick = onAdd)
+                .semantics { contentDescription = "New post" }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Add, null, Modifier.size(36.dp), tint = OnPink)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(emptyTitle, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(emptyDetail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

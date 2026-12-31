@@ -202,6 +202,7 @@ struct LabelProfileView: View {
         } about: {
             about
         }
+        .onNewPost { composing = true }
         .navigationTitle(label.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

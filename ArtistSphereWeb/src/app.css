@@ -319,6 +319,9 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-stretch: 125%; font
 .empty h3 { margin: 0; font-size: 18px; }
 .empty p { color: var(--gray); max-width: 420px; overflow-wrap: anywhere; }
 .empty-icon { color: var(--gray); }
+.empty-add { display: grid; place-items: center; width: 68px; height: 68px; border: 0; border-radius: 50%; cursor: pointer;
+  background: var(--pink); color: var(--on-pink); box-shadow: 0 0 18px var(--glow); }
+.empty-add:hover { filter: brightness(1.1); }
 
 /* Lists */
 .list { display: flex; flex-direction: column; }

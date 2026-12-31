@@ -411,8 +411,14 @@ function ProfilePage(p: {
       </div>
       {stats.tab === "posts" && (
         <PostGrid posts={stats.posts} loaded={stats.loaded} title={isMine ? "Share your first post" : "No posts yet"}
-          detail={isMine ? "Photos and videos you post show up here, like a grid on Instagram. Click New post to share." : `When ${p.identity.name} posts, it shows up here.`}
-          icon={<Camera size={40} />} onRemoved={removed} />
+          detail={isMine ? "Photos and videos you post show up here, like a grid on Instagram. Click + to share one." : `When ${p.identity.name} posts, it shows up here.`}
+          icon={isMine
+            ? <button class="empty-add" aria-label="New post" title="New post"
+                onClick={() => nav.push(() => <ComposeScreen onPosted={(post) => setStats((s) => ({ ...s, posts: [post, ...s.posts], postCount: s.postCount + 1, tab: "posts" }))} />)}>
+                <Plus size={32} strokeWidth={2.5} />
+              </button>
+            : <Camera size={40} />}
+          onRemoved={removed} />
       )}
       {stats.tab === "tagged" && (
         <PostGrid posts={stats.tagged} loaded={stats.loaded} title={isMine ? "Photos and videos of you" : "No tagged posts"}
