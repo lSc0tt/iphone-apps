@@ -127,17 +127,25 @@ service cloud.firestore {
         && (d.tracks.size() < 10 || validTrack(d.tracks[9], uid)));
     }
 
+    // ArtistKind in Market.swift.
+    function artistKinds() {
+      return ['dj', 'band', 'solo', 'duo', 'mc', 'producer', 'dancer', 'comedian', 'variety',
+              'photographer', 'videographer', 'audio', 'lighting', 'visuals', 'stagehand',
+              'bartender', 'server', 'hostess', 'security', 'promoter', 'other'];
+    }
+
     function validArtist(d, uid) {
-      return d.keys().hasOnly(['id', 'name', 'kind', 'bio', 'city', 'genres', 'services', 'photoURL', 'portfolio',
-                               'tracks', 'instagram', 'soundcloud', 'spotify', 'youtube', 'website', 'minPrice',
-                               'published', 'updatedAt'])
+      return d.keys().hasOnly(['id', 'name', 'kind', 'kinds', 'bio', 'city', 'genres', 'services', 'photoURL',
+                               'portfolio', 'tracks', 'instagram', 'soundcloud', 'spotify', 'youtube', 'website',
+                               'minPrice', 'published', 'updatedAt'])
         && validPortfolio(d, uid)
         && validTracks(d, uid)
         && d.id == uid
         && str(d.name, 80) && d.name.size() > 0
-        && d.kind in ['dj', 'band', 'solo', 'duo', 'mc', 'producer', 'dancer', 'comedian', 'variety',
-                     'photographer', 'videographer', 'audio', 'lighting', 'visuals', 'stagehand',
-                     'bartender', 'server', 'hostess', 'security', 'promoter', 'other']
+        && d.kind in artistKinds()
+        // Every role they do (ArtistProfile.roles), main one first: up to 6, the first matching `kind`.
+        && (!('kinds' in d) || (d.kinds is list && d.kinds.size() >= 1 && d.kinds.size() <= 6
+              && d.kinds.hasOnly(artistKinds()) && d.kinds[0] == d.kind))
         && str(d.bio, 2000) && str(d.city, 80)
         && d.genres is list && d.genres.size() <= 8
         && d.services is list && d.services.size() >= 1 && d.services.size() <= 20

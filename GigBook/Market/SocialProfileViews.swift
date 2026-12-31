@@ -397,7 +397,7 @@ struct DiscoverView: View {
                     }
                     if let top = shown.first {
                         // The first result as a big picture card (branding/redesign/board.png).
-                        FeatureCard(title: top.name, subtitle: [top.kind.label, top.city, top.minPrice > 0 ? "from \(money(top.minPrice))" : ""].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: "Featured", tagColor: .brand, action: "View")
+                        FeatureCard(title: top.name, subtitle: [top.rolesLabel, top.city, top.minPrice > 0 ? "from \(money(top.minPrice))" : ""].filter { !$0.isEmpty }.joined(separator: " · "), url: top.photoURL, tag: "Featured", tagColor: .brand, action: "View")
                             .background(NavigationLink("", destination: ArtistProfileView(artist: top)).opacity(0))
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                             .listRowBackground(Color.clear)

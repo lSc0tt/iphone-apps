@@ -242,6 +242,24 @@ final class MarketTests: XCTestCase {
         XCTAssertEqual(PortfolioItem(kind: .photo, url: "p").previewURL, "p")
     }
 
+    func testArtistsCanHaveSeveralRoles() {
+        var a = ArtistProfile()
+        a.kind = .producer
+        XCTAssertEqual(a.roles, [.producer])  // saved before roles existed
+        a.roles = [.producer, .dj, .producer]
+        XCTAssertEqual(a.roles, [.producer, .dj])
+        XCTAssertEqual(a.kind, .producer)
+        XCTAssertEqual(a.rolesLabel, "Producer, DJ")
+        var crew = ArtistProfile()
+        crew.roles = [.photographer]
+        XCTAssertFalse(crew.isPerformer)
+        crew.roles = [.photographer, .dj]
+        XCTAssertTrue(crew.isPerformer)
+        a.published = true
+        XCTAssertEqual(ArtistSearch.filter([a], kind: .dj).count, 1)
+        XCTAssertEqual(ArtistSearch.filter([a], kind: .band).count, 0)
+    }
+
     func testMusicLinksAreCleanedUp() {
         XCTAssertEqual(Music.normalizedLink(" soundcloud.com/dj/set "), "https://soundcloud.com/dj/set")
         XCTAssertEqual(Music.normalizedLink("http://youtu.be/x"), "https://youtu.be/x")

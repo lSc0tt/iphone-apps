@@ -69,7 +69,7 @@ struct DiscoverFilter: Equatable {
     func apply(artists: [ArtistProfile], ratings: [String: RatingSummary] = [:]) -> [ArtistProfile] {
         let words = service.searchKey.split(separator: " ").map(String.init)
         let kept = artists.filter { a in
-            if let artistKind, a.kind != artistKind { return false }
+            if let artistKind, !a.roles.contains(artistKind) { return false }
             if maxPrice > 0, a.minPrice > maxPrice { return false }
             if !genreMatches(a.genres) { return false }
             if !words.isEmpty {

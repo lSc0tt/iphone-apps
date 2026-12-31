@@ -344,7 +344,12 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
     /// The owner's user ID (also the document ID).
     var id: String = ""
     var name: String = ""
+    /// Their main role: the first of `roles`. Kept on its own so older app versions, the website and
+    /// Android (which only know one role) still read it. Use `roles`.
     var kind: ArtistKind = .dj
+    /// Every role they do ("Producer" and "DJ"), main one first. Optional so profiles saved with one
+    /// role still load. Use `roles`.
+    var kinds: [ArtistKind]?
     var bio: String = ""
     var city: String = ""
     var genres: [String] = []
@@ -371,6 +376,28 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
         set { portfolio = newValue }
     }
 
+    static let maxRoles = 6
+
+    /// Every role, main one first. Setting it keeps `kind` as the first.
+    var roles: [ArtistKind] {
+        get {
+            guard let kinds, !kinds.isEmpty else { return [kind] }
+            return kinds
+        }
+        set {
+            var seen = Set<ArtistKind>()
+            let list = newValue.filter { seen.insert($0).inserted }
+            kinds = list.isEmpty ? nil : list
+            if let first = list.first { kind = first }
+        }
+    }
+
+    /// "Producer, DJ"
+    var rolesLabel: String { roles.map(\.label).joined(separator: ", ") }
+
+    /// Any performing role: performers pick genres and get an artist name.
+    var isPerformer: Bool { roles.contains { $0.isPerformer } }
+
     /// Tracks, in the order they're shown.
     var music: [Track] {
         get { tracks ?? [] }
@@ -380,11 +407,11 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
     /// What has to be fixed before saving.
     var problems: [String] {
         var p: [String] = []
-        if name.trimmed.isEmpty { p.append(kind.isPerformer ? "Add your artist or band name." : "Add your name or business name.") }
+        if name.trimmed.isEmpty { p.append(isPerformer ? "Add your artist or band name." : "Add your name or business name.") }
         if city.trimmed.isEmpty { p.append("Add the city you're based in.") }
-        if kind.isPerformer && genres.isEmpty { p.append("Pick at least one genre.") }
+        if isPerformer && genres.isEmpty { p.append("Pick at least one genre.") }
         if services.isEmpty {
-            p.append(kind.isPerformer ? "Add at least one service, like \"DJ set, 2 hours\"."
+            p.append(isPerformer ? "Add at least one service, like \"DJ set, 2 hours\"."
                                       : "Add at least one service, like \"Event photos, 3 hours\".")
         }
         if services.contains(where: { $0.name.trimmed.isEmpty }) { p.append("Every service needs a name.") }
@@ -397,6 +424,7 @@ struct ArtistProfile: Codable, Equatable, Identifiable {
         var a = self
         a.id = uid
         a.name = name.clipped(80)
+        a.roles = Array(roles.prefix(Self.maxRoles))
         a.bio = bio.clipped(2000)
         a.city = city.clipped(80)
         a.genres = Array(genres.prefix(8))
@@ -713,9 +741,9 @@ enum ArtistSearch {
         let cityKey = city.searchKey
         let hits = artists.filter { a in
             guard a.published, !blocked.contains(a.id) else { return false }
-            if let kind, a.kind != kind { return false }
+            if let kind, !a.roles.contains(kind) { return false }
             if let maxPrice, maxPrice > 0, a.minPrice > maxPrice { return false }
-            let hay = ([a.name, a.bio, a.city, a.kind.label] + a.genres + a.services.map(\.name)).joined(separator: " ").searchKey
+            let hay = ([a.name, a.bio, a.city] + a.roles.map(\.label) + a.genres + a.services.map(\.name)).joined(separator: " ").searchKey
             return words.allSatisfy { hay.contains($0) }
         }
         // Artists in the venue's city first, then the most recently updated.

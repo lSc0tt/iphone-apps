@@ -201,12 +201,10 @@ struct ArtistProfileEditor: View {
         Form { Group {
             Section {
                 PhotoRow(url: $profile.photoURL, name: profile.name, uid: uid)
-                TextField(profile.kind.isPerformer ? "Artist or band name" : "Your name or business name", text: $profile.name)
-                Picker("I'm a", selection: $profile.kind) {
-                    ArtistKindOptions()
-                }
+                TextField(profile.isPerformer ? "Artist or band name" : "Your name or business name", text: $profile.name)
+                RolePicker(roles: $profile.roles)
                 CityRow(label: "City you're based in", city: profile.city) { profile.city = $0 }
-                if profile.kind.isPerformer || !profile.genres.isEmpty {
+                if profile.isPerformer || !profile.genres.isEmpty {
                     GenrePicker(genres: $profile.genres)
                 }
             }
@@ -388,7 +386,7 @@ struct ArtistProfileView: View {
 
     var body: some View {
         ProfilePage(identity: artist.identity,
-                    subtitle: [artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "),
+                    subtitle: [artist.rolesLabel, artist.city].filter { !$0.isEmpty }.joined(separator: " · "),
                     headline: artist.minPrice > 0 ? "From \(money(artist.minPrice))" : "",
                     bio: artist.bio, genres: artist.genres, work: artist.work, workTitle: "Work", music: artist.music, stats: stats,
                     live: artist.published && !artist.services.isEmpty ? "Taking bookings" : nil) {
@@ -756,15 +754,62 @@ struct VenueProfileView: View {
     }
 }
 
-/// Picker rows for every artist type, split into performers and crew / staff.
-struct ArtistKindOptions: View {
+/// "I'm a": every role an artist does (Producer and DJ...), up to ArtistProfile.maxRoles.
+/// The first one picked is their main role.
+struct RolePicker: View {
+    @Binding var roles: [ArtistKind]
+
     var body: some View {
-        Section("Performers") {
-            ForEach(ArtistKind.performers, id: \.self) { Text($0.label).tag($0) }
+        NavigationLink {
+            RoleList(roles: $roles)
+        } label: {
+            LabeledContent("I'm a", value: roles.map(\.label).joined(separator: ", "))
         }
-        Section("Crew and staff") {
-            ForEach(ArtistKind.crew, id: \.self) { Text($0.label).tag($0) }
+    }
+}
+
+private struct RoleList: View {
+    @Binding var roles: [ArtistKind]
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(ArtistKind.performers, id: \.self) { row($0) }
+            } header: {
+                Text("Performers")
+            } footer: {
+                Text("Pick everything you do, up to \(ArtistProfile.maxRoles). The first one you picked shows first on your profile.")
+            }
+            Section("Crew and staff") {
+                ForEach(ArtistKind.crew, id: \.self) { row($0) }
+            }
+            Section {
+                row(.other)
+            }
         }
-        Text(ArtistKind.other.label).tag(ArtistKind.other)
+        .navigationTitle("What you do")
+    }
+
+    private func row(_ k: ArtistKind) -> some View {
+        Button {
+            if let i = roles.firstIndex(of: k) {
+                // Keep at least one role.
+                if roles.count > 1 { roles.remove(at: i) }
+            } else if roles.count < ArtistProfile.maxRoles {
+                roles.append(k)
+            }
+        } label: {
+            HStack {
+                Text(k.label).foregroundStyle(.primary)
+                Spacer()
+                if let i = roles.firstIndex(of: k) {
+                    if i == 0 && roles.count > 1 {
+                        Text("Main").font(.ui(.caption)).foregroundStyle(Color.textSecondary)
+                    }
+                    Image(systemName: "checkmark").foregroundStyle(Color.brand)
+                }
+            }
+        }
+        .listRowBackground(Color.surface).listRowSeparatorTint(Color.border)
     }
 }

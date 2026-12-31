@@ -141,7 +141,7 @@ struct ArtistRow: View {
             Thumb(url: artist.photoURL, name: artist.name)
             VStack(alignment: .leading, spacing: 2) {
                 Text(artist.name).font(.ui(.headline))
-                Text([artist.kind.label, artist.city].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([artist.rolesLabel, artist.city].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.ui(.caption)).foregroundStyle(Color.textSecondary)
                 Text(artist.genres.prefix(3).joined(separator: ", ")).font(.ui(.caption)).foregroundStyle(Color.textSecondary)
             }
