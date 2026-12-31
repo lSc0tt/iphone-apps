@@ -173,6 +173,90 @@ object Portfolio {
     }
 }
 
+/**
+ * A track on an artist's profile ("Your music"): an MP3 or WAV they uploaded, or a link to it somewhere
+ * else (SoundCloud, Spotify, YouTube, Bandcamp...). Uploaded files are at portfolio/{uid}/{id}.mp3 or .wav
+ * (Music.path), so deleting the account's portfolio folder removes them too. Track in Market.swift.
+ */
+data class Track(
+    val id: String = Portfolio.newId(),
+    val kind: Kind = Kind.FILE,
+    /** The uploaded file's download URL, or the link. */
+    val url: String = "",
+    val title: String = "",
+    /** Length of an uploaded file; 0 for links. */
+    val seconds: Int = 0,
+) {
+    enum class Kind(val raw: String) { FILE("file"), LINK("link") }
+
+    /** "MP3" or "WAV" for files, or the site a link goes to ("SoundCloud"). */
+    val sourceLabel get() = if (kind == Kind.FILE) Music.fileExtension(url)?.uppercase() ?: "Audio" else Music.site(url)
+
+    /** "MP3 · 3:42" or "SoundCloud". */
+    val detail get() = if (kind == Kind.FILE && seconds > 0) "$sourceLabel · ${Portfolio.durationLabel(seconds)}" else sourceLabel
+
+    /** The title, or a stand-in when it's empty. */
+    val shownTitle get() = title.ifEmpty { if (kind == Kind.LINK) "Listen on $sourceLabel" else "Untitled track" }
+}
+
+object Music {
+    const val MAX_TRACKS = 10
+    const val TITLE_LENGTH = 100
+    /** A WAV at CD quality is about 10 MB a minute, so this fits a 9-10 minute WAV. storage.rules matches. */
+    const val MAX_FILE_BYTES = 100L * 1024 * 1024
+    const val MAX_SECONDS = 2 * 60 * 60
+    val fileTypes = listOf("mp3", "wav")
+
+    fun path(uid: String, track: Track, ext: String) = "${Portfolio.FOLDER}/$uid/${track.id}.$ext"
+
+    /** "mp3" or "wav" from a file name or download URL (which has the path encoded before the "?"). */
+    fun fileExtension(url: String): String? {
+        val name = url.substringBefore("?")
+        if (!name.contains('.')) return null
+        return name.substringAfterLast('.').lowercase().takeIf { it in fileTypes }
+    }
+
+    /** A pasted link, cleaned up: "soundcloud.com/x" becomes "https://soundcloud.com/x". Null if it isn't a web link. */
+    fun normalizedLink(text: String): String? {
+        var s = text.trim()
+        if (s.isEmpty() || s.contains(" ")) return null
+        if (s.lowercase().startsWith("http://")) s = "https://" + s.drop(7)
+        if (!s.lowercase().startsWith("https://")) s = "https://$s"
+        if (s.length > 300) return null
+        val host = runCatching { URI(s).host }.getOrNull() ?: return null
+        return s.takeIf { host.contains(".") }
+    }
+
+    private val known = listOf(
+        "soundcloud" to "SoundCloud", "spotify" to "Spotify", "youtube" to "YouTube", "youtu.be" to "YouTube",
+        "bandcamp" to "Bandcamp", "music.apple" to "Apple Music", "mixcloud" to "Mixcloud", "tidal" to "Tidal",
+        "audiomack" to "Audiomack", "beatport" to "Beatport", "drive.google" to "Google Drive", "dropbox" to "Dropbox",
+    )
+
+    /** The site a link goes to, for its label and icon. */
+    fun site(link: String): String {
+        val host = (runCatching { URI(link).host }.getOrNull() ?: "").lowercase()
+        known.firstOrNull { host.contains(it.first) }?.let { return it.second }
+        return if (host.startsWith("www.")) host.drop(4) else host.ifEmpty { "Link" }
+    }
+
+    /** A title from a file name: "my_track-final.wav" becomes "my track-final". */
+    fun titleFromFileName(name: String): String =
+        (if (name.contains('.')) name.substringBeforeLast('.') else name).replace('_', ' ').trim().clipped(TITLE_LENGTH)
+
+    /** Clipped to the sizes the database rules allow; null (not saved at all) when empty. */
+    fun prepared(tracks: List<Track>): List<Track>? = tracks.filter { it.url.isNotEmpty() }.take(MAX_TRACKS).map {
+        it.copy(title = it.title.clipped(TITLE_LENGTH), seconds = if (it.kind == Track.Kind.FILE) it.seconds.coerceIn(0, MAX_SECONDS) else 0)
+    }.ifEmpty { null }
+
+    /** Uploaded tracks in `old` that aren't in `kept`: their files can be deleted once the profile is saved. */
+    fun removed(old: List<Track>, kept: List<Track>): List<Track> {
+        val ids = kept.map { it.id }.toSet()
+        val seen = mutableSetOf<String>()
+        return old.filter { it.kind == Track.Kind.FILE && it.id !in ids && seen.add(it.id) }
+    }
+}
+
 data class ArtistProfile(
     val id: String = "",
     val name: String = "",
@@ -191,16 +275,38 @@ data class ArtistProfile(
     val minPrice: Double = 0.0,
     val published: Boolean = true,
     val updatedAt: Instant = Instant.now(),
+    /** Every role they do ("Producer" and "DJ"), main one first. Null for profiles saved with one role. Use `roles`. */
+    val kinds: List<ArtistKind>? = null,
+    /** Their music: uploaded MP3s and WAVs and links. Null for older profiles. Use `music`. */
+    val tracks: List<Track>? = null,
 ) {
     val work get() = portfolio ?: emptyList()
 
+    /** Tracks, in the order they're shown. */
+    val music get() = tracks ?: emptyList()
+
+    /** Every role, main one first. `kind` is always the first (older versions only read `kind`). */
+    val roles: List<ArtistKind> get() = kinds?.takeIf { it.isNotEmpty() } ?: listOf(kind)
+
+    /** A copy with these roles; `kind` becomes the first. */
+    fun withRoles(list: List<ArtistKind>): ArtistProfile {
+        val clean = list.distinct()
+        return copy(kinds = clean.ifEmpty { null }, kind = clean.firstOrNull() ?: kind)
+    }
+
+    /** "Producer, DJ" */
+    val rolesLabel get() = roles.joinToString(", ") { it.label }
+
+    /** Any performing role: performers pick genres and get an artist name. */
+    val isPerformer get() = roles.any { it.isPerformer }
+
     val problems: List<String>
         get() = buildList {
-            if (name.trimmed.isEmpty()) add(if (kind.isPerformer) "Add your artist or band name." else "Add your name or business name.")
+            if (name.trimmed.isEmpty()) add(if (isPerformer) "Add your artist or band name." else "Add your name or business name.")
             if (city.trimmed.isEmpty()) add("Add the city you're based in.")
-            if (kind.isPerformer && genres.isEmpty()) add("Pick at least one genre.")
+            if (isPerformer && genres.isEmpty()) add("Pick at least one genre.")
             if (services.isEmpty()) add(
-                if (kind.isPerformer) "Add at least one service, like \"DJ set, 2 hours\"."
+                if (isPerformer) "Add at least one service, like \"DJ set, 2 hours\"."
                 else "Add at least one service, like \"Event photos, 3 hours\"."
             )
             if (services.any { it.name.trimmed.isEmpty() }) add("Every service needs a name.")
@@ -212,13 +318,17 @@ data class ArtistProfile(
         val s = services.take(20).map {
             it.copy(name = it.name.clipped(80), details = it.details.clipped(500), minutes = it.minutes.coerceIn(0, 24 * 60))
         }
-        return copy(
+        return withRoles(roles.take(MAX_ROLES)).copy(
             id = uid, name = name.clipped(80), bio = bio.clipped(2000), city = city.clipped(80), genres = genres.take(8),
             services = s, instagram = instagram.clipped(300), soundcloud = soundcloud.clipped(300),
             spotify = spotify.clipped(300), youtube = youtube.clipped(300), website = website.clipped(300),
             photoURL = photoURL.clipped(300), minPrice = s.map { it.price }.filter { it > 0 }.minOrNull() ?: 0.0,
-            portfolio = Portfolio.prepared(work),
+            portfolio = Portfolio.prepared(work), tracks = Music.prepared(music),
         )
+    }
+
+    companion object {
+        const val MAX_ROLES = 6
     }
 }
 
@@ -468,9 +578,9 @@ object ArtistSearch {
         val words = text.searchKey.split(" ").filter { it.isNotEmpty() }
         val hits = artists.filter { a ->
             if (!a.published || a.id in blocked) return@filter false
-            if (kind != null && a.kind != kind) return@filter false
+            if (kind != null && kind !in a.roles) return@filter false
             if (maxPrice != null && maxPrice > 0 && a.minPrice > maxPrice) return@filter false
-            val hay = (listOf(a.name, a.bio, a.city, a.kind.label) + a.genres + a.services.map { it.name })
+            val hay = (listOf(a.name, a.bio, a.city) + a.roles.map { it.label } + a.genres + a.services.map { it.name })
                 .joinToString(" ").searchKey
             words.all { hay.contains(it) }
         }

@@ -174,7 +174,7 @@ fun PostTile(post: Post, onClick: () -> Unit) {
  */
 @Composable
 fun PortfolioEditor(items: List<PortfolioItem>, onChange: (List<PortfolioItem>) -> Unit, uid: String, role: Role,
-                    onBusy: (Boolean) -> Unit, onUploaded: (PortfolioItem) -> Unit) {
+                    onBusy: (Boolean) -> Unit, canAdd: Boolean = true, onUploaded: (PortfolioItem) -> Unit) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<Float?>(null) }
@@ -208,7 +208,8 @@ fun PortfolioEditor(items: List<PortfolioItem>, onChange: (List<PortfolioItem>) 
             if (problems.isNotEmpty()) error = problems.joinToString("\n\n")
         }
     }
-    SectionTitle(when (role) { Role.ARTIST -> "Your work"; Role.LABEL -> "Releases and nights"; else -> "Photos and videos" })
+    // canAdd is false for artists: their photos and videos go in posts now, and "Your music" holds tracks.
+    SectionTitle(if (!canAdd) "Photos and videos" else when (role) { Role.ARTIST -> "Your work"; Role.LABEL -> "Releases and nights"; else -> "Photos and videos" })
     items.forEachIndexed { i, item ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkThumb(item, 60.dp)
@@ -225,12 +226,13 @@ fun PortfolioEditor(items: List<PortfolioItem>, onChange: (List<PortfolioItem>) 
     if (status != null) {
         Text(status!!, style = MaterialTheme.typography.bodyMedium)
         progress?.let { LinearProgressIndicator({ it }, Modifier.fillMaxWidth()) } ?: LinearProgressIndicator(Modifier.fillMaxWidth())
-    } else if (room > 0) {
+    } else if (canAdd && room > 0) {
         TextButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }) {
             Icon(Icons.Default.Add, null); Text(if (items.isEmpty()) " Add photos or videos" else " Add more")
         }
     }
-    Footnote("Up to ${Portfolio.MAX_ITEMS} photos and videos ${when (role) { Role.ARTIST -> "of you performing"; Role.LABEL -> "of releases, artwork, your artists and label nights"; else -> "of the room, stage, sound and a busy night" }}. Videos can be up to ${Portfolio.MAX_VIDEO_SECONDS} seconds and are shrunk to 720p.")
+    if (!canAdd) Footnote("Photos and videos now go in your posts. Remove these, or keep them here.")
+    else Footnote("Up to ${Portfolio.MAX_ITEMS} photos and videos ${when (role) { Role.ARTIST -> "of you performing"; Role.LABEL -> "of releases, artwork, your artists and label nights"; else -> "of the room, stage, sound and a busy night" }}. Videos can be up to ${Portfolio.MAX_VIDEO_SECONDS} seconds and are shrunk to 720p.")
     Notice(error, "Couldn't add everything") { error = null }
 }
 

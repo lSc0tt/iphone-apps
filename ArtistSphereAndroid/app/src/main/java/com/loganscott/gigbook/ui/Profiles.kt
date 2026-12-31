@@ -26,6 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -69,12 +77,18 @@ fun ArtistProfileEditor(uid: String, start: ArtistProfile, onSaved: (ArtistProfi
     var p by remember { mutableStateOf(start) }
     val savedWork = remember { start.work }
     val uploaded = remember { mutableStateListOf<PortfolioItem>() }
+    val savedMusic = remember { start.music }
+    val uploadedTracks = remember { mutableStateListOf<Track>() }
     var uploading by remember { mutableStateOf(false) }
     val busy = rememberBusy()
 
     fun cancel() {
         val unsaved = uploaded.toList()
-        if (unsaved.isNotEmpty()) Backend.scope.launchCatching { Uploads.deleteFiles(unsaved, uid) }
+        val unsavedTracks = uploadedTracks.toList()
+        if (unsaved.isNotEmpty() || unsavedTracks.isNotEmpty()) Backend.scope.launchCatching {
+            Uploads.deleteFiles(unsaved, uid)
+            Uploads.deleteTrackFiles(unsavedTracks, uid)
+        }
         nav.pop()
     }
 
@@ -85,20 +99,26 @@ fun ArtistProfileEditor(uid: String, start: ArtistProfile, onSaved: (ArtistProfi
                 val saved = p.prepared(uid)
                 Market.save(p, uid)
                 val gone = Portfolio.removed(savedWork + uploaded, saved.work)
-                Backend.scope.launchCatching { Uploads.deleteFiles(gone, uid) }
+                val goneTracks = Music.removed(savedMusic + uploadedTracks, saved.music)
+                Backend.scope.launchCatching {
+                    Uploads.deleteFiles(gone, uid)
+                    Uploads.deleteTrackFiles(goneTracks, uid)
+                }
                 onSaved(saved)
                 nav.pop()
             }
         }
     }) {
         PhotoRow(p.photoURL, p.name, uid) { p = p.copy(photoURL = it) }
-        Field(p.name, { p = p.copy(name = it) }, if (p.kind.isPerformer) "Artist or band name" else "Your name or business name", max = 80)
-        Picker("I'm a", ArtistKind.entries, p.kind, { it.label }) { p = p.copy(kind = it) }
+        Field(p.name, { p = p.copy(name = it) }, if (p.isPerformer) "Artist or band name" else "Your name or business name", max = 80)
+        RolePicker(p.roles) { p = p.withRoles(it) }
         CityRow("City you're based in", p.city) { p = p.copy(city = it) }
-        if (p.kind.isPerformer || p.genres.isNotEmpty()) GenrePicker(p.genres) { p = p.copy(genres = it) }
+        if (p.isPerformer || p.genres.isNotEmpty()) GenrePicker(p.genres) { p = p.copy(genres = it) }
         SectionTitle("About")
         Field(p.bio, { p = p.copy(bio = it) }, "Bio", singleLine = false, minLines = 4, max = 2000)
-        PortfolioEditor(p.work, { p = p.copy(portfolio = it) }, uid, Role.ARTIST, { uploading = it }) { uploaded += it }
+        MusicEditor(p.music, { p = p.copy(tracks = it) }, uid, { uploading = it }) { uploadedTracks += it }
+        // Photos and videos go in posts now; ones added here before can still be removed.
+        if (p.work.isNotEmpty()) PortfolioEditor(p.work, { p = p.copy(portfolio = it) }, uid, Role.ARTIST, { uploading = it }, canAdd = false) { uploaded += it }
         SectionTitle("Services and prices")
         p.services.forEachIndexed { i, s ->
             Row(Modifier.fillMaxWidth().clickable {
@@ -219,7 +239,7 @@ fun ArtistProfileView(artist: ArtistProfile, onEdit: (() -> Unit)? = null, extra
     val isMine = Session.me == artist.id
     val canBook = Session.role?.books == true && !isMine
     ProfilePage(
-        artist.identity, listOf(artist.kind.label, artist.city).filter { it.isNotEmpty() }.joinToString(" · "),
+        artist.identity, listOf(artist.rolesLabel, artist.city).filter { it.isNotEmpty() }.joinToString(" · "),
         if (artist.minPrice > 0) "From ${money(artist.minPrice)}" else "", artist.bio, artist.genres, artist.work, "Work", stats,
         actions = {
             if (isMine) {
@@ -267,6 +287,8 @@ fun ArtistProfileView(artist: ArtistProfile, onEdit: (() -> Unit)? = null, extra
             extraActions()
             if (!isMine) ReportBlockMenu(artist.id, "artist", artist.name) { nav.pop() }
         },
+        live = if (artist.published && artist.services.isNotEmpty()) "Taking bookings" else null,
+        music = artist.music,
     )
 }
 
@@ -333,67 +355,88 @@ private fun OwnProfileButtons(editTitle: String, listed: Boolean, text: Pair<Str
     }
 }
 
-/** An Instagram-style profile: photo and counts, name and bio, buttons, the Work strip, then tabs. */
+/**
+ * An Instagram-style profile in the v2 design boards' look (board 6), like the iPhone's ProfilePage: a lit
+ * magenta/pink/cyan header with the name huge and faded across it, the avatar with a cyan ring when
+ * `live` ("Taking bookings", "Taking demos"), mono readouts, compact buttons, Music and Work, then
+ * labelled tabs with a pink underline.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProfilePage(
     identity: Identity, subtitle: String, headline: String, bio: String, genres: List<String>, work: List<PortfolioItem>,
     workTitle: String, stats: ProfileSocial, actions: @Composable () -> Unit, services: (@Composable () -> Unit)?,
     about: @Composable () -> Unit, title: String, topActions: @Composable RowScope.() -> Unit,
+    live: String? = null, music: List<Track> = emptyList(),
 ) {
     val nav = LocalNav.current
     val isMine = Session.me == identity.uid
     val tabs = ProfileTab.shown(services != null)
-    val scope = rememberCoroutineScope()
     var bioExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(identity.uid) { stats.load(Session.blocked) }
 
     Screen(title, actions = topActions) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item {
-                // A band across the top: their first photo of their work, or their stage-light art,
-                // fading into black so the avatar can sit over its lower edge.
-                Box(Modifier.fillMaxWidth().height(132.dp)) {
-                    StageArt(identity.name, Modifier.fillMaxSize())
-                    work.firstOrNull { it.kind == PortfolioItem.Kind.PHOTO }?.let {
-                        AsyncImage(it.url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    }
+                // Their first work photo (for a venue with none, its picture) under a lit wash, with the
+                // name huge and faded across it, fading into black so the avatar can sit over its edge.
+                val cover = work.firstOrNull { it.kind == PortfolioItem.Kind.PHOTO }?.url
+                    ?: identity.photoURL.takeIf { identity.role == Role.VENUE && it.isNotEmpty() }
+                Box(Modifier.fillMaxWidth().height(170.dp).clipToBounds()
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(
+                        NeonMagenta.copy(alpha = 0.75f), Pink.copy(alpha = 0.45f), LaserCyan.copy(alpha = 0.35f))))) {
+                    if (cover != null) AsyncImage(cover, null, Modifier.fillMaxSize().alpha(0.6f), contentScale = ContentScale.Crop)
+                    Text(identity.name.uppercase(), Modifier.align(Alignment.BottomStart).wrapContentWidth(Alignment.Start, unbounded = true)
+                        .offset(x = (-8).dp, y = 18.dp),
+                        color = Color.White.copy(alpha = 0.12f), fontFamily = ArchivoExpanded, fontWeight = FontWeight.Black,
+                        fontSize = 96.sp, maxLines = 1, softWrap = false)
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black)))
                 }
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        // Pulled up over the cover by 48 dp, taking that much less room below it.
-                        Box(Modifier.layout { m, c ->
-                                val p = m.measure(c)
-                                val lift = 48.dp.roundToPx()
-                                layout(p.width, p.height - lift) { p.place(0, -lift) }
-                            }.size(94.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
-                            Avatar(identity.photoURL, identity.name, 86.dp)
-                        }
-                        Count(stats.postCount, "post", "posts", stats.loaded, Modifier.weight(1f)) { stats.tab = ProfileTab.POSTS }
-                        Count(stats.followers, "follower", "followers", stats.loaded, Modifier.weight(1f)) { nav.push { FollowList(identity.uid, true) } }
-                        Count(stats.followingCount, "following", "following", stats.loaded, Modifier.weight(1f)) { nav.push { FollowList(identity.uid, false) } }
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Pulled up over the cover by 56 dp, taking that much less room below it. A cyan ring when live.
+                    Box(Modifier.layout { m, c ->
+                            val p = m.measure(c)
+                            val lift = 56.dp.roundToPx()
+                            layout(p.width, p.height - lift) { p.place(0, -lift) }
+                        }.size(100.dp).clip(CircleShape).background(if (live != null) LaserCyan else Color.Black).padding(3.dp)
+                        .clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+                        Avatar(identity.photoURL, identity.name, 88.dp)
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(identity.name, style = MaterialTheme.typography.headlineSmall)
-                        if (subtitle.isNotEmpty()) Footnote(subtitle)
-                        val r = stats.rating
-                        if (r.count > 0) Row(Modifier.clickable { stats.tab = ProfileTab.REVIEWS }, verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Star, null, Modifier.size(16.dp), tint = Color(0xFFFFC107))
-                            Text(" ${r.short} · ${if (r.count == 1) "1 review" else "${r.count} reviews"}", style = MaterialTheme.typography.bodyMedium)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(identity.name, Modifier.weight(1f, fill = false), fontFamily = ArchivoExpanded, fontWeight = FontWeight.ExtraBold,
+                                fontSize = 24.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (live != null) LiveTag(live)
+                        }
+                        if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        // Short mono readouts instead of a paragraph, each one tappable.
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Readout(stats.postCount, "post", "posts", stats.loaded) { stats.tab = ProfileTab.POSTS }
+                            Readout(stats.followers, "follower", "followers", stats.loaded) { nav.push { FollowList(identity.uid, true) } }
+                            Readout(stats.followingCount, "following", "following", stats.loaded) { nav.push { FollowList(identity.uid, false) } }
+                            val r = stats.rating
+                            if (r.count > 0) Text("${r.short} RATING", Modifier.clickable { stats.tab = ProfileTab.REVIEWS }
+                                .semantics { contentDescription = "${r.short} stars from ${r.count} reviews" },
+                                color = LaserCyan, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
                         }
                         val record = TrackRecord(stats.reviews, identity.role).label
                         if (record.isNotEmpty()) Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Track record: $record" },
                             verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Verified, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(" $record", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Default.Verified, null, Modifier.size(16.dp), tint = TextSecondary)
+                            Text(" $record", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                         }
-                        if (headline.isNotEmpty()) Text(headline, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        if (headline.isNotEmpty()) Text(headline, color = PinkSecondary, fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         if (bio.isNotEmpty()) Text(bio, Modifier.clickable { bioExpanded = !bioExpanded }, style = MaterialTheme.typography.bodyMedium,
                             maxLines = if (bioExpanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
                         if (genres.isNotEmpty()) GenreTags(genres)
                     }
-                    actions()
+                    // Compact buttons (Edit profile, New post, Follow, Message, Send a demo, Request a booking).
+                    CompositionLocalProvider(LocalCompactButtons provides true) { actions() }
+                    if (music.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Music", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        MusicList(music)
+                    }
                     if (work.isNotEmpty()) {
                         Text(workTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                         PortfolioStrip(work)
@@ -401,17 +444,21 @@ private fun ProfilePage(
                 }
             }
             stickyHeader {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                // Labelled tabs, the chosen one white with a glowing pink underline.
+                Row(Modifier.fillMaxWidth().background(Color.Black).horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                     tabs.forEach { t ->
                         val on = stats.tab == t
-                        Column(Modifier.weight(1f).clickable { stats.tab = t }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(tabIcon(t), t.label, Modifier.padding(vertical = 10.dp),
-                                tint = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) MaterialTheme.colorScheme.onSurface else Color.Transparent))
+                        Column(Modifier.width(IntrinsicSize.Max).clickable(role = androidx.compose.ui.semantics.Role.Tab) { stats.tab = t }
+                            .semantics { selected = on }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(t.label, color = if (on) Color.White else TextSecondary, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                                style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            Spacer(Modifier.height(8.dp))
+                            Box(Modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape).background(if (on) Pink else Color.Transparent))
                         }
                     }
                 }
-                HorizontalDivider()
+                HorizontalDivider(color = BorderLine)
             }
             item {
                 when (stats.tab) {
@@ -457,21 +504,20 @@ private fun ProfilePage(
     }
 }
 
-private fun tabIcon(t: ProfileTab): ImageVector = when (t) {
-    ProfileTab.POSTS -> Icons.Outlined.GridOn
-    ProfileTab.EVENTS -> Icons.Outlined.ConfirmationNumber
-    ProfileTab.SERVICES -> Icons.Outlined.Sell
-    ProfileTab.REVIEWS -> Icons.Outlined.StarOutline
-    ProfileTab.TAGGED -> Icons.Outlined.AccountBox
-    ProfileTab.ABOUT -> Icons.Outlined.Info
+/** "12 POSTS" in mono, tappable. */
+@Composable
+private fun Readout(n: Int, one: String, many: String, loaded: Boolean, onClick: () -> Unit) {
+    Text("${if (loaded) "$n" else "–"} ${(if (n == 1) one else many).uppercase()}",
+        Modifier.clickable(onClick = onClick).semantics { contentDescription = "$n ${if (n == 1) one else many}" },
+        color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
 }
 
+/** The cyan "Taking bookings" / "Taking demos" tag next to the name. */
 @Composable
-private fun Count(n: Int, one: String, many: String, loaded: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(if (loaded) "$n" else "–", fontWeight = FontWeight.Bold)
-        Footnote(if (n == 1) one else many)
-    }
+private fun LiveTag(text: String) {
+    Text(text.uppercase(), Modifier.clip(CircleShape).border(1.dp, LaserCyan, CircleShape).background(LaserCyan.copy(alpha = 0.12f))
+        .padding(horizontal = 8.dp, vertical = 3.dp),
+        color = LaserCyan, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
 }
 
 /** Shown on a venue page we made from public listings, in place of the follow, message and request
@@ -782,6 +828,7 @@ fun LabelProfileView(label: LabelProfile, onEdit: (() -> Unit)? = null, extraAct
             extraActions()
             if (!isMine) ReportBlockMenu(label.id, "label", label.name) { nav.pop() }
         },
+        live = if (label.acceptingDemos && !label.unclaimed) "Taking demos" else null,
     )
 }
 

@@ -75,7 +75,7 @@ fun FeedScreen() {
     // Fans read and like posts; they don't post, follow or message (no public profile), and gig
     // openings are for artists and venues, so they see everyone's posts.
     val fan = role == Role.FAN
-    Screen("Artist Sphere", navigation = if (fan) null else ({
+    Screen("Artist Sphere", logo = true, navigation = if (fan) null else ({
         Row {
             IconButton({ nav.push { ActivityScreen() } }) {
                 BadgedIcon(Icons.Outlined.Notifications, ConnectModel.newActivity(Session.blocked), "Activity")

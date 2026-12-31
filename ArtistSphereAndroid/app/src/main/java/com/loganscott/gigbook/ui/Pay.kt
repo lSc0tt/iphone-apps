@@ -17,6 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.loganscott.gigbook.MainActivity
 import com.loganscott.gigbook.data.*
@@ -36,12 +41,13 @@ fun PayTabScreen() {
     val scope = rememberCoroutineScope()
     val busy = rememberBusy()
     LaunchedEffect(Session.me, MainActivity.returns.intValue) { runCatching { Pay.refreshPayouts() } }
-    Screen("Gigs & Pay", back = false, navigation = {
+    Screen("Gigs & Pay", back = false, tabRoot = true, navigation = {
         IconButton({ nav.push { YourVenues() } }) { Icon(Icons.Outlined.Map, "Your venues") }
     }, actions = {
         IconButton({ nav.push { GigEditor(Gig(date = Gig.nextShowTime().toEpochMilli()), isNew = true) } }) { Icon(Icons.Default.Add, "Add gig") }
     }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The v2 design boards' look (board 5): the afterglow behind, cards and ticket stubs on it.
+        LazyColumn(Modifier.padding(pad).fillMaxSize().afterglow(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             gigSections(nav)
             item { Spacer(Modifier.height(12.dp)); PageHeading("Pay") }
             paySections(nav, context, scope, busy)
@@ -62,8 +68,8 @@ fun PayScreen(showsRequests: Boolean = false) {
     // come back from Stripe's form (artistsphere://payouts/...).
     LaunchedEffect(Session.me, MainActivity.returns.intValue) { runCatching { Pay.refreshPayouts() } }
 
-    Screen("Pay", back = false) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Screen("Pay", back = false, tabRoot = true) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize().afterglow(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // Venues: their booking requests, the way artists have them on Gigs & Pay.
             if (showsRequests) item {
                 val waiting = BookingsModel.waitingCount(Session.me, Session.blocked)
@@ -101,8 +107,8 @@ private fun LazyListScope.paySections(nav: Navigator, context: android.content.C
                 }
                 PayoutAccount.Stage.READY -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Verified, null, tint = Color(0xFF2E7D32))
-                        Text("  You can get paid", color = Color(0xFF2E7D32))
+                        Icon(Icons.Default.Verified, null, tint = PaidGreen)
+                        Text("  You can get paid", color = PaidGreen)
                     }
                     TextButton({ scope.launch { busy.run { open(context, Pay.dashboardLink()) } } }, enabled = !busy.working) {
                         Icon(Icons.Outlined.OpenInNew, null); Text(" Balance, payouts and bank")
@@ -138,35 +144,49 @@ private fun LazyListScope.paySections(nav: Navigator, context: android.content.C
             else "Sell tickets to your shows: fans buy from your ticket link with a card or Google Pay, and you scan them in at the door.")
     }
     if (received > 0 || sent > 0) item {
-        SectionTitle("$year through Artist Sphere")
+        ListHeading("$year through Artist Sphere")
         Card {
-            LabeledRow("Received", PayMath.format(received))
-            LabeledRow("Sent", PayMath.format(sent))
+            Row {
+                Text("Received", Modifier.weight(1f))
+                Text(PayMath.format(received), color = PaidGreen, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+            }
+            Row {
+                Text("Sent", Modifier.weight(1f))
+                Text(PayMath.format(sent), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
-    item { SectionTitle("Payments") }
+    item { ListHeading("Payments") }
     if (PayModel.loaded && list.isEmpty()) item { Footnote("No payments yet.") }
     items(list, key = { it.id }) { p -> PaymentRow(p, me) { nav.push { PaymentDetail(p) } } }
 }
 
+/**
+ * One payment: who, a note or the date, and the amount in mono (green for money in that's landed; v2
+ * design boards, board 5), with a wristband tag while it's still on its way. PaymentRow in PayViews.swift.
+ */
 @Composable
 fun PaymentRow(p: Payment, me: String, onClick: () -> Unit) {
     val sent = p.sentBy(me)
+    val landed = p.status == PaymentStatus.SUCCEEDED
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(if (sent) Icons.Default.NorthEast else Icons.Default.SouthWest, null, tint = if (sent) Pink else Color(0xFF2E7D32))
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(RowSurface)
+            .border(1.dp, if (sent) Pink.copy(alpha = 0.5f) else PaidGreen.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(if (sent) Icons.Default.NorthEast else Icons.Default.SouthWest, null, Modifier.size(18.dp), tint = if (sent) PinkSecondary else PaidGreen)
+        }
         Column(Modifier.weight(1f)) {
             Text(if (sent) "To ${p.otherName(me)}" else "From ${p.otherName(me)}", fontWeight = FontWeight.Bold)
             Footnote(p.note.ifEmpty { p.createdAt.dateTime() })
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text((if (sent) "−" else "+") + PayMath.format(p.amount))
-            if (p.status != PaymentStatus.SUCCEEDED) Text(p.status.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                color = when (p.status) {
-                    PaymentStatus.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
-                    PaymentStatus.PROCESSING -> Color(0xFF1976D2)
-                    else -> Color(0xFFE65100)
-                })
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text((if (sent) "−" else "+") + PayMath.format(p.amount), color = if (!sent && landed) PaidGreen else Color.White,
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+            if (!landed) StatusTag(p.status.label, when (p.status) {
+                PaymentStatus.PROCESSING -> LaserCyan
+                PaymentStatus.PENDING -> TextSecondary
+                else -> OwedAmber
+            })
         }
     }
 }

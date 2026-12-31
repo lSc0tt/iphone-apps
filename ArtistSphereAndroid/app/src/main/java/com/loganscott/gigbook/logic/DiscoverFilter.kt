@@ -66,7 +66,7 @@ data class DiscoverFilter(
     fun apply(artists: List<ArtistProfile>, ratings: Map<String, RatingSummary> = emptyMap()): List<ArtistProfile> {
         val words = service.searchKey.split(" ").filter { it.isNotEmpty() }
         val kept = artists.filter { a ->
-            if (artistKind != null && a.kind != artistKind) return@filter false
+            if (artistKind != null && artistKind !in a.roles) return@filter false
             if (maxPrice > 0 && a.minPrice > maxPrice) return@filter false
             if (!genreMatches(a.genres)) return@filter false
             if (words.isNotEmpty()) {

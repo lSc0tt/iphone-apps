@@ -50,18 +50,26 @@ object Codec {
         "id" to w.id, "kind" to w.kind.raw, "url" to w.url, "thumbURL" to w.thumbURL, "caption" to w.caption, "seconds" to w.seconds,
     )
 
+    fun track(m: Doc) = Track(m.s("id"), if (m["kind"] == "link") Track.Kind.LINK else Track.Kind.FILE, m.s("url"), m.s("title"), m.i("seconds"))
+    fun trackMap(t: Track) = mapOf("id" to t.id, "kind" to t.kind.raw, "url" to t.url, "title" to t.title, "seconds" to t.seconds)
+
     fun artist(m: Doc) = ArtistProfile(
         m.s("id"), m.s("name"), ArtistKind.of(m["kind"]), m.s("bio"), m.s("city"), m.strings("genres"),
         m.list("services").map(::service), m.s("photoURL"), m["portfolio"]?.let { m.list("portfolio").map(::item) },
         m.s("instagram"), m.s("soundcloud"), m.s("spotify"), m.s("youtube"), m.s("website"), m.d("minPrice"),
         m.b("published", true), m.now("updatedAt"),
+        m["kinds"]?.let { m.strings("kinds").map(ArtistKind::of).distinct() }?.takeIf { it.isNotEmpty() },
+        m["tracks"]?.let { m.list("tracks").map(::track) },
     )
 
     /** For saving: `updatedAt` is stamped by the server (the rules check it). */
     fun artistMap(a: ArtistProfile): Map<String, Any?> = buildMap {
         put("id", a.id); put("name", a.name); put("kind", a.kind.raw); put("bio", a.bio); put("city", a.city)
+        // Every role, main one first (the rules check kinds[0] == kind).
+        a.kinds?.let { k -> put("kinds", (listOf(a.kind) + k.filter { it != a.kind }).map { it.raw }) }
         put("genres", a.genres); put("services", a.services.map(::serviceMap)); put("photoURL", a.photoURL)
         a.portfolio?.let { put("portfolio", it.map(::itemMap)) }
+        a.tracks?.let { put("tracks", it.map(::trackMap)) }
         put("instagram", a.instagram); put("soundcloud", a.soundcloud); put("spotify", a.spotify)
         put("youtube", a.youtube); put("website", a.website); put("minPrice", a.minPrice); put("published", a.published)
         put("updatedAt", FieldValue.serverTimestamp())

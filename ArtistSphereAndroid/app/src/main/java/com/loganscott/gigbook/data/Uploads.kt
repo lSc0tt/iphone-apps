@@ -16,6 +16,8 @@ import androidx.media3.transformer.Transformer
 import com.google.firebase.storage.StorageMetadata
 import com.loganscott.gigbook.logic.Portfolio
 import com.loganscott.gigbook.logic.PortfolioItem
+import com.loganscott.gigbook.logic.Music
+import com.loganscott.gigbook.logic.Track
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -134,7 +136,65 @@ object Uploads {
         }
     }
 
-    /** Everything in portfolio/{uid}/, when the account is deleted. */
+    /** The picked file's name ("my track.wav"), from the file picker's document. */
+    private fun fileName(uri: Uri): String =
+        runCatching {
+            Backend.context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment.orEmpty().substringAfterLast('/')
+
+    private fun fileSize(uri: Uri): Long =
+        runCatching {
+            Backend.context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+            }
+        }.getOrNull() ?: -1L
+
+    /**
+     * Uploads an MP3 or WAV picked in Files, as it is (no re-encoding, so a WAV stays lossless). A port of
+     * Market.uploadTrack in PortfolioBackend.swift. `onProgress` gets 0..1.
+     */
+    suspend fun track(uri: Uri, uid: String, onProgress: (Float) -> Unit = {}): Track {
+        val name = fileName(uri)
+        val mime = Backend.context.contentResolver.getType(uri).orEmpty()
+        val ext = Music.fileExtension(name) ?: when {
+            mime.contains("wav") -> "wav"
+            mime == "audio/mpeg" || mime == "audio/mp3" -> "mp3"
+            else -> throw MarketError("$name isn't an MP3 or WAV file.")
+        }
+        val size = fileSize(uri)
+        if (size == 0L) throw MarketError("$name is empty.")
+        if (size >= Music.MAX_FILE_BYTES) {
+            throw MarketError("$name is ${size / 1_048_576} MB. Tracks can be up to ${Music.MAX_FILE_BYTES / 1_048_576} MB; an MP3 of it will fit.")
+        }
+        val seconds = runCatching { videoSeconds(uri) }.getOrDefault(0.0)
+        if (!seconds.isFinite() || seconds <= 0) throw MarketError("$name couldn't be played. Try exporting it again as an MP3 or WAV.")
+
+        val track = Track(kind = Track.Kind.FILE, title = Music.titleFromFileName(name),
+            seconds = minOf(Math.round(seconds).toInt(), Music.MAX_SECONDS))
+        val audio = ref(Music.path(uid, track, ext))
+        try {
+            audio.putFile(uri, StorageMetadata.Builder().setContentType(if (ext == "wav") "audio/wav" else "audio/mpeg").build())
+                .addOnProgressListener { s -> if (s.totalByteCount > 0) onProgress(s.bytesTransferred.toFloat() / s.totalByteCount) }
+                .await()
+            return track.copy(url = audio.downloadUrl.await().toString())
+        } catch (e: Exception) {
+            runCatching { audio.delete().await() }
+            throw e
+        }
+    }
+
+    /** Deletes the files behind uploaded tracks (removed from the profile, or never saved). Links have none. */
+    suspend fun deleteTrackFiles(tracks: List<Track>, uid: String) {
+        for (t in tracks) {
+            if (t.kind != Track.Kind.FILE) continue
+            val ext = Music.fileExtension(t.url) ?: continue
+            runCatching { ref(Music.path(uid, t, ext)).delete().await() }
+        }
+    }
+
+    /** Everything in portfolio/{uid}/ (photos, videos and tracks), when the account is deleted. */
     suspend fun deleteAllPortfolioFiles(uid: String) {
         val list = runCatching { ref("portfolio/$uid").listAll().await() }.getOrNull() ?: return
         for (f in list.items) runCatching { f.delete().await() }

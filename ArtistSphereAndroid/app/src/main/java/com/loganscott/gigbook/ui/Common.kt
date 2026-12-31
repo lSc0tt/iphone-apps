@@ -2,6 +2,7 @@ package com.loganscott.gigbook.ui
 
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -27,6 +28,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -109,6 +112,65 @@ val BorderLine = Color(0xFF2E272B)
 val TextSecondary = Color(0xFFF0BFD8)
 /** The edge of a selected or featured card: primary pink at 45%. */
 val GlowRing = Color(0x73FF2E93)
+/** Paid green (#3DFFA2): money that's landed. Owed amber (#FFB23D): money owed. (Brand.swift) */
+val PaidGreen = Color(0xFF3DFFA2)
+val OwedAmber = Color(0xFFFFB23D)
+
+/** The soft light behind headers and posters (v2 design boards, "Afterglow"): pink and magenta glowing
+ *  out of the top corners, a little cyan from the bottom, on black. Afterglow in StageArt.swift. */
+fun Modifier.afterglow() = this.background(Color.Black).drawBehind {
+    val big = maxOf(size.width, size.height)
+    drawRect(androidx.compose.ui.graphics.Brush.radialGradient(listOf(NeonMagenta.copy(alpha = 0.28f), Color.Transparent),
+        androidx.compose.ui.geometry.Offset(size.width, 0f), minOf(big, 420.dp.toPx())))
+    drawRect(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Pink.copy(alpha = 0.16f), Color.Transparent),
+        androidx.compose.ui.geometry.Offset(0f, 0f), minOf(big, 360.dp.toPx())))
+    drawRect(androidx.compose.ui.graphics.Brush.radialGradient(listOf(LaserCyan.copy(alpha = 0.08f), Color.Transparent),
+        androidx.compose.ui.geometry.Offset(0f, size.height), minOf(big, 420.dp.toPx())))
+}
+
+/** A card with the pink-magenta-cyan rim (v2 design boards): the year's earnings. rimCard in StageArt.swift. */
+fun Modifier.rimCard(corner: Dp = 20.dp) = this.clip(RoundedCornerShape(corner)).background(Raised)
+    .border(1.5.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Pink, NeonMagenta, LaserCyan)), RoundedCornerShape(corner))
+
+/** A plain card: the raised surface, rounded corners and a thin border. */
+fun Modifier.plainCard(corner: Dp = 20.dp) = this.clip(RoundedCornerShape(corner)).background(Raised)
+    .border(1.dp, BorderLine, RoundedCornerShape(corner))
+
+/** A wristband tag: black mono capitals on a colour ("PAID", "OWED $200", "ON HOLD"). StatusTag in StageArt.swift. */
+@Composable
+fun StatusTag(text: String, color: Color = LaserCyan) {
+    Text(text.uppercase(), Modifier.clip(CircleShape).background(color).padding(horizontal = 9.dp, vertical = 4.dp),
+        color = Color.Black, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontWeight = FontWeight.SemiBold,
+        fontSize = 10.5.sp, letterSpacing = 1.sp, maxLines = 1)
+}
+
+/**
+ * A gig as a ticket (v2 design boards, board 2): a stub on the left with the date in big type (lit pink while
+ * it's coming up), a dashed perforation, and `content` on the right. TicketStub in StageArt.swift.
+ */
+@Composable
+fun TicketStub(date: Instant, lit: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val z = date.atZone(ZoneId.systemDefault())
+    val ink = if (lit) OnPink else PinkSecondary
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).plainCard(18.dp)) {
+        Column(Modifier.width(82.dp).fillMaxHeight()
+            .background(if (lit) androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Pink, NeonMagenta))
+                else androidx.compose.ui.graphics.SolidColor(RowSurface))
+            .drawBehind {
+                // The perforation between stub and ticket.
+                drawLine(if (lit) Color.Black.copy(alpha = 0.35f) else BorderLine,
+                    androidx.compose.ui.geometry.Offset(size.width, 0f), androidx.compose.ui.geometry.Offset(size.width, size.height),
+                    1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
+            }
+            .padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            val mono = androidx.compose.ui.text.font.FontFamily.Monospace
+            Text(DateTimeFormatter.ofPattern("EEE").format(z).uppercase(), color = ink, fontFamily = mono, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+            Text(DateTimeFormatter.ofPattern("dd").format(z), color = ink, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Black, fontSize = 28.sp)
+            Text(DateTimeFormatter.ofPattern("MMM").format(z).uppercase(), color = ink, fontFamily = mono, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+        }
+        Column(Modifier.weight(1f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp), content = content)
+    }
+}
 
 /** Unbounded (res/font, OFL licence): the wide, heavy headline face from the v2 design boards
  *  (branding/Artist Sphere v2 design boards.pdf). Kept under its old name so every heading switches. */
@@ -163,14 +225,26 @@ fun Screen(
     navigation: @Composable (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
     header: @Composable (() -> Unit)? = null,
+    /** A main tab's first screen: no title across the top (it's still read out), like the iPhone's tabRootTitle.
+     *  The title shows again when the same screen is opened inside another tab. */
+    tabRoot: Boolean = false,
+    /** Home: the ARTIST SPHERE wordmark instead of a title. */
+    logo: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val nav = LocalNav.current
+    val hideTitle = tabRoot && nav.stack.size <= 1
     Scaffold(
         topBar = {
           Column {
             TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    when {
+                        logo -> Wordmark()
+                        hideTitle -> Box(Modifier.semantics { heading(); contentDescription = title })
+                        else -> Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
                 navigationIcon = {
                     when {
                         navigation != null -> navigation()
@@ -189,6 +263,14 @@ fun Screen(
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         content = content,
     )
+}
+
+/** The ARTIST SPHERE wordmark in pink with a soft glow, for Home's top bar (Wordmark in StageArt.swift). */
+@Composable
+fun Wordmark(size: Int = 17) {
+    Text("ARTIST SPHERE", Modifier.semantics { contentDescription = "Artist Sphere"; heading() }, color = Pink,
+        fontFamily = ArchivoExpanded, fontWeight = FontWeight.Black, fontSize = size.sp, maxLines = 1,
+        style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Pink.copy(alpha = 0.55f), blurRadius = 20f)))
 }
 
 /** Cancel on the left, a confirm button (or a spinner while busy) on the right, like iOS sheets. */
@@ -507,24 +589,35 @@ fun BadgedIcon(icon: ImageVector, count: Int, label: String) {
     BadgedBox(badge = { if (count > 0) Badge(containerColor = NeonMagenta, contentColor = OnPink) { Text(if (count > 99) "99+" else "$count") } }) { Icon(icon, label) }
 }
 
+/** True inside profile pages: the buttons are the compact 34 dp ones, like the iPhone's small control size. */
+val LocalCompactButtons = staticCompositionLocalOf { false }
+
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = enabled && !busy, shape = RoundedCornerShape(16.dp)) {
+    val compact = LocalCompactButtons.current
+    Button(onClick, modifier.fillMaxWidth().heightIn(min = if (compact) 34.dp else 50.dp), enabled = enabled && !busy,
+        shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
+        contentPadding = if (compact) PaddingValues(horizontal = 12.dp, vertical = 4.dp) else ButtonDefaults.ContentPadding) {
         if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
         else {
-            if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
-            Text(text, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            if (icon != null) { Icon(icon, null, Modifier.size(if (compact) 15.dp else 18.dp)); Spacer(Modifier.width(6.dp)) }
+            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Bold,
+                fontSize = if (compact) 12.sp else 15.sp)
         }
     }
 }
 
 @Composable
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, onClick: () -> Unit) {
-    OutlinedButton(onClick, modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(16.dp),
+    val compact = LocalCompactButtons.current
+    OutlinedButton(onClick, modifier.fillMaxWidth().heightIn(min = if (compact) 34.dp else 50.dp), enabled = enabled,
+        shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
         border = androidx.compose.foundation.BorderStroke(1.5.dp, if (enabled) Pink else BorderLine),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Pink)) {
-        if (icon != null) { Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
-        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Pink),
+        contentPadding = if (compact) PaddingValues(horizontal = 12.dp, vertical = 4.dp) else ButtonDefaults.ContentPadding) {
+        if (icon != null) { Icon(icon, null, Modifier.size(if (compact) 15.dp else 18.dp)); Spacer(Modifier.width(6.dp)) }
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = ArchivoExpanded, fontWeight = FontWeight.Bold,
+            fontSize = if (compact) 12.sp else 15.sp)
     }
 }
 

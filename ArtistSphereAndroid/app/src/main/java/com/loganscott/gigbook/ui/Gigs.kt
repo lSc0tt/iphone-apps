@@ -18,7 +18,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.loganscott.gigbook.data.*
 import com.loganscott.gigbook.logic.*
@@ -30,10 +33,17 @@ import kotlinx.coroutines.launch
 
 private fun Gig.year() = start.atZone(ZoneId.systemDefault()).year
 
-/** A big heading that starts each part of the artists' Gigs & Pay page. */
+/** A big heading that starts each part of the artists' Gigs & Pay page, in Unbounded. */
 @Composable
 fun PageHeading(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+    Text(text, fontFamily = ArchivoExpanded, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = Color.White,
+        modifier = Modifier.padding(top = 8.dp))
+}
+
+/** A list section's title, white, not shouting in capitals (v2 design boards). */
+@Composable
+fun ListHeading(text: String) {
+    Text(text, Modifier.padding(top = 10.dp), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
 }
 
 /**
@@ -66,24 +76,40 @@ fun LazyListScope.gigSections(nav: Navigator) {
             }
         }
     }
-    // This year at a glance; tap for the full Money screen (totals, tax export, settings).
+    // This year at a glance, in a rimmed card (v2 design boards, board 5): what you earned in big
+    // Unbounded numbers, a green tag when you're paid up or an amber one for what's owed, and the miles.
+    // Tap for the full Money screen (totals, tax export, settings).
     item {
-        SectionTitle("Money · $year")
-        Card {
-            Row(Modifier.fillMaxWidth().clickable { nav.push { MoneyScreen() } }, verticalAlignment = Alignment.CenterVertically) {
-                Stat("Earned", money(t.income), Modifier.weight(1f))
-                Stat("Owed", money(t.owed), Modifier.weight(1f), if (t.owed > 0) Color(0xFFE65100) else null)
-                Stat("Miles", "%.0f".format(t.miles), Modifier.weight(1f))
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+        Column(Modifier.fillMaxWidth().clickable { nav.push { MoneyScreen() } }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().rimCard().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Earned in $year", Modifier.weight(1f), color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextSecondary)
+                }
+                Text(money(t.income), color = Color.White, fontFamily = ArchivoExpanded, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, maxLines = 1)
+                if (t.owed > 0) StatusTag("Owed ${money(t.owed)}", OwedAmber)
+                else if (t.income > 0) StatusTag("Paid up", PaidGreen)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MoneyStat("OWED TO YOU", money(t.owed), OwedAmber, Modifier.weight(1f))
+                MoneyStat("MILES", "%.0f".format(t.miles), LaserCyan, Modifier.weight(1f))
             }
         }
     }
     if (gigs.isEmpty()) item { Empty("No gigs yet", Icons.Outlined.MusicNote, "Tap + to add your next show: the venue, the pay, the setlist and how far you drove.") }
-    if (upcoming.isNotEmpty()) item { SectionTitle("Coming up") }
+    if (upcoming.isNotEmpty()) item { ListHeading("Coming up") }
     items(upcoming, key = { it.uid }) { GigRow(it) }
-    if (past.isNotEmpty()) item { SectionTitle("Past") }
+    if (past.isNotEmpty()) item { ListHeading("Past") }
     items(past, key = { it.uid }) { GigRow(it) }
-    if (owed > 0) item { Footnote("${money(owed)} still owed to you.") }
+    if (owed > 0) item { Footnote("${money(owed)} still owed to you.", OwedAmber) }
+}
+
+@Composable
+private fun MoneyStat(label: String, value: String, color: Color, modifier: Modifier) {
+    Column(modifier.plainCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = color, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.sp)
+        Text(value, color = Color.White, fontFamily = ArchivoExpanded, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 1)
+    }
 }
 
 /**
@@ -137,25 +163,29 @@ private fun Stat(label: String, value: String, modifier: Modifier, color: Color?
 private fun GigRow(g: Gig) {
     val nav = LocalNav.current
     var menu by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.fillMaxWidth().clickable { nav.push { GigEditor(g, isNew = false) } }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(g.title, fontWeight = FontWeight.Bold, textDecoration = if (g.status == GigStatus.CANCELLED) TextDecoration.LineThrough else null)
-                    if (g.status != GigStatus.CONFIRMED) Text("  ${g.status.label}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                        color = if (g.status == GigStatus.HOLD) Color(0xFFF9A825) else Color.Red)
-                }
-                Footnote(g.start.dateTime())
-                g.loadInAt?.let { if (g.start >= Instant.now()) Footnote("Load-in ${it.time()}") }
+    // A ticket stub (v2 design boards, board 2): the date big on the stub (lit pink while it's coming up),
+    // the times and pay in mono, and wristband tags for paid, owed, on hold or cancelled.
+    val now = Instant.now()
+    val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant()
+    Box(Modifier.padding(vertical = 2.dp)) {
+        TicketStub(g.start, lit = g.start >= today && g.status != GigStatus.CANCELLED,
+            Modifier.alpha(if (g.status == GigStatus.CANCELLED) 0.55f else 1f).clickable { nav.push { GigEditor(g, isNew = false) } }) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(g.title, Modifier.weight(1f), color = Color.White, fontFamily = ArchivoExpanded, fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp, maxLines = 2, textDecoration = if (g.status == GigStatus.CANCELLED) TextDecoration.LineThrough else null)
+                Icon(Icons.Default.MoreVert, "More", Modifier.size(22.dp).clickable { menu = true }, tint = TextSecondary)
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(money(g.pay))
-                if (g.pay > 0 && g.start < Instant.now() && g.status.counts) {
-                    Text(if (g.paid) "Paid" else "Owed", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                        color = if (g.paid) Color(0xFF2E7D32) else Color(0xFFE65100))
+            val time = g.start.time()
+            val whenText = g.loadInAt?.let { if (g.start >= now) "Load-in ${it.time()} · $time" else time } ?: time
+            Text(if (g.pay > 0) "$whenText · ${money(g.pay)}" else whenText, color = TextSecondary,
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (g.status == GigStatus.HOLD) StatusTag(g.status.label, PinkSecondary)
+                if (g.status == GigStatus.CANCELLED) StatusTag(g.status.label, TextSecondary)
+                if (g.pay > 0 && g.start < now && g.status.counts) {
+                    if (g.paid) StatusTag("Paid", PaidGreen) else StatusTag("Owed", OwedAmber)
                 }
             }
-            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
         }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text(if (g.paid) "Mark unpaid" else "Mark paid") }, { menu = false; GigStore.upsert(g.copy(paid = !g.paid)) })

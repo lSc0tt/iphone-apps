@@ -98,7 +98,7 @@ fun DiscoverScreen() {
             if (venuesTab) Segmented(listOf(false, true), onMap, { if (it) "Map" else "List" }) { onMap = it }
         }
     }
-    Screen("Discover", navigation = {
+    Screen("Discover", tabRoot = true, navigation = {
         // Labels are searched by name, city, genre and roster, with the Taking demos switch.
         if (tab != DiscoverTab.LABELS) IconButton(openFilter) {
             BadgedBox({ if (active > 0) Badge { Text("$active") } }) { Icon(Icons.Filled.FilterList, "Filter") }
@@ -141,7 +141,7 @@ fun DiscoverScreen() {
             } else {
                 val shown = shownArtists
                 shown.firstOrNull()?.let { a -> item(key = "featured") {
-                    FeatureCard(a.name, listOf(a.kind.label, a.city, if (a.minPrice > 0) "from ${money(a.minPrice)}" else "").filter { it.isNotEmpty() }.joinToString(" · "),
+                    FeatureCard(a.name, listOf(a.rolesLabel, a.city, if (a.minPrice > 0) "from ${money(a.minPrice)}" else "").filter { it.isNotEmpty() }.joinToString(" · "),
                         a.photoURL, "Featured", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { nav.push { ArtistProfileView(a) } }
                 } }
                 if (shown.isEmpty()) item { if (loading) Loading() else Empty("No artists found", Icons.Outlined.MusicNote, error ?: "Try changing the filter or search.") }
@@ -276,7 +276,7 @@ private fun ArtistRow(a: ArtistProfile, onClick: () -> Unit) {
         Thumb(a.photoURL, a.name)
         Column(Modifier.weight(1f)) {
             Text(a.name, fontWeight = FontWeight.Bold)
-            Footnote(listOf(a.kind.label, a.city).filter { it.isNotEmpty() }.joinToString(" · "))
+            Footnote(listOf(a.rolesLabel, a.city).filter { it.isNotEmpty() }.joinToString(" · "))
             Footnote(a.genres.take(3).joinToString(", "))
         }
         if (a.minPrice > 0) Column(horizontalAlignment = Alignment.End) {
@@ -388,7 +388,7 @@ fun BookingsList(asTab: Boolean = false, actions: @Composable RowScope.() -> Uni
     val open = list.filter { it.status.isOpen && !it.waitingOn(me) }
     val booked = list.filter { it.status == BookingStatus.ACCEPTED && it.date >= today }
     val rest = list.filter { !it.status.isOpen && it !in booked }
-    Screen("Requests", back = !asTab, actions = actions) { pad ->
+    Screen("Requests", back = !asTab, actions = actions, tabRoot = asTab) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (BookingsModel.loaded && list.isEmpty()) item {
                 Empty("No booking requests yet", Icons.Outlined.Inbox,
@@ -613,7 +613,7 @@ fun InboxScreen() {
     val all = Inbox.visible(ConnectModel.chats, me, Session.blocked)
     val key = search.searchKey
     val chats = if (key.isEmpty()) all else all.filter { (it.otherName(me) + " " + it.lastText).searchKey.contains(key) }
-    Screen("Messages", actions = {
+    Screen("Messages", tabRoot = true, actions = {
         IconButton({ nav.push { NewMessageScreen() } }) { Icon(Icons.Default.Add, "New message") }
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {

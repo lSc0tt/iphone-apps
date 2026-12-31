@@ -585,7 +585,7 @@ fun MyTicketsScreen() {
         try { orders = Tickets.mine() } catch (e: Exception) { error = e.friendly; orders = emptyList() }
     }
     val (upcoming, past) = BoughtOrder.sorted(orders.orEmpty())
-    Screen("Your tickets") { pad ->
+    Screen("Your tickets", tabRoot = true) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (orders == null) item { Loading() }
             else if (orders!!.isEmpty()) item {
