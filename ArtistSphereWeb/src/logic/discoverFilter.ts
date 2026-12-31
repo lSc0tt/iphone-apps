@@ -1,7 +1,7 @@
 // Discover's filter: narrows the venue and artist lists (and the venue map) by price, rating, genre,
 // type and size, and sorts them. Same rules as the iPhone DiscoverFilter.swift and Android DiscoverFilter.kt.
 // Copyright (c) 2026 Logan Travis Scott. All rights reserved.
-import { type ArtistKind, type ArtistProfile, type VenueKind, type VenueProfile, genresMatching, searchKey } from "./market";
+import { type ArtistKind, type ArtistProfile, type VenueKind, type VenueProfile, genresMatching, rolesOf, searchKey } from "./market";
 
 export type Sort = "recommended" | "rating" | "priceLow" | "priceHigh";
 export const SORTS: Sort[] = ["recommended", "rating", "priceLow", "priceHigh"];
@@ -76,7 +76,7 @@ const sorted = <T>(list: T[], key: (x: T) => number, descending: boolean) =>
 export function applyToArtists(f: DiscoverFilter, artists: ArtistProfile[], ratings: Record<string, Rating> = {}): ArtistProfile[] {
   const words = searchKey(f.service).split(" ").filter(Boolean);
   const kept = artists.filter((a) => {
-    if (f.artistKind && a.kind !== f.artistKind) return false;
+    if (f.artistKind && !rolesOf(a).includes(f.artistKind)) return false;
     if (f.maxPrice > 0 && a.minPrice > f.maxPrice) return false;
     if (!genreMatches(f, a.genres)) return false;
     if (words.length) {

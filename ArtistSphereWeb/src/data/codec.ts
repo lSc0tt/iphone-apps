@@ -4,7 +4,7 @@
 
 import { type DocumentData, type DocumentSnapshot, Timestamp, serverTimestamp } from "firebase/firestore";
 import {
-  type ArtistProfile, type Booking, type Message, type PortfolioItem, type Service, type VenueProfile,
+  type ArtistKind, type Track, type ArtistProfile, type Booking, type Message, type PortfolioItem, type Service, type VenueProfile,
   type LabelProfile, artistKindOf, bookingStatusOf, labelKindOf, roleOf, venueKindOf,
 } from "../logic/market";
 import type { Comment, Follow, Post, PostPlace, PostTag, Review } from "../logic/social";
@@ -52,7 +52,14 @@ export const item = (m: Doc): PortfolioItem => ({
 });
 export const itemMap = (w: PortfolioItem) => ({ id: w.id, kind: w.kind, url: w.url, thumbURL: w.thumbURL, caption: w.caption, seconds: w.seconds });
 
+export const track = (m: Doc): Track => ({
+  id: s(m, "id"), kind: m.kind === "link" ? "link" : "file", url: s(m, "url"), title: s(m, "title"), seconds: n(m, "seconds"),
+});
+export const trackMap = (x: Track) => ({ id: x.id, kind: x.kind, url: x.url, title: x.title, seconds: x.seconds });
+
 export const artist = (m: Doc): ArtistProfile => ({
+  kinds: m.kinds != null ? ([...new Set(strings(m, "kinds").map(artistKindOf))] as ArtistKind[]) : null,
+  tracks: m.tracks != null ? list(m, "tracks").map(track) : null,
   id: s(m, "id"), name: s(m, "name"), kind: artistKindOf(m.kind), bio: s(m, "bio"), city: s(m, "city"), genres: strings(m, "genres"),
   services: list(m, "services").map(service), photoURL: s(m, "photoURL"), portfolio: m.portfolio != null ? list(m, "portfolio").map(item) : null,
   instagram: s(m, "instagram"), soundcloud: s(m, "soundcloud"), spotify: s(m, "spotify"), youtube: s(m, "youtube"),
@@ -67,6 +74,9 @@ export function artistMap(a: ArtistProfile): Doc {
     website: a.website, minPrice: a.minPrice, published: a.published, updatedAt: serverTimestamp(),
   };
   if (a.portfolio) out.portfolio = a.portfolio.map(itemMap);
+  // Every role, main one first (the rules check kinds[0] == kind).
+  if (a.kinds?.length) out.kinds = [a.kind, ...a.kinds.filter((k) => k !== a.kind)];
+  if (a.tracks) out.tracks = a.tracks.map(trackMap);
   return out;
 }
 

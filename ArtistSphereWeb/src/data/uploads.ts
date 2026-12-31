@@ -7,10 +7,23 @@
 // that's already small enough is uploaded as it is.
 
 import { deleteObject, getDownloadURL, listAll, ref, uploadBytes, uploadBytesResumable } from "firebase/storage";
-import { type PortfolioItem, Portfolio } from "../logic/market";
+import { type PortfolioItem, type Track, Music, Portfolio, hexId } from "../logic/market";
 import { MarketError, quietly, storage } from "./backend";
 
 const sref = (path: string) => ref(storage, path);
+
+/** How long an audio file is, in seconds (0 if the browser can't read it). */
+function audioSeconds(file: Blob): Promise<number> {
+  return new Promise((ok) => {
+    const a = document.createElement("audio");
+    a.preload = "metadata";
+    const url = URL.createObjectURL(file);
+    const done = (s: number) => { URL.revokeObjectURL(url); ok(s); };
+    a.onloadedmetadata = () => done(a.duration);
+    a.onerror = () => done(0);
+    a.src = url;
+  });
+}
 
 /** Reads a photo (turned the right way up), shrinks it to `maxSide` px and makes a JPEG under 2 MB. */
 export async function shrinkPhoto(file: Blob, maxSide: number): Promise<Blob> {
@@ -198,7 +211,35 @@ export const Uploads = {
     }
   },
 
-  /** Everything in portfolio/{uid}/, when the account is deleted. */
+  /** Uploads an MP3 or WAV as it is (no re-encoding, so a WAV stays lossless). Market.uploadTrack in PortfolioBackend.swift. */
+  async track(file: File, uid: string, onProgress: (f: number) => void = () => {}): Promise<Track> {
+    const ext = Music.fileExtension(file.name) ?? (/wav/.test(file.type) ? "wav" : /mpeg|mp3/.test(file.type) ? "mp3" : null);
+    if (!ext) throw new MarketError(`${file.name} isn't an MP3 or WAV file.`);
+    if (file.size === 0) throw new MarketError(`${file.name} is empty.`);
+    if (file.size >= Music.MAX_FILE_BYTES) {
+      throw new MarketError(`${file.name} is ${Math.floor(file.size / 1_048_576)} MB. Tracks can be up to ${Music.MAX_FILE_BYTES / 1_048_576} MB; an MP3 of it will fit.`);
+    }
+    const seconds = await audioSeconds(file);
+    if (!Number.isFinite(seconds) || seconds <= 0) throw new MarketError(`${file.name} couldn't be played. Try exporting it again as an MP3 or WAV.`);
+    const t: Track = { id: hexId(), kind: "file", url: "", title: Music.titleFromFileName(file.name), seconds: Math.min(Math.round(seconds), Music.MAX_SECONDS) };
+    const path = Music.path(uid, t, ext);
+    try {
+      return { ...t, url: await uploadBlob(file, path, ext === "wav" ? "audio/wav" : "audio/mpeg", onProgress) };
+    } catch (e) {
+      await quietly(() => deleteObject(sref(path)));
+      throw e;
+    }
+  },
+
+  /** Deletes the files behind uploaded tracks (removed from the profile, or never saved). Links have none. */
+  async deleteTrackFiles(tracks: Track[], uid: string) {
+    for (const t of tracks) {
+      const ext = t.kind === "file" ? Music.fileExtension(t.url) : null;
+      if (ext) await quietly(() => deleteObject(sref(Music.path(uid, t, ext))));
+    }
+  },
+
+  /** Everything in portfolio/{uid}/ (photos, videos and tracks), when the account is deleted. */
   async deleteAllPortfolioFiles(uid: string) {
     const list = await quietly(() => listAll(sref(`portfolio/${uid}`)));
     for (const f of list?.items ?? []) await quietly(() => deleteObject(f));

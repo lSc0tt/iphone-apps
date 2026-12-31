@@ -148,10 +148,118 @@ export const Portfolio = {
   },
 };
 
+/**
+ * A track on an artist's profile ("Your music"): an MP3 or WAV they uploaded, or a link to it somewhere
+ * else (SoundCloud, Spotify, YouTube, Bandcamp...). Uploaded files are at portfolio/{uid}/{id}.mp3 or .wav
+ * (Music.path). Track in Market.swift.
+ */
+export interface Track {
+  id: string;
+  kind: "file" | "link";
+  /** The uploaded file's download URL, or the link. */
+  url: string;
+  title: string;
+  /** Length of an uploaded file; 0 for links. */
+  seconds: number;
+}
+
+const KNOWN_SITES: [string, string][] = [
+  ["soundcloud", "SoundCloud"], ["spotify", "Spotify"], ["youtube", "YouTube"], ["youtu.be", "YouTube"],
+  ["bandcamp", "Bandcamp"], ["music.apple", "Apple Music"], ["mixcloud", "Mixcloud"], ["tidal", "Tidal"],
+  ["audiomack", "Audiomack"], ["beatport", "Beatport"], ["drive.google", "Google Drive"], ["dropbox", "Dropbox"],
+];
+
+const hostOf = (link: string) => { try { return new URL(link).host.toLowerCase(); } catch { return ""; } };
+
+export const Music = {
+  MAX_TRACKS: 10,
+  TITLE_LENGTH: 100,
+  /** A WAV at CD quality is about 10 MB a minute, so this fits a 9-10 minute WAV. storage.rules matches. */
+  MAX_FILE_BYTES: 100 * 1024 * 1024,
+  MAX_SECONDS: 2 * 60 * 60,
+  FILE_TYPES: ["mp3", "wav"],
+
+  path: (uid: string, t: Track, ext: string) => `${Portfolio.FOLDER}/${uid}/${t.id}.${ext}`,
+
+  /** "mp3" or "wav" from a file name or download URL (which has the path encoded before the "?"). */
+  fileExtension(url: string): string | null {
+    const name = url.split("?")[0];
+    const dot = name.lastIndexOf(".");
+    if (dot < 0) return null;
+    const ext = name.slice(dot + 1).toLowerCase();
+    return Music.FILE_TYPES.includes(ext) ? ext : null;
+  },
+
+  /** A pasted link, cleaned up: "soundcloud.com/x" becomes "https://soundcloud.com/x". Null if it isn't a web link. */
+  normalizedLink(text: string): string | null {
+    let s = text.trim();
+    if (!s || s.includes(" ")) return null;
+    if (s.toLowerCase().startsWith("http://")) s = "https://" + s.slice(7);
+    if (!s.toLowerCase().startsWith("https://")) s = "https://" + s;
+    if (s.length > 300) return null;
+    return hostOf(s).includes(".") ? s : null;
+  },
+
+  /** The site a link goes to, for its label and icon. */
+  site(link: string): string {
+    const host = hostOf(link);
+    const hit = KNOWN_SITES.find(([k]) => host.includes(k));
+    if (hit) return hit[1];
+    return host.startsWith("www.") ? host.slice(4) : host || "Link";
+  },
+
+  /** A title from a file name: "my_track-final.wav" becomes "my track-final". */
+  titleFromFileName(name: string): string {
+    const dot = name.lastIndexOf(".");
+    return clipped((dot > 0 ? name.slice(0, dot) : name).replace(/_/g, " "), Music.TITLE_LENGTH);
+  },
+
+  /** "MP3" or "WAV" for files, or the site a link goes to. */
+  sourceLabel: (t: Track) => (t.kind === "file" ? Music.fileExtension(t.url)?.toUpperCase() ?? "Audio" : Music.site(t.url)),
+  /** "MP3 · 3:42" or "SoundCloud". */
+  detail: (t: Track) => (t.kind === "file" && t.seconds > 0 ? `${Music.sourceLabel(t)} · ${Portfolio.durationLabel(t.seconds)}` : Music.sourceLabel(t)),
+  shownTitle: (t: Track) => t.title || (t.kind === "link" ? `Listen on ${Music.sourceLabel(t)}` : "Untitled track"),
+
+  /** Clipped to the sizes the database rules allow; null (not saved at all) when empty. */
+  prepared(tracks: Track[]): Track[] | null {
+    const items = tracks.filter((t) => t.url).slice(0, Music.MAX_TRACKS).map((t) => ({
+      ...t, title: clipped(t.title, Music.TITLE_LENGTH),
+      seconds: t.kind === "file" ? clamp(Math.round(t.seconds), 0, Music.MAX_SECONDS) : 0,
+    }));
+    return items.length ? items : null;
+  },
+
+  /** Uploaded tracks in `old` that aren't in `kept`: their files can be deleted once the profile is saved. */
+  removed(old: Track[], kept: Track[]): Track[] {
+    const ids = new Set(kept.map((k) => k.id));
+    const seen = new Set<string>();
+    return old.filter((o) => o.kind === "file" && !ids.has(o.id) && !seen.has(o.id) && seen.add(o.id));
+  },
+};
+
+export const MAX_ROLES = 6;
+
+/** Every role, main one first (`kind` is always the first; older apps only read `kind`). */
+export const rolesOf = (a: ArtistProfile): ArtistKind[] => (a.kinds?.length ? a.kinds : [a.kind]);
+/** A copy with these roles; `kind` becomes the first. */
+export function withRoles(a: ArtistProfile, list: ArtistKind[]): ArtistProfile {
+  const clean = [...new Set(list)];
+  return { ...a, kinds: clean.length ? clean : null, kind: clean[0] ?? a.kind };
+}
+/** "Producer, DJ" */
+export const rolesLabel = (a: ArtistProfile) => rolesOf(a).map(artistKindLabel).join(", ");
+/** Any performing role: performers pick genres and get an artist name. */
+export const isPerformerArtist = (a: ArtistProfile) => rolesOf(a).some(isPerformer);
+
 export interface ArtistProfile {
   id: string;
   name: string;
+  /** Their main role: the first of `kinds`. Use rolesOf(). */
   kind: ArtistKind;
+  /** Every role they do ("Producer" and "DJ"), main one first; null for profiles saved with one role. */
+  kinds?: ArtistKind[] | null;
+  /** Their music: uploaded MP3s and WAVs and links; null for older profiles. */
+  tracks?: Track[] | null;
   bio: string;
   city: string;
   genres: string[];
@@ -175,7 +283,7 @@ export const newArtist = (): ArtistProfile => ({
 
 export function artistProblems(a: ArtistProfile): string[] {
   const out: string[] = [];
-  const performer = isPerformer(a.kind);
+  const performer = isPerformerArtist(a);
   if (!a.name.trim()) out.push(performer ? "Add your artist or band name." : "Add your name or business name.");
   if (!a.city.trim()) out.push("Add the city you're based in.");
   if (performer && a.genres.length === 0) out.push("Pick at least one genre.");
@@ -193,7 +301,7 @@ export function preparedArtist(a: ArtistProfile, uid: string): ArtistProfile {
   }));
   const prices = s.map((x) => x.price).filter((p) => p > 0);
   return {
-    ...a, id: uid, name: clipped(a.name, 80), bio: clipped(a.bio, 2000), city: clipped(a.city, 80), genres: a.genres.slice(0, 8),
+    ...withRoles(a, rolesOf(a).slice(0, MAX_ROLES)), tracks: Music.prepared(a.tracks ?? []), id: uid, name: clipped(a.name, 80), bio: clipped(a.bio, 2000), city: clipped(a.city, 80), genres: a.genres.slice(0, 8),
     services: s, instagram: clipped(a.instagram, 300), soundcloud: clipped(a.soundcloud, 300), spotify: clipped(a.spotify, 300),
     youtube: clipped(a.youtube, 300), website: clipped(a.website, 300), photoURL: clipped(a.photoURL, 300),
     minPrice: prices.length ? Math.min(...prices) : 0, portfolio: Portfolio.prepared(a.portfolio ?? []),
@@ -473,9 +581,9 @@ export function filterArtists(
   const blocked = o.blocked ?? new Set();
   const hits = artists.filter((a) => {
     if (!a.published || blocked.has(a.id)) return false;
-    if (o.kind && a.kind !== o.kind) return false;
+    if (o.kind && !rolesOf(a).includes(o.kind)) return false;
     if (o.maxPrice && o.maxPrice > 0 && a.minPrice > o.maxPrice) return false;
-    const hay = searchKey([a.name, a.bio, a.city, artistKindLabel(a.kind), ...a.genres, ...a.services.map((s) => s.name)].join(" "));
+    const hay = searchKey([a.name, a.bio, a.city, ...rolesOf(a).map(artistKindLabel), ...a.genres, ...a.services.map((s) => s.name)].join(" "));
     return w.every((x) => hay.includes(x));
   });
   // Artists in the venue's city first, then the most recently updated.

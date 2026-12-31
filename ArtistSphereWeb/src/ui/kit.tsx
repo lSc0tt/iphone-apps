@@ -79,10 +79,16 @@ const DepthContext = createContext(0);
 export function Screen(p: {
   title: string; back?: boolean; left?: ComponentChildren; actions?: ComponentChildren; bottom?: ComponentChildren;
   children?: ComponentChildren; wide?: boolean; onBack?: () => void; header?: ComponentChildren;
+  /** A main tab's first screen: no title across the top (screen readers still get it), like the iPhone's
+   *  tabRootTitle. The title shows again when the same screen is opened inside another tab. */
+  tabRoot?: boolean;
+  /** Home: the ARTIST SPHERE wordmark instead of a title. */
+  logo?: boolean;
 }) {
   const nav = useNav();
   const depth = useContext(DepthContext);
   const back = p.back ?? depth > 0;
+  const hideTitle = p.tabRoot && depth === 0;
   return (
     <div class={"screen" + (p.wide ? " wide" : "")}>
       <header class="bar">
@@ -91,7 +97,8 @@ export function Screen(p: {
             <button class="icon-btn" aria-label="Back" onClick={() => (p.onBack ? p.onBack() : nav.pop())}><ArrowLeft size={22} /></button>
           ))}
         </div>
-        <h1 class="bar-title">{p.title}</h1>
+        {p.logo ? <h1 class="bar-title wordmark" aria-label={p.title}>ARTIST SPHERE</h1>
+          : <h1 class={"bar-title" + (hideTitle ? " visually-hidden" : "")}>{p.title}</h1>}
         <div class="bar-right">{p.actions}</div>
       </header>
       {p.header && <div class="screen-header">{p.header}</div>}

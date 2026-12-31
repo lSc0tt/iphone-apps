@@ -75,7 +75,7 @@ export function FeedScreen() {
   const fan = role === "fan";
   return (
     <Screen
-      title="Artist Sphere"
+      title="Artist Sphere" logo
       left={fan ? undefined : (
         <div class="bar-icons">
           <button class="icon-btn" aria-label="Activity" onClick={() => nav.push(() => <ActivityScreen />)}>

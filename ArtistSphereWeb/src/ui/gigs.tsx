@@ -66,21 +66,26 @@ export function GigSections() {
             <Inbox size={18} /><span class="row-label">Booking requests</span><Badge count={waiting} /><ChevronRight size={18} />
           </button>
         </Card>
-        <SectionTitle>Money · {year}</SectionTitle>
-        <Card>
-          <button class="stats tappable" onClick={() => nav.push(() => <MoneyScreen />)}>
-            <span><small class="muted">Earned</small><b>{money(t.income)}</b></span>
-            <span><small class="muted">Owed</small><b class={t.owed > 0 ? "warn" : ""}>{money(t.owed)}</b></span>
-            <span><small class="muted">Miles</small><b>{t.miles.toFixed(0)}</b></span>
-            <ChevronRight size={18} />
-          </button>
-        </Card>
+        {/* This year at a glance, in a rimmed card (v2 design boards, board 5): what you earned in big
+            numbers, a green tag when you're paid up or an amber one for what's owed, and the miles.
+            Click for the full Money screen (totals, tax export, settings). */}
+        <button class="money-card plain left" onClick={() => nav.push(() => <MoneyScreen />)}>
+          <span class="rim-card">
+            <span class="spread"><span class="muted">Earned in {year}</span><ChevronRight size={18} class="muted" /></span>
+            <b class="big-money">{money(t.income)}</b>
+            {t.owed > 0 ? <span class="tag amber">Owed {money(t.owed)}</span> : t.income > 0 && <span class="tag green glow">Paid up</span>}
+          </span>
+          <span class="money-stats">
+            <span class="plain-card"><small class="mono amber-text">OWED TO YOU</small><b>{money(t.owed)}</b></span>
+            <span class="plain-card"><small class="mono cyan-text">MILES</small><b>{t.miles.toFixed(0)}</b></span>
+          </span>
+        </button>
         {gigs.length === 0 && <Empty title="No gigs yet" icon={<Music size={40} />} detail="Click + to add your next show: the venue, the pay, the setlist and how far you drove." />}
-        {upcoming.length > 0 && <SectionTitle>Coming up</SectionTitle>}
+        {upcoming.length > 0 && <h3 class="list-heading">Coming up</h3>}
         {upcoming.map((g) => <GigRow g={g} />)}
-        {past.length > 0 && <SectionTitle>Past</SectionTitle>}
+        {past.length > 0 && <h3 class="list-heading">Past</h3>}
         {past.map((g) => <GigRow g={g} />)}
-        {owed > 0 && <Footnote>{money(owed)} still owed to you.</Footnote>}
+        {owed > 0 && <Footnote><span class="amber-text">{money(owed)} still owed to you.</span></Footnote>}
         <Footnote>Your gigs are kept in this browser, separately from your phone's. Nothing about them is sent anywhere.</Footnote>
     </>
   );
@@ -127,22 +132,37 @@ function ShowDayCard({ g }: { g: Gig }) {
   );
 }
 
+/**
+ * A gig as a ticket stub (v2 design boards, board 2): the date big on the stub (lit pink while it's coming
+ * up), the times and pay in mono, and wristband tags for paid, owed, on hold or cancelled.
+ */
 function GigRow({ g }: { g: Gig }) {
   const nav = useNav();
   const s = gigStatus(g);
   const now = Date.now();
+  const start = new Date(g.date);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const lit = g.date >= today.getTime() && s !== "CANCELLED";
+  const time = fmt.time(start);
+  const when = g.loadIn != null && g.date >= now ? `Load-in ${fmt.time(new Date(g.loadIn))} · ${time}` : time;
   return (
-    <div class="gig-row">
-      <button class="plain left grow spread" onClick={() => nav.push(() => <GigEditor start={g} />)}>
-        <span>
-          <b class={s === "CANCELLED" ? "strike" : ""}>{gigTitle(g)}</b>
-          {s !== "CONFIRMED" && <small class={"bold " + (s === "HOLD" ? "warn" : "bad")}> {gigStatusLabel[s]}</small>}
-          <small class="muted block">{fmt.dateTime(new Date(g.date))}</small>
-          {g.loadIn != null && g.date >= now && <small class="muted block">Load-in {fmt.time(new Date(g.loadIn))}</small>}
+    <div class={"gig-stub" + (s === "CANCELLED" ? " cancelled" : "")}>
+      <button class="plain left grow stub-body" onClick={() => nav.push(() => <GigEditor start={g} />)}>
+        <span class={"stub-date" + (lit ? " lit" : "")} aria-hidden="true">
+          <small>{start.toLocaleDateString(undefined, { weekday: "short" }).toUpperCase()}</small>
+          <b>{String(start.getDate()).padStart(2, "0")}</b>
+          <small>{start.toLocaleDateString(undefined, { month: "short" }).toUpperCase()}</small>
         </span>
-        <span class="end">
-          <span>{money(g.pay)}</span>
-          {g.pay > 0 && g.date < now && s === "CONFIRMED" && <small class={"block bold " + (g.paid ? "good" : "warn")}>{g.paid ? "Paid" : "Owed"}</small>}
+        <span class="stub-info">
+          <b class={"stub-title" + (s === "CANCELLED" ? " strike" : "")}>{gigTitle(g)}</b>
+          <span class="visually-hidden">{fmt.dateTime(start)}</span>
+          <small class="mono muted block">{g.pay > 0 ? `${when} · ${money(g.pay)}` : when}</small>
+          <span class="wrap tight">
+            {s === "HOLD" && <span class="tag pink2">{gigStatusLabel[s]}</span>}
+            {s === "CANCELLED" && <span class="tag gray">{gigStatusLabel[s]}</span>}
+            {g.pay > 0 && g.date < now && s === "CONFIRMED" && (g.paid ? <span class="tag green glow">Paid</span> : <span class="tag amber">Owed</span>)}
+          </span>
         </span>
       </button>
       <Menu vertical items={[

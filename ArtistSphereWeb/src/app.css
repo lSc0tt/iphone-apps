@@ -141,6 +141,9 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-stretch: 125%; font
   border-bottom: 1px solid var(--line);
 }
 .bar-title { margin: 0; font-size: 18px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+/* Home's ARTIST SPHERE wordmark (Wordmark in StageArt.swift). */
+.bar-title.wordmark { font-size: 17px; font-weight: 900; color: var(--pink); text-shadow: 0 0 10px rgba(255, 46, 147, 0.55); }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .bar-left { display: flex; align-items: center; justify-content: flex-start; }
 .bar-right { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 .bar-icons { display: flex; gap: 2px; }
@@ -419,6 +422,37 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-stretch: 125%; font
 .profile-tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0 8px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--gray); font-size: 11px; }
 .profile-tabs button.on { color: var(--fg); border-bottom-color: var(--fg); }
 @media (max-width: 520px) { .profile-tabs button span { display: none; } }
+
+/* Profile in the v2 design boards' look (board 6), like the iPhone's ProfilePage. */
+.profile-cover.v2 { height: 170px; background: linear-gradient(135deg, rgba(255, 31, 210, 0.75), rgba(255, 46, 147, 0.45), rgba(0, 229, 255, 0.35)); }
+.profile-cover.v2 img { position: absolute; inset: 0; opacity: 0.6; }
+.cover-name { position: absolute; left: -8px; bottom: -18px; white-space: nowrap; font-family: var(--round); font-stretch: 125%; font-weight: 900;
+  font-size: 96px; line-height: 1; color: rgba(255, 255, 255, 0.12); pointer-events: none; }
+.profile-avatar { align-self: flex-start; margin-top: -56px; position: relative; z-index: 1; border-radius: 50%; padding: 3px; background: #000; display: inline-flex; }
+.profile-avatar .avatar { box-shadow: 0 0 0 3px #000; }
+.profile-avatar.live { background: var(--cyan); box-shadow: 0 0 14px rgba(0, 229, 255, 0.55); }
+.name-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.profile-name { font-family: var(--round); font-stretch: 125%; font-weight: 800; font-size: 24px; letter-spacing: -0.01em; }
+.live-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: var(--cyan);
+  border: 1px solid var(--cyan); background: rgba(0, 229, 255, 0.12); border-radius: 999px; padding: 3px 8px; box-shadow: 0 0 10px rgba(0, 229, 255, 0.35); }
+.readouts { display: flex; gap: 16px; overflow-x: auto; padding: 2px 0; scrollbar-width: none; }
+.readout { background: none; border: 0; padding: 0; color: #fff; white-space: nowrap; font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
+.readout.cyan { color: var(--cyan); }
+.profile-headline { font: 600 14px ui-monospace, SFMono-Regular, Menlo, monospace; color: #ff6fb5; }
+.compact-buttons .btn { min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: 12px; }
+.compact-buttons .btn svg { width: 15px; height: 15px; }
+.profile-tabs.v2 { gap: 22px; padding: 10px 16px 0; overflow-x: auto; scrollbar-width: none; }
+.profile-tabs.v2 button { flex: 0 0 auto; padding: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--gray); border-bottom: 2.5px solid transparent; }
+.profile-tabs.v2 button.on { color: #fff; font-weight: 700; border-bottom-color: var(--pink); box-shadow: 0 6px 8px -6px var(--pink); }
+
+/* Your music */
+.music-list { display: flex; flex-direction: column; }
+.track-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; background: none; border: 0; border-bottom: 1px solid var(--line);
+  color: inherit; text-align: left; text-decoration: none; cursor: pointer; width: 100%; }
+.track-row:last-child { border-bottom: 0; }
+.track-icon { width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--pink); color: var(--on-pink); }
+.track-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
 .tile { position: relative; aspect-ratio: 1 / 1; border: 0; padding: 0; overflow: hidden; background: var(--card); }
 .tile img { width: 100%; height: 100%; object-fit: cover; transition: opacity 0.15s; }
@@ -498,8 +532,48 @@ h1, h2, h3, .brand, .title { font-family: var(--round); font-stretch: 125%; font
 }
 
 /* The artists' Gigs & Pay page: a big heading for each part, and the show-day card. */
-.page-heading { margin: 8px 0 0; font-size: 24px; font-weight: 700; }
+.page-heading { margin: 8px 0 0; font-size: 22px; font-weight: 800; color: #fff; }
 .page-heading.later { margin-top: 28px; }
+
+/* Gigs & Pay in the v2 design boards' look (board 5), like the iPhone. */
+.afterglow { min-height: 100%;
+  background: radial-gradient(420px circle at 100% 0, rgba(255, 31, 210, 0.28), transparent 70%),
+    radial-gradient(360px circle at 0 0, rgba(255, 46, 147, 0.16), transparent 70%),
+    radial-gradient(420px circle at 0 100%, rgba(0, 229, 255, 0.08), transparent 70%), #000; }
+.list-heading { margin: 12px 0 0; font-family: inherit; font-stretch: normal; font-size: 17px; font-weight: 700; color: #fff; }
+.money-card { display: flex; flex-direction: column; gap: 12px; width: 100%; background: none; border: 0; padding: 0; color: inherit; }
+.rim-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 20px; background:
+  linear-gradient(var(--card), var(--card)) padding-box, linear-gradient(135deg, var(--pink), var(--magenta), var(--cyan)) border-box;
+  border: 1.5px solid transparent; box-shadow: 0 6px 16px rgba(255, 46, 147, 0.35); }
+.big-money { font-family: var(--round); font-stretch: 125%; font-weight: 800; font-size: 34px; line-height: 1.1; color: #fff; }
+.money-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.plain-card { display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
+.plain-card b { font-family: var(--round); font-stretch: 125%; font-weight: 800; font-size: 22px; color: #fff; }
+.plain-card small { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; }
+.amber-text { color: #ffb23d; }
+.green-text { color: #3dffa2; }
+.cyan-text { color: var(--cyan); }
+/* Wristband tags (StatusTag): black mono capitals on a colour. */
+.tag { display: inline-block; width: fit-content; padding: 4px 9px; border-radius: 999px; color: #000; font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.tag.amber { background: #ffb23d; } .tag.green { background: #3dffa2; } .tag.cyan { background: var(--cyan); }
+.tag.pink2 { background: #ff6fb5; } .tag.gray { background: var(--gray); }
+.tag.glow.green { box-shadow: 0 0 8px rgba(61, 255, 162, 0.75); }
+/* A gig as a ticket stub (TicketStub). */
+.gig-stub { display: flex; align-items: stretch; margin: 6px 0; border-radius: 18px; overflow: hidden; background: var(--card); border: 1px solid var(--line); }
+.gig-stub.cancelled { opacity: 0.55; }
+.gig-stub .stub-body { display: flex; align-items: stretch; padding: 0; background: none; border: 0; color: inherit; text-align: left; }
+.stub-date { width: 82px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 12px 0;
+  background: var(--panel); color: #ff6fb5; border-right: 1.5px dashed var(--line); }
+.stub-date.lit { background: linear-gradient(var(--pink), var(--magenta)); color: #000; border-right-color: rgba(0, 0, 0, 0.35); }
+.stub-date small { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.stub-date b { font-family: var(--round); font-stretch: 125%; font-weight: 900; font-size: 28px; line-height: 1; }
+.stub-info { display: flex; flex-direction: column; gap: 5px; padding: 14px; min-width: 0; }
+.stub-title { font-family: var(--round); font-stretch: 125%; font-weight: 800; font-size: 16px; color: #fff; }
+.wrap.tight { gap: 6px; }
+.pay-dir { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--panel); }
+.pay-dir.out { color: #ff6fb5; border: 1px solid rgba(255, 46, 147, 0.5); }
+.pay-dir.in { color: #3dffa2; border: 1px solid rgba(61, 255, 162, 0.5); }
 .show-day { display: flex; flex-direction: column; gap: 10px; }
 .show-day .countdown { font-size: 28px; font-weight: 700; color: var(--pink); }
 .show-day h3 { margin: 0; font-size: 20px; }

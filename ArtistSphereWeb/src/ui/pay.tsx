@@ -36,8 +36,9 @@ import { otherParty, waitingOn } from "../logic/market";
 export function PayTabScreen() {
   const { left, actions } = GigButtons();
   return (
-    <Screen title="Gigs & Pay" back={false} left={left} actions={actions}>
-      <div class="pad column">
+    <Screen title="Gigs & Pay" back={false} tabRoot left={left} actions={actions}>
+      {/* The v2 design boards' look (board 5): the afterglow behind, cards and ticket stubs on it. */}
+      <div class="pad column afterglow">
         <GigSections />
         <h2 class="page-heading later">Pay</h2>
         <PaySections />
@@ -56,8 +57,8 @@ export function PayScreen({ showsRequests = false }: { showsRequests?: boolean }
   const bookings = useStore(BookingsModel.all);
   const waiting = bookings.filter((b) => !blocked.has(otherParty(b, Session.me)) && waitingOn(b, Session.me)).length;
   return (
-    <Screen title="Pay" back={false}>
-      <div class="pad column">
+    <Screen title="Pay" back={false} tabRoot>
+      <div class="pad column afterglow">
         {showsRequests && (
           <Card>
             <button class="row tappable" onClick={() => nav.push(() => <BookingsList />)}>
@@ -154,14 +155,14 @@ function PaySections() {
 
         {(received > 0 || sent > 0) && (
           <>
-            <SectionTitle>{year} through Artist Sphere</SectionTitle>
+            <h3 class="list-heading">{year} through Artist Sphere</h3>
             <Card>
-              <LabeledRow label="Received" value={PayMath.format(received)} />
-              <LabeledRow label="Sent" value={PayMath.format(sent)} />
+              <LabeledRow label="Received" value={<span class="mono green-text">{PayMath.format(received)}</span>} />
+              <LabeledRow label="Sent" value={<span class="mono">{PayMath.format(sent)}</span>} />
             </Card>
           </>
         )}
-        <SectionTitle>Payments</SectionTitle>
+        <h3 class="list-heading">Payments</h3>
         {loaded && list.length === 0 && <Footnote>No payments yet.</Footnote>}
         <Card class={list.length ? "" : "hidden"}>{list.map((p) => <PaymentRow p={p} me={me} onClick={() => nav.push(() => <PaymentDetail p={p} />)} />)}</Card>
     </>
@@ -169,18 +170,21 @@ function PaySections() {
 }
 
 export function PaymentRow({ p, me, onClick }: { p: Payment; me: string; onClick: () => void }) {
+  // The amount in mono (green for money in that's landed; v2 design boards, board 5), with a wristband
+  // tag while it's still on its way. PaymentRow in PayViews.swift.
   const sent = p.from === me;
-  const tone = p.status === "pending" ? "muted" : p.status === "processing" ? "info" : "warn";
+  const landed = p.status === "succeeded";
+  const tone = p.status === "pending" ? "gray" : p.status === "processing" ? "cyan" : "amber";
   return (
     <button class="pay-row" onClick={onClick}>
-      {sent ? <ArrowUpRight size={20} class="accent" /> : <ArrowDownLeft size={20} class="good" />}
+      <span class={"pay-dir " + (sent ? "out" : "in")} aria-hidden="true">{sent ? <ArrowUpRight size={18} /> : <ArrowDownLeft size={18} />}</span>
       <span class="grow">
         <b>{sent ? "To" : "From"} {paymentOtherName(p, me)}</b>
         <small class="muted block">{p.note || fmt.dateTime(p.createdAt)}</small>
       </span>
-      <span class="end">
-        <span>{(sent ? "−" : "+") + PayMath.format(p.amount)}</span>
-        {p.status !== "succeeded" && <small class={`block bold ${tone}`}>{paymentStatusLabel[p.status]}</small>}
+      <span class="end column tight">
+        <span class={"mono" + (!sent && landed ? " green-text" : "")}>{(sent ? "−" : "+") + PayMath.format(p.amount)}</span>
+        {!landed && <span class={`tag ${tone}`}>{paymentStatusLabel[p.status]}</span>}
       </span>
     </button>
   );

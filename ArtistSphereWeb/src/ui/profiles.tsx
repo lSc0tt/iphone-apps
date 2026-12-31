@@ -1,16 +1,16 @@
 // Profiles (Instagram-style pages), the profile editors, reviews, and an artist pitching a venue.
 // The web version of ui/Profiles.kt.
 
-import { stageBackground } from "../logic/stage";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import {
-  BadgeCheck, Ban, Camera, CalendarCheck, Eye, EyeOff, Flag, Globe, Grid3x3, Info, Mail, Phone, Plus, Send, Star, SquareUser, Tag, Ticket,
-  Trash2, AudioLines, Music, CirclePlay, UserPlus, Users, UserX,
+  BadgeCheck, Ban, Camera, CalendarCheck, Eye, EyeOff, Flag, Globe, Mail, Phone, Plus, Send, Star, SquareUser, Tag, Ticket,
+  Trash2, AudioLines, Music as MusicIcon, CirclePlay, UserPlus, Users, UserX,
 } from "lucide-preact";
 import {
-  type ArtistProfile, type Booking, type LabelProfile, type PortfolioItem, type Role, type Service, type VenueProfile, ARTIST_KINDS, isPerformer, Links, MESSAGE_MAX,
-  Portfolio, otherName, VENUE_KINDS, artistKindLabel, artistProblems, newService, preparedArtist, preparedVenue,
+  type ArtistProfile, type Booking, type LabelProfile, type PortfolioItem, type Role, type Service, type Track, type VenueProfile, Links, MESSAGE_MAX,
+  Music, isPerformerArtist, rolesLabel, rolesOf, withRoles,
+  Portfolio, otherName, VENUE_KINDS, artistProblems, newService, preparedArtist, preparedVenue,
   venueKindLabel, venueProblems, Demo, LABEL_DEMO_NOTES_LENGTH, LABEL_KINDS, LABEL_MAX_ROSTER, books, labelKindLabel, labelProblems,
   preparedLabel, roleLabel, searchKey,
 } from "../logic/market";
@@ -37,6 +37,7 @@ import { CityRow, PersonRow, PlaceCard, PlacePicker, PortfolioEditor, PortfolioS
 import { ComposeScreen, PostDetail } from "./feed";
 import { BookingRequestForm, ChatOpener } from "./bookings";
 import { ProfileEventsTab } from "./tickets";
+import { MusicEditor, MusicList, RolePicker } from "./music";
 
 // MARK: Shared pieces
 
@@ -84,6 +85,7 @@ export function ArtistProfileEditor({ uid, start, onSaved }: { uid: string; star
   const nav = useNav();
   const [p, setP] = useState(start);
   const [uploaded] = useState<PortfolioItem[]>([]);
+  const [uploadedTracks] = useState<Track[]>([]);
   const [uploading, setUploading] = useState(false);
   const [busy, run] = useBusy();
   const set = (x: Partial<ArtistProfile>) => setP((a) => ({ ...a, ...x }));
@@ -92,6 +94,7 @@ export function ArtistProfileEditor({ uid, start, onSaved }: { uid: string; star
 
   const cancel = () => {
     if (uploaded.length) void Uploads.deleteFiles([...uploaded], uid);
+    if (uploadedTracks.length) void Uploads.deleteTrackFiles([...uploadedTracks], uid);
     nav.pop();
   };
   const save = async () => {
@@ -101,21 +104,25 @@ export function ArtistProfileEditor({ uid, start, onSaved }: { uid: string; star
       const saved = preparedArtist(p, uid);
       await Market.saveArtist(p, uid);
       void Uploads.deleteFiles(Portfolio.removed([...(start.portfolio ?? []), ...uploaded], saved.portfolio ?? []), uid);
+      void Uploads.deleteTrackFiles(Music.removed([...(start.tracks ?? []), ...uploadedTracks], saved.tracks ?? []), uid);
       onSaved(saved);
       nav.pop();
     }, "Almost there");
   };
+  const performer = isPerformerArtist(p);
 
   return (
     <FormScreen title="Your artist profile" confirm="Save" busy={busy} confirmEnabled={!uploading} onCancel={cancel} onConfirm={save}>
       <PhotoRow url={p.photoURL} name={p.name} uid={uid} onChange={(u) => set({ photoURL: u })} />
-      <Field value={p.name} onInput={(v) => set({ name: v })} label={isPerformer(p.kind) ? "Artist or band name" : "Your name or business name"} max={80} />
-      <Picker label="I'm a" options={ARTIST_KINDS.map((k) => k[0])} selected={p.kind} text={artistKindLabel} onSelect={(k) => set({ kind: k })} />
+      <Field value={p.name} onInput={(v) => set({ name: v })} label={performer ? "Artist or band name" : "Your name or business name"} max={80} />
+      <RolePicker roles={rolesOf(p)} onChange={(r) => setP((a) => withRoles(a, r))} />
       <CityRow label="City you're based in" city={p.city} picked={(c) => set({ city: c })} />
-      {(isPerformer(p.kind) || p.genres.length > 0) && <GenrePicker genres={p.genres} onChange={(g) => set({ genres: g })} />}
+      {(performer || p.genres.length > 0) && <GenrePicker genres={p.genres} onChange={(g) => set({ genres: g })} />}
       <SectionTitle>About</SectionTitle>
       <Field value={p.bio} onInput={(v) => set({ bio: v })} label="Bio" multiline rows={4} max={2000} />
-      <PortfolioEditor items={work} onChange={(w) => set({ portfolio: w })} uid={uid} role="artist" onBusy={setUploading} onUploaded={(i) => uploaded.push(i)} />
+      <MusicEditor tracks={p.tracks ?? []} onChange={(t) => set({ tracks: t })} uid={uid} onBusy={setUploading} onUploaded={(t) => uploadedTracks.push(t)} />
+      {/* Photos and videos go in posts now; ones added here before can still be removed. */}
+      {work.length > 0 && <PortfolioEditor items={work} onChange={(w) => set({ portfolio: w })} uid={uid} role="artist" canAdd={false} onBusy={setUploading} onUploaded={(i) => uploaded.push(i)} />}
       <SectionTitle>Services and prices</SectionTitle>
       {p.services.map((s, i) => (
         <div class="row">
@@ -228,9 +235,10 @@ export function ArtistProfileView({ artist, onEdit, extraActions }: { artist: Ar
   const links = [Links.instagram(artist.instagram), Links.url(artist.soundcloud), Links.url(artist.spotify), Links.url(artist.youtube), Links.url(artist.website)];
   return (
     <ProfilePage
-      identity={id} title={artist.name} subtitle={[artistKindLabel(artist.kind), artist.city].filter(Boolean).join(" · ")}
+      identity={id} title={artist.name} subtitle={[rolesLabel(artist), artist.city].filter(Boolean).join(" · ")}
       headline={artist.minPrice > 0 ? `From ${money(artist.minPrice)}` : ""} bio={artist.bio} genres={artist.genres}
-      work={artist.portfolio ?? []} workTitle="Work"
+      work={artist.portfolio ?? []} workTitle="Work" music={artist.tracks ?? []}
+      live={artist.published && artist.services.length > 0 ? "Taking bookings" : null}
       topActions={<>{extraActions}{!isMine && <ReportBlockMenu target={artist.id} kind="artist" name={artist.name} onBlocked={() => nav.pop()} />}</>}
       actions={(stats, setStats) => isMine ? (onEdit && (
         <OwnProfileButtons edit="Edit profile" listed={artist.published} text={["Listed in venue searches", "Hidden from venue searches"]} onEdit={onEdit}
@@ -259,7 +267,7 @@ export function ArtistProfileView({ artist, onEdit, extraActions }: { artist: Ar
         <AboutSection title="Listen and follow">
           <LinkRow title="Instagram" icon={<Camera size={18} />} url={links[0]} />
           <LinkRow title="SoundCloud" icon={<AudioLines size={18} />} url={links[1]} />
-          <LinkRow title="Spotify" icon={<Music size={18} />} url={links[2]} />
+          <LinkRow title="Spotify" icon={<MusicIcon size={18} />} url={links[2]} />
           <LinkRow title="YouTube" icon={<CirclePlay size={18} />} url={links[3]} />
           <LinkRow title="Website" icon={<Globe size={18} />} url={links[4]} />
         </AboutSection>
@@ -339,16 +347,17 @@ function OwnProfileButtons({ edit, listed, text, onEdit, onCompose }: { edit: st
   );
 }
 
-const TAB_ICONS: Record<ProfileTab, ComponentChildren> = {
-  about: <Info size={20} />, posts: <Grid3x3 size={20} />, events: <Ticket size={20} />, services: <Tag size={20} />,
-  reviews: <Star size={20} />, tagged: <SquareUser size={20} />,
-};
-
-/** An Instagram-style profile: photo and counts, name and bio, buttons, the Work strip, then tabs. */
+/**
+ * An Instagram-style profile in the v2 design boards' look (board 6), like the iPhone's ProfilePage: a lit
+ * magenta/pink/cyan header with the name huge and faded across it, the avatar with a cyan ring when `live`
+ * ("Taking bookings", "Taking demos"), mono readouts, compact buttons, Music and Work, then labelled tabs
+ * with a pink underline.
+ */
 function ProfilePage(p: {
   identity: Identity; title: string; subtitle: string; headline: string; bio: string; genres: string[]; work: PortfolioItem[];
   workTitle: string; topActions: ComponentChildren; services: ComponentChildren | null; about: ComponentChildren;
   actions: (s: ProfileStats, set: (s: ProfileStats) => void) => ComponentChildren;
+  live?: string | null; music?: Track[];
 }) {
   const nav = useNav();
   const blocked = useStore(blockedStore);
@@ -367,46 +376,50 @@ function ProfilePage(p: {
     ...s, posts: s.posts.filter((x) => x.id !== id), tagged: s.tagged.filter((x) => x.id !== id),
     postCount: s.posts.some((x) => x.id === id) ? Math.max(0, s.postCount - 1) : s.postCount,
   }));
-  const count = (n: number, one: string, many: string, onClick: () => void) => (
-    <button class="count" onClick={onClick}><b>{stats.loaded ? n : "–"}</b><small>{n === 1 ? one : many}</small></button>
+  // Short mono readouts instead of a paragraph, each one clickable.
+  const readout = (n: number, one: string, many: string, onClick: () => void) => (
+    <button class="readout" onClick={onClick} aria-label={`${n} ${n === 1 ? one : many}`}>{stats.loaded ? n : "–"} {(n === 1 ? one : many).toUpperCase()}</button>
   );
+  // Their first work photo (for a venue with none, its picture).
+  const cover = p.work.find((w) => w.kind === "photo")?.url ?? (p.identity.role === "venue" && p.identity.photoURL ? p.identity.photoURL : null);
+  const music = p.music ?? [];
 
   return (
     <Screen title={p.title} actions={p.topActions}>
-      {/* A band across the top: their first photo of their work, or their stage-light art. */}
-      <div class="profile-cover" style={{ background: stageBackground(p.identity.name) }} aria-hidden="true">
-        {(() => { const ph = p.work.find((w) => w.kind === "photo"); return ph ? <img src={ph.url} alt="" loading="lazy" /> : null; })()}
+      {/* A lit wash with the name huge and faded across it, over their photo, fading into black. */}
+      <div class="profile-cover v2" aria-hidden="true">
+        {cover && <img src={cover} alt="" loading="lazy" />}
+        <span class="cover-name">{p.identity.name.toUpperCase()}</span>
       </div>
       <div class="profile-head">
-        <div class="profile-top">
-          <Avatar url={p.identity.photoURL} name={p.identity.name} size={86} />
-          {count(stats.postCount, "post", "posts", () => tab("posts"))}
-          {count(stats.followers, "follower", "followers", () => nav.push(() => <FollowList uid={p.identity.uid} followers />))}
-          {count(stats.following, "following", "following", () => nav.push(() => <FollowList uid={p.identity.uid} followers={false} />))}
-        </div>
+        <div class={"profile-avatar" + (p.live ? " live" : "")}><Avatar url={p.identity.photoURL} name={p.identity.name} size={88} /></div>
         <div class="profile-info">
-          <b>{p.identity.name}</b>
+          <div class="name-row">
+            <b class="profile-name">{p.identity.name}</b>
+            {p.live && <span class="live-tag">{p.live.toUpperCase()}</span>}
+          </div>
           {p.subtitle && <small class="muted">{p.subtitle}</small>}
-          {r.count > 0 && (
-            <button class="plain left rating" onClick={() => tab("reviews")}>
-              <Star size={15} fill="currentColor" class="gold" /> {r.short} · {r.count === 1 ? "1 review" : `${r.count} reviews`}
-            </button>
-          )}
+          <div class="readouts">
+            {readout(stats.postCount, "post", "posts", () => tab("posts"))}
+            {readout(stats.followers, "follower", "followers", () => nav.push(() => <FollowList uid={p.identity.uid} followers />))}
+            {readout(stats.following, "following", "following", () => nav.push(() => <FollowList uid={p.identity.uid} followers={false} />))}
+            {r.count > 0 && <button class="readout cyan" onClick={() => tab("reviews")} aria-label={`${r.short} stars from ${r.count} reviews`}>{r.short} RATING</button>}
+          </div>
           {record && (
             <small class="muted row-plain" aria-label={`Track record: ${record}`}><BadgeCheck size={15} /> {record}</small>
           )}
-          {p.headline && <b class="small">{p.headline}</b>}
+          {p.headline && <span class="profile-headline">{p.headline}</span>}
           {p.bio && <p class={"bio pre" + (bioOpen ? "" : " clamp")} onClick={() => setBioOpen(!bioOpen)}>{p.bio}</p>}
           {p.genres.length > 0 && <GenreTags genres={p.genres} />}
         </div>
-        {p.actions(stats, setStats)}
+        {/* Compact buttons (Edit profile, New post, Follow, Message, Send a demo, Request a booking). */}
+        <div class="compact-buttons">{p.actions(stats, setStats)}</div>
+        {music.length > 0 && (<div><b class="small">Music</b><MusicList tracks={music} /></div>)}
         {p.work.length > 0 && (<><b class="small">{p.workTitle}</b><PortfolioStrip items={p.work} /></>)}
       </div>
-      <div class="profile-tabs" role="tablist">
+      <div class="profile-tabs v2" role="tablist">
         {shownTabs(p.services != null).map(([t, label]) => (
-          <button role="tab" aria-selected={stats.tab === t} aria-label={label} title={label} class={stats.tab === t ? "on" : ""} onClick={() => tab(t)}>
-            {TAB_ICONS[t]}<span>{label}</span>
-          </button>
+          <button role="tab" aria-selected={stats.tab === t} class={stats.tab === t ? "on" : ""} onClick={() => tab(t)}>{label}</button>
         ))}
       </div>
       {stats.tab === "posts" && (
@@ -666,6 +679,7 @@ export function LabelProfileView({ label, onEdit, extraActions }: { label: Label
   return (
     <ProfilePage
       identity={id} title={label.name} subtitle={[labelKindLabel(label.kind), label.city].filter(Boolean).join(" · ")}
+      live={label.acceptingDemos && !label.unclaimed ? "Taking demos" : null}
       headline={label.roster.length === 0 ? "" : label.roster.length === 1 ? "1 artist" : `${label.roster.length} artists`}
       bio={label.about} genres={label.genres} work={label.portfolio ?? []} workTitle="Releases and nights"
       topActions={<>{extraActions}{!isMine && <ReportBlockMenu target={label.id} kind="label" name={label.name} onBlocked={() => nav.pop()} />}</>}
@@ -696,7 +710,7 @@ export function LabelProfileView({ label, onEdit, extraActions }: { label: Label
             <LinkRow title={label.email} icon={<Mail size={18} />} url={GigPlan.emailURL(label.email)} />
             <LinkRow title="Instagram" icon={<Camera size={18} />} url={Links.instagram(label.instagram)} />
             <LinkRow title="SoundCloud" icon={<AudioLines size={18} />} url={Links.url(label.soundcloud)} />
-            <LinkRow title="Spotify" icon={<Music size={18} />} url={Links.url(label.spotify)} />
+            <LinkRow title="Spotify" icon={<MusicIcon size={18} />} url={Links.url(label.spotify)} />
             <LinkRow title="Website" icon={<Globe size={18} />} url={Links.url(label.website)} />
           </AboutSection>
         </>

@@ -530,7 +530,7 @@ export function MyTicketsScreen() {
   }, []);
   const [upcoming, past] = sortOrders(orders ?? []);
   return (
-    <Screen title="Your tickets">
+    <Screen title="Your tickets" tabRoot>
       <div class="pad column">
         {orders == null ? <Loading /> : orders.length === 0 && (
           <Empty title="No tickets yet" icon={<TicketIcon size={40} />} detail={error ?? "Tickets you buy from an artist's or venue's Events tab show up here, ready to scan at the door."} />

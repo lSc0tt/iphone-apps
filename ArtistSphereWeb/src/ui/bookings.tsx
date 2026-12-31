@@ -7,7 +7,7 @@ import {
 } from "lucide-preact";
 import {
   type ArtistKind, type ArtistProfile, type Booking, type BookingAction, type Message, type Service, type VenueProfile,
-  ARTIST_KINDS, BookingRules, GENRES, MESSAGE_MAX, VENUE_KINDS, artistKindLabel, hasProfile, isPerformer, roleLabel,
+  ARTIST_KINDS, BookingRules, GENRES, MESSAGE_MAX, VENUE_KINDS, artistKindLabel, hasProfile, isPerformer, roleLabel, rolesLabel,
   bookingStatusLabel, filterArtists, filterVenues, isOpen, otherName, otherParty, searchKey, venueKindLabel, venueProblems, waitingOn,
 } from "../logic/market";
 import { PayMath, PayRules, money, priceText } from "../logic/payments";
@@ -96,7 +96,7 @@ export function DiscoverScreen() {
     if (onMap && !MapView) void import("./map").then((m) => setMapView(() => m.default)).catch((e) => { setError(friendly(e)); setOnMap(false); });
   }, [onMap]);
   return (
-    <Screen title="Discover" back={false}
+    <Screen title="Discover" back={false} tabRoot
       left={tab !== "labels" ? <button class="text-btn" onClick={openFilter}><SlidersHorizontal size={18} /> {n > 0 ? `Filter (${n})` : "Filter"}</button> : undefined}>
       <div class="pad column">
         {fan && (
@@ -140,7 +140,7 @@ export function DiscoverScreen() {
         <>
           {shownArtists.length === 0 && (loading ? <Loading /> : <Empty title="No artists found" icon={<Music size={40} />} detail={error ?? "Try changing the filter or search."} />)}
           <div class="list">{shownArtists[0] && (() => { const a = shownArtists[0]; return <FeatureCard title={a.name} url={a.photoURL} tag="Featured"
-            subtitle={[artistKindLabel(a.kind), a.city, a.minPrice > 0 ? `from ${money(a.minPrice)}` : ""].filter(Boolean).join(" · ")} onClick={() => nav.push(() => <ArtistProfileView artist={a} />)} />; })()}
+            subtitle={[rolesLabel(a), a.city, a.minPrice > 0 ? `from ${money(a.minPrice)}` : ""].filter(Boolean).join(" · ")} onClick={() => nav.push(() => <ArtistProfileView artist={a} />)} />; })()}
             {shownArtists.slice(1).map((a) => <ArtistRow a={a} onClick={() => nav.push(() => <ArtistProfileView artist={a} />)} />)}</div>
         </>
       )}
@@ -282,7 +282,7 @@ function ArtistRow({ a, onClick }: { a: ArtistProfile; onClick: () => void }) {
       <Thumb url={a.photoURL} name={a.name} />
       <span class="grow">
         <b>{a.name}</b>
-        <small class="muted block">{[artistKindLabel(a.kind), a.city].filter(Boolean).join(" · ")}</small>
+        <small class="muted block">{[rolesLabel(a), a.city].filter(Boolean).join(" · ")}</small>
         <small class="muted block">{a.genres.slice(0, 3).join(", ")}</small>
       </span>
       {a.minPrice > 0 && <span class="end"><small class="muted block">from</small><b>{money(a.minPrice)}</b></span>}
@@ -400,7 +400,7 @@ export function BookingsList({ asTab, actions }: { asTab?: boolean; actions?: Co
   const booked = list.filter((b) => b.status === "accepted" && b.date >= today);
   const rest = list.filter((b) => !isOpen(b.status) && !booked.includes(b));
   return (
-    <Screen title="Requests" back={!asTab} actions={actions}>
+    <Screen title="Requests" back={!asTab} actions={actions} tabRoot={asTab}>
       {loaded && list.length === 0 && (
         <Empty title="No booking requests yet" icon={<InboxIcon size={40} />}
           detail={Session.role === "artist" ? "Pitch a venue (Discover tab), answer a gig opening in your feed, or post your open dates. Venues and labels can also find you."
@@ -621,7 +621,7 @@ export function InboxScreen() {
   const key = searchKey(search);
   const list = key ? all.filter((c) => searchKey(`${chatOtherName(c, me)} ${c.lastText}`).includes(key)) : all;
   return (
-    <Screen title="Messages" actions={
+    <Screen title="Messages" tabRoot actions={
       <button class="icon-btn" aria-label="New message" title="New message" onClick={() => nav.push(() => <NewMessageScreen />)}><Plus size={24} /></button>
     }>
       {all.length > 0 && <div class="pad"><SearchField text={search} onInput={setSearch} placeholder="Search messages" /></div>}

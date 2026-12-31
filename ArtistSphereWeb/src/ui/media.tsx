@@ -138,9 +138,11 @@ export function PostTile({ post, onClick }: { post: Post; onClick: () => void })
  * The "Your work" section of a profile editor. Files upload as soon as they're picked; `onUploaded`
  * reports each one so the editor can delete them again if it's cancelled.
  */
-export function PortfolioEditor({ items, onChange, uid, role, onBusy, onUploaded }: {
+export function PortfolioEditor({ items, onChange, uid, role, onBusy, onUploaded, canAdd = true }: {
   items: PortfolioItem[]; onChange: (i: PortfolioItem[]) => void; uid: string; role: Role; onBusy: (b: boolean) => void;
   onUploaded: (i: PortfolioItem) => void;
+  /** False for artists: their photos and videos go in posts now, and "Your music" holds tracks. */
+  canAdd?: boolean;
 }) {
   const [status, setStatus] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -185,7 +187,7 @@ export function PortfolioEditor({ items, onChange, uid, role, onBusy, onUploaded
 
   return (
     <>
-      <SectionTitle>{role === "artist" ? "Your work" : role === "label" ? "Releases and nights" : "Photos and videos"}</SectionTitle>
+      <SectionTitle>{!canAdd ? "Photos and videos" : role === "artist" ? "Your work" : role === "label" ? "Releases and nights" : "Photos and videos"}</SectionTitle>
       {items.map((it, i) => (
         <div class="work-row">
           <WorkThumb item={it} size={60} />
@@ -198,11 +200,11 @@ export function PortfolioEditor({ items, onChange, uid, role, onBusy, onUploaded
         </div>
       ))}
       {status ? (<><p>{status}</p><Progress value={progress} /></>)
-        : room > 0 && <button type="button" class="text-btn icon" onClick={add}><ImagePlus size={18} />{items.length ? "Add more" : "Add photos or videos"}</button>}
-      <Footnote>
+        : canAdd && room > 0 && <button type="button" class="text-btn icon" onClick={add}><ImagePlus size={18} />{items.length ? "Add more" : "Add photos or videos"}</button>}
+      {!canAdd ? <Footnote>Photos and videos now go in your posts. Remove these, or keep them here.</Footnote> : <Footnote>
         Up to {Portfolio.MAX_ITEMS} photos and videos {role === "artist" ? "of you performing" : role === "label" ? "of releases, artwork, your artists and label nights" : "of the room, stage, sound and a busy night"}.
         Videos can be up to {Portfolio.MAX_VIDEO_SECONDS} seconds and are shrunk to 720p.
-      </Footnote>
+      </Footnote>}
     </>
   );
 }
