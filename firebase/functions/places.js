@@ -146,7 +146,9 @@ const TILE_STYLES = {
     { featureType: "road", elementType: "geometry.stroke", stylers: [{ visibility: "off" }] },
     { featureType: "road.highway", elementType: "geometry.fill", stylers: [{ color: "#ff2e93" }] },
     { featureType: "road.arterial", elementType: "geometry.fill", stylers: [{ color: "#e8158c" }] },
-    { featureType: "road.local", elementType: "geometry.fill", stylers: [{ color: "#333333" }] },
+    // Side streets in a dimmer pink (they were dark grey, so zoomed in close between main roads the
+    // map went all black). Still darker than the main roads, so those stand out.
+    { featureType: "road.local", elementType: "geometry.fill", stylers: [{ color: "#a3156a" }] },
     { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
     { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#ffd6ec" }] },
     { featureType: "road", elementType: "labels.text.stroke", stylers: [{ color: "#000000" }] },

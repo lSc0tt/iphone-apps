@@ -863,7 +863,7 @@ private enum GoogleTiles {
     /// Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js).
     static let style = "venues"
     /// Bumped when TILE_STYLES changes, so phones drop map squares saved in the old look.
-    static let version = 4
+    static let version = 5
 
     static func tileURL(z: Int, x: Int, y: Int) -> URL {
         URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)&v=\(version)")!
