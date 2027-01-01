@@ -413,8 +413,9 @@ enum Tagging {
 /// The tabs under a profile's header, like Instagram's grid and tagged tabs, in the order shown.
 /// About (the info tab) is first, on the far left; then posts, events (tickets), services and
 /// reviews. Venues have no services, so they skip that tab. Posts is still the tab a profile opens on.
+/// Saved (the pages you starred) is last and only on your own profile.
 enum ProfileTab: String, CaseIterable, Hashable {
-    case about, posts, events, services, reviews, tagged
+    case about, posts, events, services, reviews, tagged, saved
 
     var icon: String {
         switch self {
@@ -423,6 +424,7 @@ enum ProfileTab: String, CaseIterable, Hashable {
         case .services: return "tag"
         case .reviews: return "star"
         case .tagged: return "person.crop.square"
+        case .saved: return "star"
         case .about: return "info.circle"
         }
     }
@@ -434,14 +436,15 @@ enum ProfileTab: String, CaseIterable, Hashable {
         case .services: return "Services"
         case .reviews: return "Reviews"
         case .tagged: return "Tagged"
+        case .saved: return "Saved"
         case .about: return "About"
         }
     }
 
     /// The tabs a profile shows. Services and prices live inside the Events tab (under the
-    /// tickets), so there's no separate Services tab.
-    static func shown(hasServices: Bool) -> [ProfileTab] {
-        allCases.filter { $0 != .services }
+    /// tickets), so there's no separate Services tab. Saved only shows on your own profile.
+    static func shown(hasServices: Bool, isMine: Bool = false) -> [ProfileTab] {
+        allCases.filter { $0 != .services && ($0 != .saved || isMine) }
     }
 }
 

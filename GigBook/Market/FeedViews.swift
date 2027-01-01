@@ -496,6 +496,13 @@ struct ProfileScreen: View {
             }
         }
         .task {
+            // A place from the map's venue list (saved from its page): rebuilt from the list on the phone.
+            if uid.hasPrefix(VenueProfile.listPrefix) {
+                let id = String(uid.dropFirst(VenueProfile.listPrefix.count))
+                if let p = await NearbyPlace.all().first(where: { $0.id == id }) { venue = VenueProfile(place: p) }
+                loaded = true
+                return
+            }
             switch role {
             case .artist: artist = try? await Market.artist(uid)
             case .label: label = try? await Market.label(uid)

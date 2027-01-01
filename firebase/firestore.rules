@@ -53,6 +53,21 @@ service cloud.firestore {
           && request.resource.data.platform in ['ios', 'android', 'web']
           && request.resource.data.updatedAt == request.time;
       }
+
+      // Pages this account starred (GigBook/Market/SavedProfiles.swift): venues, artists and labels,
+      // keyed by their uid (or "list:<id>" for a place from the map's venue list). Private to the
+      // account. The name, photo and city are a copy so the Saved list shows without loading pages.
+      match /saved/{target} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid
+          && target != uid && target.size() <= 200
+          && request.resource.data.keys().hasOnly(['role', 'name', 'photoURL', 'city', 'savedAt'])
+          && request.resource.data.role in ['artist', 'venue', 'label']
+          && str(request.resource.data.name, 120)
+          && str(request.resource.data.photoURL, 500)
+          && str(request.resource.data.city, 80)
+          && request.resource.data.savedAt == request.time;
+      }
     }
 
     function validService(s) {

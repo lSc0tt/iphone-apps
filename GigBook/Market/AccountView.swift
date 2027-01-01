@@ -117,6 +117,7 @@ struct AccountView: View {
 /// A fan's Profile tab: no public profile, just their city (for Discover) and the account settings.
 struct FanAccountView: View {
     @EnvironmentObject private var session: Session
+    @EnvironmentObject private var saved: SavedModel
 
     var body: some View {
         List { Group {
@@ -125,6 +126,19 @@ struct FanAccountView: View {
                 if let email = Auth.auth().currentUser?.email { LabeledContent("Signed in as", value: email) }
             } footer: {
                 Text("Find venues and artists with the magnifying glass on Home, and buy tickets from their Events tab. Your tickets are in the Tickets tab.")
+            }
+            Section {
+                NavigationLink {
+                    SavedProfilesList()
+                } label: {
+                    LabeledContent {
+                        Text(saved.items.isEmpty ? "" : "\(saved.items.count)")
+                    } label: {
+                        Label("Saved", systemImage: "star")
+                    }
+                }
+            } footer: {
+                Text("Venues, artists and labels you starred. Tap the star at the top of any page to save it.")
             }
             FanCardSection()
             Section {

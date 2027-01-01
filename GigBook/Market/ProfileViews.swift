@@ -417,7 +417,10 @@ struct ArtistProfileView: View {
         .navigationTitle(artist.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !isMine { ReportBlockMenu(target: artist.id, kind: "artist", name: artist.name) }
+            if !isMine {
+                SaveProfileButton(identity: artist.identity)
+                ReportBlockMenu(target: artist.id, kind: "artist", name: artist.name)
+            }
         }
         // Once, not again each time you come back from a post or event (that reload redrew the
         // grid under you and could jump the page). Pull down to refresh.
@@ -699,7 +702,10 @@ struct VenueProfileView: View {
         .navigationTitle(venue.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !isMine && !venue.isFromList { ReportBlockMenu(target: venue.id, kind: "venue", name: venue.name) }
+            if !isMine {
+                SaveProfileButton(identity: venue.identity)
+                if !venue.isFromList { ReportBlockMenu(target: venue.id, kind: "venue", name: venue.name) }
+            }
         }
         // Once, not again each time you come back from a post or event (that reload redrew the
         // grid under you and could jump the page). Pull down to refresh.

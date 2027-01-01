@@ -10,6 +10,7 @@ struct GigBookApp: App {
     @StateObject private var session: Session
     @StateObject private var bookings = BookingsModel()
     @StateObject private var social = SocialModel()
+    @StateObject private var saved = SavedModel()
     @StateObject private var connect = ConnectModel()
     @StateObject private var pay = PayModel()
 
@@ -67,6 +68,7 @@ struct GigBookApp: App {
                 .environmentObject(session)
                 .environmentObject(bookings)
                 .environmentObject(social)
+                .environmentObject(saved)
                 .environmentObject(connect)
                 .environmentObject(pay)
                 .tint(Color.brand)
@@ -164,10 +166,12 @@ struct RootView: View {
                 }
                 connect.start(uid: uid)
                 social.start(uid: uid, role: role)
+                saved.start(uid: uid)
                 Push.start(uid: uid)
             } else {
                 bookings.stop()
                 social.stop()
+                saved.stop()
                 connect.stop()
                 pay.stop()
             }

@@ -206,7 +206,10 @@ struct LabelProfileView: View {
         .navigationTitle(label.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !isMine { ReportBlockMenu(target: label.id, kind: "label", name: label.name) }
+            if !isMine {
+                SaveProfileButton(identity: label.identity)
+                ReportBlockMenu(target: label.id, kind: "label", name: label.name)
+            }
         }
         .task { if !stats.loaded { await stats.load(blocked: session.blocked) } }
         .refreshable { await stats.load(blocked: session.blocked) }

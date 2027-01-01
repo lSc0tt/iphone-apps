@@ -63,7 +63,7 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
     }
 
     private var isMine: Bool { session.uid == identity.uid }
-    private var tabs: [ProfileTab] { ProfileTab.shown(hasServices: services != nil) }
+    private var tabs: [ProfileTab] { ProfileTab.shown(hasServices: services != nil, isMine: isMine) }
 
     var body: some View {
         ScrollView {
@@ -279,6 +279,8 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
             }
         case .reviews:
             reviews
+        case .saved:
+            SavedProfilesList(embedded: true)
         case .about:
             VStack(alignment: .leading, spacing: 16) { about }
                 .frame(maxWidth: .infinity, alignment: .leading)

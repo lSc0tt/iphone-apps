@@ -195,6 +195,7 @@ final class Session: ObservableObject {
         }
         // Firestore doesn't delete subcollections with their document, so the push list goes first.
         await Push.forgetAll(uid: uid)
+        await SavedModel.forgetAll(uid: uid)
         try await Backend.db.collection("users").document(uid).delete()
         try await user.delete()
         chosenRole = nil
