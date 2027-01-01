@@ -263,17 +263,36 @@ export function ArtistProfileView({ artist, onEdit, extraActions }: { artist: Ar
           ))}
         </AboutSection>
       )}
-      about={links.some(Boolean) ? (
-        <AboutSection title="Listen and follow">
-          <LinkRow title="Instagram" icon={<Camera size={18} />} url={links[0]} />
-          <LinkRow title="SoundCloud" icon={<AudioLines size={18} />} url={links[1]} />
-          <LinkRow title="Spotify" icon={<MusicIcon size={18} />} url={links[2]} />
-          <LinkRow title="YouTube" icon={<CirclePlay size={18} />} url={links[3]} />
-          <LinkRow title="Website" icon={<Globe size={18} />} url={links[4]} />
-        </AboutSection>
-      ) : <Footnote>Nothing here yet.</Footnote>}
+      about={(() => {
+        // Everything filled in under Edit profile.
+        const details = detailRows([
+          ["What they do", rolesLabel(artist)], ["Based in", artist.city], ["Genres", artist.genres.join(", ")],
+          ["Starting price", artist.minPrice > 0 ? money(artist.minPrice) : ""],
+        ]);
+        const empty = !artist.bio.trim() && details.length === 0 && !links.some(Boolean);
+        return empty ? <Footnote>{isMine ? "Add a bio, genres and links in Edit profile and they show up here." : "Nothing here yet."}</Footnote> : (
+          <>
+            {artist.bio.trim() && <AboutSection title="Bio"><p class="pre">{artist.bio}</p></AboutSection>}
+            {details.length > 0 && <AboutSection title="Details">{details}</AboutSection>}
+            {links.some(Boolean) && (
+              <AboutSection title="Listen and follow">
+                <LinkRow title="Instagram" icon={<Camera size={18} />} url={links[0]} />
+                <LinkRow title="SoundCloud" icon={<AudioLines size={18} />} url={links[1]} />
+                <LinkRow title="Spotify" icon={<MusicIcon size={18} />} url={links[2]} />
+                <LinkRow title="YouTube" icon={<CirclePlay size={18} />} url={links[3]} />
+                <LinkRow title="Website" icon={<Globe size={18} />} url={links[4]} />
+              </AboutSection>
+            )}
+          </>
+        );
+      })()}
     />
   );
+}
+
+/** Label-and-value lines for an About card, skipping the empty ones. */
+function detailRows(rows: (readonly [string, string])[]) {
+  return rows.filter(([, v]) => v.trim()).map(([k, v]) => <div><small class="muted block">{k}</small><span class="pre">{v}</span></div>);
 }
 
 /** A venue's page, with its contact details and location under About. */
@@ -293,8 +312,10 @@ export function VenueProfileView({ venue, onEdit, extraActions }: { venue: Venue
   const isMine = Session.me === venue.id;
   const id = venueIdentity(venue);
   const place = placeOfVenue(venue);
-  const details = ([["Stage", venue.stage], ["Sound system", venue.soundSystem], ["Backline", venue.backline], ["Music nights", venue.hours], ["Typical pay", venue.typicalPay]] as const)
-    .filter(([, v]) => v);
+  const details = detailRows([
+    ["Type", venueKindLabel(venue.kind)], ["Capacity", venue.capacity > 0 ? String(venue.capacity) : ""], ["Genres", venue.genres.join(", ")],
+    ["Stage", venue.stage], ["Sound system", venue.soundSystem], ["Backline", venue.backline], ["Music nights", venue.hours], ["Typical pay", venue.typicalPay],
+  ]);
   return (
     <ProfilePage
       identity={id} title={venue.name} subtitle={[venueKindLabel(venue.kind), venue.city].filter(Boolean).join(" · ")}
@@ -315,13 +336,10 @@ export function VenueProfileView({ venue, onEdit, extraActions }: { venue: Venue
       services={null}
       about={
         <>
+          {venue.about.trim() && <AboutSection title="About the room"><p class="pre">{venue.about}</p></AboutSection>}
           {place ? <AboutSection title="Where"><PlaceCard place={place} /></AboutSection>
             : venue.address && <AboutSection title="Where"><p>{venue.address}</p></AboutSection>}
-          {details.length > 0 && (
-            <AboutSection title="Details">
-              {details.map(([k, v]) => <div><small class="muted block">{k}</small><span class="pre">{v}</span></div>)}
-            </AboutSection>
-          )}
+          {details.length > 0 && <AboutSection title="Details">{details}</AboutSection>}
           <AboutSection title="Contact">
             {venue.contactName && <LabeledRow label="Booking" value={venue.contactName} />}
             <LinkRow title={venue.phone} icon={<Phone size={18} />} url={GigPlan.phoneURL(venue.phone)} />
@@ -699,6 +717,11 @@ export function LabelProfileView({ label, onEdit, extraActions }: { label: Label
       services={null}
       about={
         <>
+          {label.about.trim() && <AboutSection title="About the label"><p class="pre">{label.about}</p></AboutSection>}
+          {(() => {
+            const details = detailRows([["Type", labelKindLabel(label.kind)], ["Based in", label.city], ["Genres", label.genres.join(", ")]]);
+            return details.length > 0 && <AboutSection title="Details">{details}</AboutSection>;
+          })()}
           <AboutSection title="Demos">
             <b class={label.acceptingDemos ? "ok" : "muted"}>{label.acceptingDemos ? "Accepting demos" : "Not taking demos right now"}</b>
             {label.acceptingDemos && label.demoNotes && <p class="pre">{label.demoNotes}</p>}
