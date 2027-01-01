@@ -70,6 +70,33 @@ struct Stars: View {
     }
 }
 
+/// A profile's average out of 5, as five stars with halves ("star.leadinghalf.filled"). With no
+/// reviews yet it's five empty stars.
+struct RatingStars: View {
+    let rating: RatingSummary
+    var font: Font = .caption
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(1...5, id: \.self) { i in
+                Image(systemName: symbol(i))
+            }
+        }
+        .font(font)
+        .foregroundStyle(.yellow)
+        .accessibilityElement()
+        .accessibilityLabel(rating.count == 0 ? "No reviews yet" : "\(rating.short) out of 5 stars from \(rating.count) \(rating.count == 1 ? "review" : "reviews")")
+    }
+
+    private func symbol(_ i: Int) -> String {
+        guard rating.count > 0 else { return "star" }
+        let halves = Int((rating.average * 2).rounded()) // nearest half star
+        if halves >= i * 2 { return "star.fill" }
+        if halves == i * 2 - 1 { return "star.leadinghalf.filled" }
+        return "star"
+    }
+}
+
 struct ReviewRow: View {
     let review: Review
     @EnvironmentObject private var session: Session

@@ -141,13 +141,17 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
             count(stats.postCount, one: "post", many: "posts") { stats.tab = .posts }
             count(stats.followers, one: "follower", many: "followers") { stats.showing = .followers }
             count(stats.followingCount, one: "following", many: "following") { stats.showing = .following }
+            // Always shown, out of 5: empty stars until the first review.
             let r = stats.rating
-            if r.count > 0 {
-                Button { stats.tab = .reviews } label: {
-                    Text("\(r.short) RATING").foregroundStyle(Color.laserCyan)
+            Button { stats.tab = .reviews } label: {
+                HStack(spacing: 6) {
+                    RatingStars(rating: r, font: .system(size: 11))
+                    Text(r.count == 0 ? "NO REVIEWS" : "\(r.short) (\(r.count))").foregroundStyle(Color.laserCyan)
                 }
-                .accessibilityLabel("\(r.short) stars from \(r.count) reviews")
+                .contentShape(Rectangle())
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(r.count == 0 ? "No reviews yet" : "\(r.short) out of 5 stars from \(r.count) reviews")
         }
         .font(.mono(13, .semibold, relativeTo: .footnote))
         .lineLimit(1)
@@ -284,15 +288,27 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
 
     @ViewBuilder private var reviews: some View {
         if stats.reviews.isEmpty {
-            ContentUnavailableView(stats.loaded ? "No reviews yet" : "Loading…", systemImage: "star",
-                                   description: Text("Reviews come from artists and venues after a gig booked on Artist Sphere."))
-                .padding(.top, 20)
+            // The star system with nothing in it yet: five empty stars, out of 5.
+            VStack(spacing: 10) {
+                RatingStars(rating: RatingSummary([]), font: .system(size: 30))
+                Text(stats.loaded ? "No reviews yet" : "Loading…").font(.ui(.headline))
+                Text("Ratings are out of 5 stars. Artists and venues rate each other here after a gig booked on Artist Sphere.")
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Color.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.top, 36)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 let r = stats.rating
-                Text("\(r.short) ★ from \(r.count) \(r.count == 1 ? "review" : "reviews")")
-                    .font(.ui(.headline))
-                    .padding([.horizontal, .top])
+                HStack(spacing: 8) {
+                    RatingStars(rating: r, font: .ui(.headline))
+                    Text("\(r.short) out of 5 · \(r.count) \(r.count == 1 ? "review" : "reviews")")
+                        .font(.ui(.headline))
+                }
+                .padding([.horizontal, .top])
                 Text("Every review comes from a gig booked and played through Artist Sphere.")
                     .font(.ui(.caption))
                     .foregroundStyle(Color.textSecondary)

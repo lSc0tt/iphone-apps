@@ -8,7 +8,7 @@ import SwiftUI
 ///
 /// For a place from the app's saved venue list (`place`), everything shown is already on the
 /// phone (name, kind, address, phone, website, Instagram, Facebook), so opening a card costs
-/// nothing. "Open in Google Maps" is a plain link to Google Maps' own app or site, which is free.
+/// nothing. "View venue" opens a page for it in the app, made on the phone (VenueProfile(place:)).
 struct VenuePinCard: View {
     /// What we already know from the map.
     let title: String
@@ -18,7 +18,7 @@ struct VenuePinCard: View {
     var venue: VenueProfile? = nil
     /// A place from the saved venue list (Resources/venues-us.json), or nil for an Artist Sphere venue.
     var place: NearbyPlace? = nil
-    /// Opens the Artist Sphere venue's profile.
+    /// Opens the venue's page (an Artist Sphere venue's profile, or one made from the saved place).
     var onOpenVenue: (VenueProfile) -> Void = { _ in }
 
     @Environment(\.openURL) private var openURL
@@ -177,11 +177,10 @@ struct VenuePinCard: View {
                 }
                 .buttonStyle(.brand)
             }
-            if let venue {
-                Button { onOpenVenue(venue) } label: { Label("View venue", systemImage: "building.2").frame(maxWidth: .infinity) }
-                    .buttonStyle(canAsk ? BrandButtonStyle(outline: true) : BrandButtonStyle())
-            } else if let u = place?.mapsURL {
-                Button { openURL(u) } label: { Label("Open in Google Maps", systemImage: "arrow.up.right.square").frame(maxWidth: .infinity) }
+            // Every pin opens a venue page in the app (its map is under About), whether or not the
+            // place is on Artist Sphere.
+            if let page = venue ?? place.map(VenueProfile.init(place:)) {
+                Button { onOpenVenue(page) } label: { Label("View venue", systemImage: "building.2").frame(maxWidth: .infinity) }
                     .buttonStyle(canAsk ? BrandButtonStyle(outline: true) : BrandButtonStyle())
             }
             HStack(spacing: 12) {

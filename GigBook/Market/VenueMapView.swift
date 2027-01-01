@@ -193,8 +193,11 @@ struct VenueMapView: View {
             }
             .id(s)
         } else if let s = selection, let pin, let p = pin.place {
-            VenuePinCard(title: p.name, subtitle: p.type, booked: pin.booked, place: p)
-                .id(s)
+            VenuePinCard(title: p.name, subtitle: p.type, booked: pin.booked, place: p) { venue in
+                selection = nil
+                openVenue = venue
+            }
+            .id(s)
         }
     }
 
@@ -281,16 +284,44 @@ struct NearbyPlace: Identifiable, Equatable, Sendable {
 
     var address: String { [street, city, state].filter { !$0.isEmpty }.joined(separator: ", ") }
 
-    /// Opens the place in Google Maps (directions, hours, photos). A plain link: free.
-    var mapsURL: URL? {
-        var c = URLComponents(string: "https://www.google.com/maps/search/")!
-        c.queryItems = [URLQueryItem(name: "api", value: "1"),
-                        URLQueryItem(name: "query", value: [name, address.isEmpty ? "\(latitude),\(longitude)" : address].joined(separator: ", "))]
-        return c.url
-    }
-
     /// Every place in the saved list, read once (in the background) and kept in memory.
     static func all() async -> [NearbyPlace] { await LocalVenues.shared.places() }
+}
+
+extension VenueProfile {
+    /// A venue page for a place from the saved venue list that isn't on Artist Sphere, so every pin's
+    /// "View venue" opens a page (with the map under About) instead of leaving the app. It's only
+    /// made on the phone, never saved; it shows as unclaimed (no follow, message or request buttons).
+    init(place p: NearbyPlace) {
+        self.init()
+        id = Self.listPrefix + p.id
+        name = p.name
+        kind = Self.kind(forListType: p.type)
+        address = p.street
+        city = p.city
+        latitude = p.latitude
+        longitude = p.longitude
+        phone = p.phone
+        website = p.website
+        instagram = p.instagram
+        unclaimed = true
+    }
+
+    static let listPrefix = "list:"
+    /// Made from the saved venue list on the phone: no account, nothing to report or block.
+    var isFromList: Bool { id.hasPrefix(Self.listPrefix) }
+
+    /// The saved list's kinds of place (TYPES in tools/osm-venues.mjs) as the app's venue types.
+    static func kind(forListType t: String) -> VenueKind {
+        switch t {
+        case "Night club", "Dance hall": return .club
+        case "Theater", "Concert hall", "Comedy club": return .theater
+        case "Live music venue", "Event venue", "Live music": return .eventSpace
+        case "Brewery": return .brewery
+        case "Restaurant · Live music", "Cafe · Live music": return .restaurant
+        default: return .bar // Bar, Pub, Beer garden, Karaoke
+        }
+    }
 }
 
 /// Reads Resources/venues-us.json once. Format: tools/osm-venues.mjs.
