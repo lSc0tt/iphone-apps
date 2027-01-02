@@ -69,7 +69,7 @@ object Places {
     /** Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js), like the iPhone. */
     const val STYLE = "venues"
     /** Bumped with the iPhone's GoogleTiles.version when TILE_STYLES changes, so old map squares aren't reused. */
-    const val STYLE_VERSION = 5
+    const val STYLE_VERSION = 6
 
     fun tileURL(z: Int, x: Int, y: Int) = "$TILES/$z/$x/$y?style=$STYLE&v=$STYLE_VERSION"
 

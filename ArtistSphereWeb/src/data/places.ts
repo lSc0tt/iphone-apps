@@ -36,7 +36,7 @@ const TILES = location.hostname === "localhost" || location.hostname === "127.0.
 /** Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js), like
  * the iPhone. The version is bumped with the iPhone's when TILE_STYLES changes. */
 const STYLE = "venues";
-const STYLE_VERSION = 5;
+const STYLE_VERSION = 6;
 
 /** What the venue map's tapped-pin card shows about a place on Google Maps (placeDetails in
  * firebase/functions/places.js). Photo links carry no API key. Same as the iPhone PlaceDetails. */
