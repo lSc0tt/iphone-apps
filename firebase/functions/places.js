@@ -144,11 +144,13 @@ const TILE_STYLES = {
     { featureType: "water", elementType: "geometry", stylers: [{ color: "#0b0b0c" }] },
     { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#c9c3c6" }] },
     { featureType: "road", elementType: "geometry.stroke", stylers: [{ visibility: "off" }] },
+    // Every road pink, whatever Google files it under (the black "geometry" rule above otherwise
+    // catches any road type not named below, so zoomed in close some streets went black).
+    { featureType: "road", elementType: "geometry.fill", stylers: [{ color: "#e8158c" }] },
     { featureType: "road.highway", elementType: "geometry.fill", stylers: [{ color: "#ff2e93" }] },
-    { featureType: "road.arterial", elementType: "geometry.fill", stylers: [{ color: "#e8158c" }] },
-    // Side streets in a dimmer pink (they were dark grey, so zoomed in close between main roads the
-    // map went all black). Still darker than the main roads, so those stand out.
-    { featureType: "road.local", elementType: "geometry.fill", stylers: [{ color: "#a3156a" }] },
+    { featureType: "road.arterial", elementType: "geometry.fill", stylers: [{ color: "#f01a8f" }] },
+    // Side streets fully pink too, a touch deeper than the main roads so those still stand out.
+    { featureType: "road.local", elementType: "geometry.fill", stylers: [{ color: "#e8158c" }] },
     { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
     { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#ffd6ec" }] },
     { featureType: "road", elementType: "labels.text.stroke", stylers: [{ color: "#000000" }] },

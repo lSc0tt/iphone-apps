@@ -474,6 +474,9 @@ private struct PinSet {
     var pins: [MapPin] = []
     var byKey: [String: MapPin] = [:]
     var grid = PinGrid()
+    /// Only the pins shown zoomed out wider than a city (Artist Sphere venues and booked ones), so
+    /// drawing the wide map doesn't look through every saved bar and club in the country.
+    var wideGrid = PinGrid()
 
     init() {}
 
@@ -482,7 +485,11 @@ private struct PinSet {
         self.pins = pins.enumerated().sorted { ($0.element.layer, $0.offset) < ($1.element.layer, $1.offset) }.map(\.element)
         byKey = Dictionary(pins.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         grid = PinGrid(self.pins)
+        wideGrid = PinGrid(self.pins.filter { $0.isArtistSphere || $0.booked })
     }
+
+    /// The pins to draw or tap at this zoom.
+    func grid(wide: Bool) -> PinGrid { wide ? wideGrid : grid }
 }
 
 /// The pins bucketed into squares of about 10 km, so drawing a part of the map only looks at the
@@ -591,17 +598,17 @@ private final class PinLayerRenderer: MKOverlayRenderer {
     private static let white = UIColor.white.cgColor
 
     private let lock = NSLock()
-    private var stored = PinGrid()
+    private var stored = PinSet()
 
     /// Set on the main thread; read by MapKit's drawing threads.
-    var grid: PinGrid {
+    var pins: PinSet {
         get { lock.lock(); defer { lock.unlock() }; return stored }
         set { lock.lock(); stored = newValue; lock.unlock() }
     }
 
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
         let unit = 1 / Double(zoomScale) // one screen point, in map points
-        let grid = self.grid
+        let pins = self.pins
         func circle(_ c: CGPoint, _ r: Double, _ color: CGColor) {
             context.setFillColor(color)
             context.fillEllipse(in: CGRect(x: c.x - r * unit, y: c.y - r * unit, width: 2 * r * unit, height: 2 * r * unit))
@@ -616,7 +623,7 @@ private final class PinLayerRenderer: MKOverlayRenderer {
         // Sphere venues (profiles) and booked ones; the saved bars and clubs come in once you're
         // looking at a city.
         let wide = Clusters.unit(unit) > Clusters.citywide
-        for pin in grid.pins(in: mapRect.insetBy(dx: -12 * unit, dy: -12 * unit)) where !wide || pin.isArtistSphere || pin.booked {
+        for pin in pins.grid(wide: wide).pins(in: mapRect.insetBy(dx: -12 * unit, dy: -12 * unit)) {
             dot(point(for: pin.point), booked: pin.booked)
         }
     }
@@ -751,7 +758,7 @@ private struct VenueMapKit: UIViewRepresentable {
             c.pinsVersion = pins.version
             c.pins = pins
             if let r = c.renderer {
-                r.grid = pins.grid
+                r.pins = pins
                 r.setNeedsDisplay()
             }
         }
@@ -784,7 +791,7 @@ private struct VenueMapKit: UIViewRepresentable {
             if let tiles = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tiles) }
             if let layer = overlay as? PinLayer {
                 let r = PinLayerRenderer(overlay: layer)
-                r.grid = pins.grid
+                r.pins = pins
                 renderer = r
                 return r
             }
@@ -806,7 +813,7 @@ private struct VenueMapKit: UIViewRepresentable {
 
             var onDot: MapPin?
             var nearest: (pin: MapPin, d: CGFloat)?
-            for pin in pins.grid.pins(in: visible) where !wide || pin.isArtistSphere || pin.booked {
+            for pin in pins.grid(wide: wide).pins(in: visible) {
                 let p = map.convert(pin.coordinate, toPointTo: map)
                 let d = hypot(p.x - at.x, p.y - at.y)
                 if d <= 11 { onDot = pin } // later pins are drawn on top
@@ -894,7 +901,7 @@ private enum GoogleTiles {
     /// Black, with streets and names, roads in hot pink, no businesses (TILE_STYLES in places.js).
     static let style = "venues"
     /// Bumped when TILE_STYLES changes, so phones drop map squares saved in the old look.
-    static let version = 6
+    static let version = 7
 
     static func tileURL(z: Int, x: Int, y: Int) -> URL {
         URL(string: "\(base)/\(z)/\(x)/\(y)?style=\(style)&v=\(version)")!
@@ -924,8 +931,34 @@ private enum GoogleTiles {
             guard x0 <= x1, y0 <= y1, x1 - x0 <= 14, y1 - y0 <= 18 else { continue }
             for y in y0...y1 { for x in x0...x1 { urls.append(tileURL(z: z, x: ((x % count) + count) % count, y: y)) } }
         }
-        for u in urls.prefix(90) {
-            Task.detached(priority: .utility) { _ = try? await TileStore.shared.data(u) }
+        // Only squares not asked for yet this session, a few at a time in the background, so the
+        // prefetch never crowds out the squares MapKit is drawing right now (that made panning lag).
+        let fresh = Prefetched.claim(Array(urls.prefix(90)))
+        guard !fresh.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            await withTaskGroup(of: Void.self) { group in
+                var next = fresh.makeIterator()
+                for _ in 0..<4 {
+                    guard let u = next.next() else { break }
+                    group.addTask { _ = try? await TileStore.shared.data(u) }
+                }
+                while await group.next() != nil {
+                    if let u = next.next() { group.addTask { _ = try? await TileStore.shared.data(u) } }
+                }
+            }
+        }
+    }
+
+    /// Squares the prefetch has already asked for this session (kept to the newest few thousand).
+    private enum Prefetched {
+        private static let lock = NSLock()
+        private static var seen: Set<URL> = []
+
+        /// The ones not asked for yet, now marked as asked for.
+        static func claim(_ urls: [URL]) -> [URL] {
+            lock.lock(); defer { lock.unlock() }
+            if seen.count > 4000 { seen.removeAll(keepingCapacity: true) }
+            return urls.filter { seen.insert($0).inserted }
         }
     }
 
