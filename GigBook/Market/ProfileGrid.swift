@@ -134,29 +134,36 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
         }
     }
 
-    /// Short mono readouts instead of a paragraph (posts, followers, following, rating), each one
-    /// tappable.
+    /// Short mono readouts instead of a paragraph (posts, followers, following), each one tappable.
     private var readouts: some View {
         HStack(spacing: 16) {
             count(stats.postCount, one: "post", many: "posts") { stats.tab = .posts }
             count(stats.followers, one: "follower", many: "followers") { stats.showing = .followers }
             count(stats.followingCount, one: "following", many: "following") { stats.showing = .following }
-            // Always shown, out of 5: empty stars until the first review.
-            let r = stats.rating
-            Button { stats.tab = .reviews } label: {
-                HStack(spacing: 6) {
-                    RatingStars(rating: r, font: .system(size: 11))
-                    Text(r.count == 0 ? "NO REVIEWS" : "\(r.short) (\(r.count))").foregroundStyle(Color.laserCyan)
-                }
-                .contentShape(Rectangle())
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(r.count == 0 ? "No reviews yet" : "\(r.short) out of 5 stars from \(r.count) reviews")
         }
         .font(.mono(13, .semibold, relativeTo: .footnote))
         .lineLimit(1)
         .minimumScaleFactor(0.7)
         .buttonStyle(.plain)
+    }
+
+    /// The star rating, right after the kind and city ("DJ · Chicago ★★★★☆ 4.2 (9)"). Always shown,
+    /// out of 5: empty stars until the first review. Tapping it opens the Reviews tab.
+    private var ratingButton: some View {
+        let r = stats.rating
+        return Button { stats.tab = .reviews } label: {
+            HStack(spacing: 6) {
+                RatingStars(rating: r, font: .system(size: 11))
+                Text(r.count == 0 ? "NO REVIEWS" : "\(r.short) (\(r.count))").foregroundStyle(Color.laserCyan)
+            }
+            .font(.mono(13, .semibold, relativeTo: .footnote))
+            .lineLimit(1)
+            .fixedSize()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(r.count == 0 ? "No reviews yet" : "\(r.short) out of 5 stars from \(r.count) reviews")
     }
 
     private func count(_ n: Int, one: String, many: String, action: @escaping () -> Void) -> some View {
@@ -174,7 +181,13 @@ struct ProfilePage<Actions: View, Services: View, About: View>: View {
                 Text(identity.name).font(.display(26, .heavy, relativeTo: .title2)).lineLimit(2).minimumScaleFactor(0.7)
                 if let live { StatusTag(text: live, color: .laserCyan, glow: true) }
             }
-            if !subtitle.isEmpty { Text(subtitle).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary) }
+            HStack(spacing: 10) {
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.ui(.subheadline)).foregroundStyle(Color.textSecondary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                ratingButton
+            }
             // Scrolls sideways if the numbers are ever wider than the phone, instead of widening the page.
             ScrollView(.horizontal, showsIndicators: false) { readouts.padding(.vertical, 2) }
             let record = TrackRecord(stats.reviews, subjectRole: identity.role).label(subjectRole: identity.role)
