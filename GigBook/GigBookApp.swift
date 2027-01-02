@@ -134,6 +134,7 @@ struct RootView: View {
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var bookings: BookingsModel
     @EnvironmentObject private var social: SocialModel
+    @EnvironmentObject private var saved: SavedModel
     @EnvironmentObject private var connect: ConnectModel
     @EnvironmentObject private var pay: PayModel
 
